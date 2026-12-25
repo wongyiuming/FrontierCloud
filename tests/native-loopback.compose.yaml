@@ -1,0 +1,51 @@
+# Apply last. Keep real application listeners inside the disposable bridges.
+services:
+  # Web waits for a fresh status report. Only the report is under test here.
+  # A real host firewall monitor must never run in an application fixture.
+  host-port-monitor:
+    image: frontiercloud-plain-test-web:${FRONTIERCLOUD_REVISION:?}
+    network_mode: none
+    cap_add: !reset []
+    volumes: !override
+      - ${FRONTIERCLOUD_TEST_WORK:?}/monitor:/report:z
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        while :; do
+          printf '{"state":"healthy","checked_at":"%s","self_ips":["192.0.2.35"]}\n' "$$(date -u +%FT%TZ)" > /report/next
+          mv /report/next /report/status.json
+          sleep 5
+        done
+    restart: "no"
+  secrets-init:
+    build: !reset null
+    image: frontiercloud-plain-test-web:${FRONTIERCLOUD_REVISION:?}
+  media-init:
+    image: frontiercloud-plain-test-web:${FRONTIERCLOUD_REVISION:?}
+  certificate-init:
+    image: frontiercloud-plain-test-web:${FRONTIERCLOUD_REVISION:?}
+  certificate-agent:
+    image: frontiercloud-plain-test-web:${FRONTIERCLOUD_REVISION:?}
+  web:
+    image: frontiercloud-plain-test-web:${FRONTIERCLOUD_REVISION:?}
+    ports: !reset []
+    cpus: "1.0"
+    mem_limit: 512m
+    memswap_limit: 512m
+    volumes:
+      - ${FRONTIERCLOUD_TEST_WORK:?}/monitor:/run/frontiercloud-host-security:ro,z
+    depends_on:
+      host-port-monitor: {condition: service_started}
+  nginx:
+    build: !reset null
+    image: frontiercloud-plain-test-nginx:${FRONTIERCLOUD_REVISION:?}
+    ports: !reset []
+    environment:
+      PUBLIC_BIND_ADDRESS: 0.0.0.0
+  stun:
+    ports: !reset []
+networks:
+  default:
+    internal: true
+  master-public-edge:
+    internal: true

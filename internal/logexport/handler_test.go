@@ -1,0 +1,112 @@
+package logexport
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"log/slog"
+	"math"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestHandlerRequestCompleted(t *testing.T) {
+	var local bytes.Buffer
+	var events []Event
+	h := Handler(slog.NewJSONHandler(&local, nil), func(e Event) { events = append(events, e) })
+	logger := slog.New(h)
+	logger.Debug("below local level")
+	logger.Info("request_completed", "method", "GET", "path", "/api/v1/media/master-direct/:resource",
+		"status", 206, "duration_ms", 1.25, "client_ip", "private IP", "request_id", "private ID",
+		"trace_id", "private trace", "authorization", "private key")
+	if len(events) != 1 || events[0].Time.IsZero() {
+		t.Fatalf("unexpected events: %+v", events)
+	}
+	want := Event{Time: events[0].Time, Level: slog.LevelInfo, Component: "web", Message: "request_completed",
+		Method: "GET", Route: "/api/v1/media/master-direct/:resource", Status: 206, DurationMS: 1.25}
+	if events[0] != want || !strings.Contains(local.String(), "private key") {
+		t.Fatalf("unexpected projection or local record: %+v %s", events[0], local.String())
+	}
+}
+
+func TestHandlerRedaction(t *testing.T) {
+	var got Event
+	logger := slog.New(Handler(slog.NewJSONHandler(io.Discard, nil), func(e Event) { got = e }))
+	for _, tc := range []struct {
+		message, path, category, wantMessage, wantRoute, wantCategory string
+	}{
+		{"request failed", "/internal/v1/media/secret?key=secret", "permission", "request failed", "/internal/v1/*", "permission"},
+		{"request panic", "/secret", "secret", "request panic", "/unmatched", ""},
+		{"request_completed", "/api/v1/media/admin/secret", "secret", "request_completed", "/api/v1/media/admin/*", ""},
+		{"FrontierCloud stopped", "/secret", "timeout", "FrontierCloud stopped", "", "timeout"},
+		{"FrontierCloud Go runtime started", "/secret", "", "FrontierCloud Go runtime started", "", ""},
+		{"FrontierCloud ingress recovery only", "/secret", "", "FrontierCloud ingress recovery only", "", ""},
+		{"unknown secret message", "/secret", "secret", "runtime diagnostic", "", ""},
+	} {
+		logger.Error(tc.message, "path", tc.path, "address", "secret", "component", "secret",
+			"error_type", tc.category, "error", errors.New("secret"), "status", 999,
+			"method", "secret", "duration_ms", math.Inf(1), slog.Group("nested", "status", 200))
+		want := Event{Time: got.Time, Level: slog.LevelError, Component: "web", Message: tc.wantMessage,
+			Route: tc.wantRoute, ErrorType: tc.wantCategory}
+		if tc.message == "request_completed" {
+			want.Method = "OTHER"
+		}
+		if got != want {
+			t.Errorf("%s: unexpected event %+v", tc.message, got)
+		}
+	}
+}
+
+func TestHandlerDerivedLoggersKeepLocalSemantics(t *testing.T) {
+	var local, direct bytes.Buffer
+	var events []Event
+	root := Handler(slog.NewJSONHandler(&local, nil), func(e Event) { events = append(events, e) })
+	log := func(h slog.Handler) {
+		t.Helper()
+		child := h.WithAttrs([]slog.Attr{slog.String("method", "HEAD")}).WithGroup("nested").
+			WithAttrs([]slog.Attr{slog.String("method", "DELETE"), slog.String("cookie", "private")})
+		r := slog.NewRecord(time.Unix(123, 0), slog.LevelInfo, "request_completed", 0)
+		r.Add("status", 204)
+		for _, handler := range []slog.Handler{child, h.WithGroup("")} {
+			if err := handler.Handle(t.Context(), r); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	log(root)
+	log(slog.NewJSONHandler(&direct, nil))
+	if local.String() != direct.String() {
+		t.Fatalf("local output changed: %s vs %s", local.String(), direct.String())
+	}
+	if len(events) != 2 || events[0].Method != "HEAD" || events[0].Status != 0 ||
+		events[1].Method != "" || events[1].Status != 204 {
+		t.Fatalf("nested or sibling attributes leaked: %+v", events)
+	}
+}
+
+type countedValue int
+
+func (v *countedValue) LogValue() slog.Value {
+	*v += 1
+	return slog.StringValue("GET")
+}
+
+func TestHandlerLeavesLazyValuesAndErrorsToLocal(t *testing.T) {
+	var buffer bytes.Buffer
+	var method countedValue
+	var got Event
+	h := Handler(slog.NewTextHandler(io.MultiWriter(&buffer, failingWriter{}), nil), func(e Event) { got = e })
+	r := slog.NewRecord(time.Now(), slog.LevelInfo, "request_completed", 0)
+	r.Add("method", &method, "status", 200)
+	if err := h.Handle(t.Context(), r); !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("lost local error: %v", err)
+	}
+	if method != 1 || got.Method != "" || got.Status != 200 || !strings.Contains(buffer.String(), "method=GET") {
+		t.Fatalf("unexpected lazy value evaluation: count=%d event=%+v local=%s", method, got, buffer.String())
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, io.ErrShortWrite }

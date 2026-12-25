@@ -1,0 +1,76 @@
+# FrontierCloud-Gin-Plain
+# Use a test Master that you control. Set origin to its HTTPS management origin
+# without a trailing slash. Keep certificate verification and cookies enabled.
+# Supply adminKey, csrfToken and planId privately. Never save real values here.
+@origin = https://plain.example.com
+@media = {{origin}}/api/v1/media
+@admin = {{media}}/admin
+
+### Check the web process
+GET {{origin}}/health/live
+Accept: application/json
+
+### Check SQLite and configured dependencies
+GET {{origin}}/health/ready
+Accept: application/json
+
+### Discover public music directories
+GET {{media}}/catalog/categories?media_type=music
+Accept: application/json
+
+### Replace music/artist with a URL-encoded directory from the catalog
+GET {{media}}/catalog/media?media_type=music&path=music%2Fartist&playback_session_id=0123456789abcdef0123456789abcdef
+Accept: application/json
+
+### Request a small byte range from an existing public track
+GET {{media}}/stream?file_path=music%2Fartist%2Fsong.mp3
+Range: bytes=0-255
+
+### Sign in with the Admin key as a URL-encoded form value
+POST {{admin}}/elevate
+Origin: {{origin}}
+Content-Type: application/x-www-form-urlencoded
+Accept: application/json
+
+token={{adminKey}}
+
+### Keep the session cookies and find csrf_cookie_name in the response
+GET {{admin}}/status
+Accept: application/json
+
+### Read node status
+GET {{admin}}/nodes
+Accept: application/json
+
+### Inspect upload_destinations before selecting a storage member
+GET {{admin}}/storage-pool
+Accept: application/json
+
+### List the music tree
+GET {{admin}}/tree?path=music
+Accept: application/json
+
+### Inspect tracks and lyrics
+GET {{admin}}/lyrics/catalog?track_path=music&lyric_path=lyrics
+Accept: application/json
+
+### Use a real file path and the CSRF cookie value from this session
+POST {{admin}}/download/plan
+Origin: {{origin}}
+X-CSRF-Token: {{csrfToken}}
+Content-Type: application/json
+Accept: application/json
+
+{"paths":["music/artist/song.mp3"]}
+
+### Set planId to the returned plan and keep the same session and web process
+HEAD {{admin}}/download/bytes?plan={{planId}}
+
+### A single GET consumes the plan within two minutes of creation
+GET {{admin}}/download/bytes?plan={{planId}}
+
+### End this Admin session
+POST {{admin}}/logout
+Origin: {{origin}}
+X-CSRF-Token: {{csrfToken}}
+Accept: application/json

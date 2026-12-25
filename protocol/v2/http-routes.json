@@ -1,0 +1,718 @@
+[
+  {
+    "path": "/internal/v1/identity",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/internal/v1/pair",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/confirm",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/revoke",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/heartbeat",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/storage/{original}/delete",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/media/{original}",
+    "methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ]
+  },
+  {
+    "path": "/internal/v1/recordings/{recording_id}",
+    "methods": [
+      "OPTIONS"
+    ]
+  },
+  {
+    "path": "/internal/v1/recordings/{recording_id}",
+    "methods": [
+      "GET",
+      "HEAD",
+      "PUT"
+    ]
+  },
+  {
+    "path": "/internal/v1/recordings/{recording_id}/stat",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/recordings/{recording_id}/delete",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/recordings/users/{user_id}/delete",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/storage/{original}/stat",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/storage-control/directory-rename",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/playback-continuity-diagnostics",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/brand/logo/{kind}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/catalog/categories",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/catalog/media",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/stream",
+    "methods": [
+      "HEAD"
+    ]
+  },
+  {
+    "path": "/api/v1/media/stream",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/refresh",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/music",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/video",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/music/category",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/video/category",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/lyrics",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/lyrics/content",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/playback",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/network-observation",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/playback-continuity-diagnostics",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/context",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/stream",
+    "methods": [
+      "GET",
+      "HEAD"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/lyrics",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/status",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/recordings",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/recordings/ticket",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/recordings/{recording_id}/pending",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/recordings/{recording_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/captcha",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/captcha/{challenge}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/register",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/login",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/logout",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/password",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/recordings/{recording_id}/content",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/recordings/{recording_id}/finalize",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/recordings/{recording_id}/stream",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/recordings/{recording_id}/download",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/upload/brand/{kind}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/brand/",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/brand",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/brand/{kind}/download",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/brand/{kind}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/site/maintenance",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/site/maintenance",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/hide",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/delete",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/storage-pool",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/directory-priorities",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/directory-priority",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/directory/rename",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/tree",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/tree/search",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/{identifier}/revoke",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/elevate",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/status",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/media-priority",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/media-priority",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/lyrics/catalog",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/lyrics/relations",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/lyrics/auto-relate",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/key/rotate",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/key/temporary",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/security/blocks",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/security/unban",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/security/reban",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/security/permanent-ban",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/security/whitelist",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/security/whitelist/remove",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/network/observations",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/logout",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/promote",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/reinitialize",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/pair",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/{identifier}/mode",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/{identifier}/resources",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/observability",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/playback-continuity-diagnostics",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/playback-continuity-diagnostics",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/users",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/users/{user_id}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/health",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/metrics",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/health/live",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/health",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/health/ready",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/openapi.json",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/docs",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/redoc",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/favicon.ico",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/karaoke/",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/internal/v1/certificate",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/{identifier}/certificate",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/priority-order",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/download/plan",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/download/bytes",
+    "methods": [
+      "GET",
+      "HEAD"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/upload/item",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/upload/session",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/upload/session/{upload_id}/bytes",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/upload/session/{upload_id}/finalize",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/upload/session/{upload_id}/cancel",
+    "methods": [
+      "POST"
+    ]
+  }
+]

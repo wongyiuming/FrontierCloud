@@ -1,0 +1,9 @@
+{
+  "name": "frontiercloud-browser-assets",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Native browser assets and dependency-free smoke tests",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 \"tests/*_smoke.mjs\""
+  }
+}

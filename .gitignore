@@ -1,0 +1,95 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+data/
+# Embedded immutable search dictionaries are source assets, not user data.
+!internal/search/data/
+!internal/search/data/**
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# PyInstaller
+#  Usually these files are written by a python script, and contain specific environments
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesistest/
+.pytest_cache/
+cover/
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Deployment TLS material
+certs/*.pem
+
+# JetBrains IDE
+.idea/
+
+# VS Code
+.vscode/
+
+# Wiki belongs to the separate GitHub Wiki repository.
+/docs/wiki/
+
+# Storage appliance state is never a build/source artifact.
+/storage-data/
+
+# Operator deployment receipts are host state, never source/build artifacts.
+/.fc-deployment.json
+/.fc-images.json
+/.fc-install.lock/
+/.fc-operation.lock/
+
+# Precompiled CI binaries are build inputs, never source-controlled files.
+/.ci-out/
+
+# Browser asset build tools never belong in runtime images.
+/node_modules/
+/plain-data/
+/plain-storage-data/
+/.cache/
+/.plain-test.*/

@@ -1,0 +1,290 @@
+# Plain edition, independent volumes and locally built images.
+name: ${COMPOSE_PROJECT_NAME:-frontiercloud-gin-plain}
+
+x-app-image: &app-image
+  env_file:
+    - path: .env
+      required: false
+  image: &web-image frontiercloud-plain-web:local
+  pull_policy: never
+
+x-app-environment: &app-environment
+  DB_TYPE: ${DB_TYPE:-sqlite}
+  SQLITE_PATH: ${SQLITE_PATH:-/app/data/frontiercloud.db}
+  DATA_ROOT: /app/data
+  SECRETS_DIR: /run/frontiercloud-secrets
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+  SERVER_NAME: ${SERVER_NAME:-localhost}
+  WEBRTC_STUN_PORT: ${WEBRTC_STUN_PORT:-3478}
+  PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+  ADMIN_ORIGIN: ${ADMIN_ORIGIN:-}
+  SECURITY_CONTACT: ${SECURITY_CONTACT:-}
+  TLS_ENABLED: ${TLS_ENABLED:-false}
+
+x-logging: &service-logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
+services:
+  host-port-monitor:
+    image: *web-image
+    pull_policy: never
+    entrypoint: [/app/frontiercloud-host-security]
+    command: [watch]
+    network_mode: host
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    environment:
+      XTABLES_LOCKFILE: /run/xtlock/xtables.lock
+    tmpfs: ["/run/xtlock:size=64k,mode=0700"]
+    volumes:
+      - host_port_status:/run/frontiercloud-host-security
+      - ${DATA_DIRECTORY:-./plain-data}/.ip-security:/run/frontiercloud-host-policy:ro,z
+    depends_on:
+      media-init: {condition: service_completed_successfully}
+    pids_limit: 32
+    mem_limit: 64m
+    restart: unless-stopped
+  secrets-init:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args: {REVISION: "${FRONTIERCLOUD_REVISION:-local}"}
+    <<: *app-image
+    user: "0:0"
+    command: [init-secrets]
+    environment: *app-environment
+    restart: "no"
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    volumes:
+      - ${DATA_DIRECTORY:-./plain-data}:/app/data:z
+      - runtime_secrets:/run/frontiercloud-secrets
+    logging: *service-logging
+
+  media-init:
+    <<: *app-image
+    user: "0:0"
+    command: [init-media]
+    environment: *app-environment
+    restart: "no"
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    volumes:
+      - ${DATA_DIRECTORY:-./plain-data}:/app/data:z
+    logging: *service-logging
+
+  certificate-init:
+    <<: *app-image
+    user: "0:10001"
+    command: [init-certificate]
+    environment: *app-environment
+    restart: "no"
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    cpus: 0.05
+    mem_limit: 128m
+    memswap_limit: 128m
+    pids_limit: 24
+    volumes:
+      - certificate_state:/var/lib/frontiercloud-certificate
+      - certificate_runtime:/run/frontiercloud-certificate
+      - certificate_published:/run/frontiercloud-tls
+    logging: *service-logging
+
+  certificate-agent:
+    <<: *app-image
+    user: "0:10001"
+    command: [certificate-agent]
+    environment:
+      <<: *app-environment
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: 64MiB
+      GOGC: "50"
+    restart: unless-stopped
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    # A 0.05-core cap starves the controller and its health probe on slow CPUs.
+    cpus: 0.20
+    mem_limit: 128m
+    memswap_limit: 128m
+    pids_limit: 24
+    expose: ["80"]
+    depends_on:
+      certificate-init: {condition: service_completed_successfully}
+    volumes:
+      - certificate_state:/var/lib/frontiercloud-certificate
+      - certificate_runtime:/run/frontiercloud-certificate
+      - certificate_published:/run/frontiercloud-tls
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    stop_grace_period: 10s
+    healthcheck:
+      test: [CMD, /app/frontiercloud, certificate-healthcheck]
+      interval: 30s
+      start_interval: 2s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *service-logging
+
+  web:
+    <<: *app-image
+    command: [serve]
+    user: "10001:10001"
+    restart: always
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-environment
+      HTTP_ADDR: unix:/run/frontiercloud-edge/web.sock
+      HOST_SECURITY_STATUS_FILE: /run/frontiercloud-host-security/status.json
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    ports:
+      - target: ${WEBRTC_STUN_PORT:-3478}
+        published: "${WEBRTC_STUN_PORT:-3478}"
+        protocol: udp
+        host_ip: ${PUBLIC_BIND_ADDRESS:-0.0.0.0}
+    depends_on:
+      secrets-init: {condition: service_completed_successfully}
+      media-init: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      certificate-agent: {condition: service_started}
+    volumes:
+      - host_port_status:/run/frontiercloud-host-security:ro
+      - ${DATA_DIRECTORY:-./plain-data}:/app/data:z
+      - web_tmp:/tmp
+      - web_edge:/run/frontiercloud-edge
+      - runtime_secrets:/run/frontiercloud-secrets
+      - certificate_runtime:/run/frontiercloud-certificate:ro
+    healthcheck:
+      test: [CMD, /app/frontiercloud, healthcheck]
+      interval: 30s
+      start_interval: 2s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+    stop_grace_period: 30s
+    logging: *service-logging
+
+  redis:
+    image: redis:7.4.11-alpine
+    restart: always
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy noeviction
+    mem_limit: 256m
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *service-logging
+
+  nginx:
+    image: frontiercloud-plain-nginx:local
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+      args: {REVISION: "${FRONTIERCLOUD_REVISION:-local}"}
+    restart: always
+    environment:
+      TLS_ENABLED: ${TLS_ENABLED:-false}
+      SERVER_NAME: ${SERVER_NAME:-localhost}
+      INSTANCE_NAME: ${INSTANCE_NAME:-frontiercloud}
+      PUBLIC_BIND_ADDRESS: ${PUBLIC_BIND_ADDRESS:-0.0.0.0}
+      MASTER_PUBLIC_IPV6: ${MASTER_PUBLIC_IPV6:-false}
+      MASTER_PUBLIC_IPV6_BIND_ADDRESS: ${MASTER_PUBLIC_IPV6_BIND_ADDRESS:-}
+      UPLOAD_INACTIVITY_TIMEOUT: ${ADMIN_UPLOAD_INACTIVITY_TIMEOUT:-300}
+      NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
+      EDGE_LOG_EXPORT: "${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:+1}"
+    ports:
+      - target: 80
+        published: "80"
+        protocol: tcp
+        host_ip: ${PUBLIC_BIND_ADDRESS:-0.0.0.0}
+      - target: 443
+        published: "443"
+        protocol: tcp
+        host_ip: ${PUBLIC_BIND_ADDRESS:-0.0.0.0}
+      # Compose merges identical bindings when the IPv6 option is unset.
+      - target: 80
+        published: "80"
+        protocol: tcp
+        host_ip: ${MASTER_PUBLIC_IPV6_BIND_ADDRESS:-${PUBLIC_BIND_ADDRESS:-0.0.0.0}}
+      - target: 443
+        published: "443"
+        protocol: tcp
+        host_ip: ${MASTER_PUBLIC_IPV6_BIND_ADDRESS:-${PUBLIC_BIND_ADDRESS:-0.0.0.0}}
+    networks:
+      default: {}
+      master-public-edge: {gw_priority: 1}
+    volumes:
+      - web_edge:/run/frontiercloud-edge:ro
+      - ${DATA_DIRECTORY:-./plain-data}:/app/data:ro,z
+      - certificate_published:/run/frontiercloud-tls:ro
+    depends_on:
+      # A selected peer must reach the authenticated Master bootstrap probe
+      # through HTTPS before web can become ready. Business routes remain 503
+      # until startup proof and the normal web health check succeed.
+      web: {condition: service_started}
+      certificate-agent: {condition: service_started}
+    healthcheck:
+      test: [CMD, /usr/local/bin/frontiercloud-tls-edge, ready]
+      interval: 30s
+      start_interval: 2s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 30s
+    logging: *service-logging
+
+  stun:
+    image: coturn/coturn:4.17.2-r0-alpine
+    restart: always
+    command: [-n, --stun-only, --no-auth, --no-cli, --no-tls, --no-dtls, --fingerprint, --no-multicast-peers, --log-file=stdout, --simple-log, --listening-port=3478]
+    ports:
+      - target: 3478
+        published: "${WEBRTC_STUN_PORT:-3478}"
+        protocol: tcp
+        host_ip: ${PUBLIC_BIND_ADDRESS:-0.0.0.0}
+    read_only: true
+    tmpfs:
+      - /tmp:size=4m,mode=1777
+      - /var/lib/coturn:size=4m,mode=0700
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 32m
+    cpus: "0.20"
+    pids_limit: 64
+    logging: *service-logging
+
+networks:
+  # The edge receives IPv6 directly so Nginx sees the real client address.
+  # Web and the other services keep the ordinary IPv4-only default bridge.
+  master-public-edge:
+    enable_ipv6: ${MASTER_PUBLIC_IPV6:-false}
+
+volumes:
+  host_port_status:
+  web_tmp:
+  web_edge:
+  runtime_secrets:
+  redis_data:
+  certificate_state:
+  certificate_runtime:
+  certificate_published:

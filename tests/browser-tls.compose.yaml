@@ -1,0 +1,34 @@
+# Private TLS for fresh Master bootstrap on the test bridge.
+services:
+  certificate-init:
+    volumes:
+      - ${FRONTIERCLOUD_TEST_TLS_WORK}/private:/var/lib/frontiercloud-certificate
+      - ${FRONTIERCLOUD_TEST_TLS_WORK}/published:/run/frontiercloud-tls
+  certificate-agent:
+    entrypoint: [/certificate.test]
+    command: ['-test.run=^TestCertificateFleetObserver$', '-test.timeout=30m']
+    environment:
+      FRONTIERCLOUD_TEST_CERTIFICATE_FLEET_HOST: business.fixture.test
+      FRONTIERCLOUD_TEST_CERTIFICATE_FLEET_PROFILE: business
+      FRONTIERCLOUD_TEST_CERTIFICATE_FLEET_SERVING: business.fixture.test:443
+    volumes:
+      - ${FRONTIERCLOUD_TEST_TLS_WORK}/private:/var/lib/frontiercloud-certificate
+      - ${FRONTIERCLOUD_TEST_TLS_WORK}/published:/run/frontiercloud-tls
+      - ${FRONTIERCLOUD_TEST_TLS_WORK}/certificate.test:/certificate.test:ro
+      - ${FRONTIERCLOUD_TEST_TLS_WORK}/ca.pem:/certs/ca.pem:ro
+  web:
+    cpus: "1.0"
+    environment:
+      SSL_CERT_FILE: /run/frontiercloud-browser-root.pem
+    volumes:
+      - ${FRONTIERCLOUD_TEST_TLS_WORK}/ca.pem:/run/frontiercloud-browser-root.pem:ro
+  nginx:
+    environment:
+      SSL_CERT_FILE: /run/frontiercloud-browser-root.pem
+    volumes:
+      - ${FRONTIERCLOUD_TEST_TLS_WORK}/published:/run/frontiercloud-tls:ro
+      - ${FRONTIERCLOUD_TEST_TLS_WORK}/ca.pem:/run/frontiercloud-browser-root.pem:ro
+      - ${FRONTIERCLOUD_TEST_TLS_WORK}/ca.pem:/etc/ssl/certs/ca-certificates.crt:ro
+    networks:
+      default:
+        aliases: [business.fixture.test]
