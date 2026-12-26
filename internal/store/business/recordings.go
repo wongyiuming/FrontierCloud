@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
 )
 
@@ -140,6 +141,9 @@ func (r *Repository) reserveRecordingTx(ctx context.Context, q queryer, v store.
 				return e
 			}
 			if rel.State != "active" || rel.Direction != "downstream" || rel.PeerID != m.ID || rel.Status != "online" || now-rel.LastHeartbeat >= 120 {
+				continue
+			}
+			if _, err := protocol.NegotiateCapabilities(rel.Summary, "recordings-v2"); err != nil {
 				continue
 			}
 		}
