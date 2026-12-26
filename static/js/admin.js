@@ -334,6 +334,8 @@ function toggleSelection(item, event = {}) {
     updateToolbar();
 }
 
+let latestTreeRequest = 0;
+
 async function renderTree() {
     const rawQuery = $('mediaSearch').value.trim();
     const searching = Boolean(rawQuery);
@@ -346,7 +348,15 @@ async function renderTree() {
     const endpoint = scopedSearch
         ? `/api/v1/media/admin/tree/search?q=${encodeURIComponent(activeQuery)}&path=${encodeURIComponent(currentPath)}`
         : `/api/v1/media/admin/tree?path=${encodeURIComponent(currentPath)}`;
-    const data = await api(endpoint);
+    const request = ++latestTreeRequest;
+    let data;
+    try {
+        data = await api(endpoint);
+    } catch (error) {
+        if (request !== latestTreeRequest) return;
+        throw error;
+    }
+    if (request !== latestTreeRequest) return;
     visibleMediaItems = data.items || [];
     for (const item of visibleMediaItems) {
         const resourceID = selectedItemResourceIDs.get(item.path);
@@ -812,6 +822,7 @@ for (const id of ['lyricsTrackUsage', 'lyricsFileUsage']) {
     };
 }
 $('mediaSearch').oninput = () => {
+    ++latestTreeRequest;
     clearTimeout(mediaSearchTimer);
     clearMediaSelection();
     mediaSearchTimer = setTimeout(() => renderTree().catch(error => alert(error.message)), 220);

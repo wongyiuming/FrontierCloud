@@ -582,19 +582,36 @@ function renderAccount() {
   }
 }
 
+let accountRequest = 0;
+
 function clearPrivateRecordings() {
   stopRecordingPreview();
   accountElements.recordingList.replaceChildren();
   accountElements.profileSummary.textContent = '';
+  accountElements.authPassword.value = '';
+  accountElements.currentPassword.value = '';
+  accountElements.newPassword.value = '';
 }
 
-async function refreshAccount() {
-  const status = await accountApi('/status');
+function applyAccount(status) {
   if (state.account?.user_id !== status.user?.user_id) clearPrivateRecordings();
   state.accountStatus = status;
   state.account = status.user || null;
   renderAccount();
+}
+
+async function refreshAccount() {
+  const request = ++accountRequest;
+  const status = await accountApi('/status');
+  if (request !== accountRequest) return;
+  applyAccount(status);
   if (state.account) await loadRecordings();
+}
+
+async function signedOut() {
+  applyAccount({});
+  try { await refreshAccount(); }
+  catch (error) { accountElements.authMessage.textContent = errorText(error); }
 }
 
 function recordingButton(label, handler) {
@@ -621,8 +638,9 @@ function stopRecordingPreview(id) {
 
 async function loadRecordings() {
   const userID = state.account?.user_id;
+  const request = accountRequest;
   const data = await accountApi('/recordings');
-  if (state.account?.user_id !== userID) return;
+  if (request !== accountRequest || state.account?.user_id !== userID) return;
   accountElements.recordingList.replaceChildren();
   for (const item of data.items) {
     if (!/^[a-f0-9]{32}$/.test(item.recording_id)) continue;
@@ -738,6 +756,7 @@ accountElements.authForm.onsubmit = async event => {
   };
   try {
     await accountApi(`/${state.authMode}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+    accountElements.authPassword.value = '';
     await refreshAccount(); accountElements.authMessage.textContent = ''; setStatus('卡拉OK账号已登录。');
   } catch (error) {
     accountElements.authMessage.textContent = errorText(error);
@@ -752,12 +771,19 @@ accountElements.uploadFileInput.onchange = async event => {
   finally { event.target.value = ''; }
 };
 accountElements.logoutAccount.onclick = async () => {
-  await accountApi('/logout', {method: 'POST', headers: karaokeHeaders(false)}); clearPrivateRecordings(); state.account = null; renderAccount(); await refreshAccount();
+  try {
+    await accountApi('/logout', {method: 'POST', headers: karaokeHeaders(false)});
+    await signedOut();
+  } catch (error) { setStatus(errorText(error), true); }
 };
 accountElements.passwordForm.onsubmit = async event => {
   event.preventDefault();
-  await accountApi('/password', {method: 'POST', headers: karaokeHeaders(), body: JSON.stringify({current_password: accountElements.currentPassword.value, new_password: accountElements.newPassword.value})});
-  clearPrivateRecordings(); state.account = null; renderAccount(); accountElements.accountModal.hidden = true; await refreshAccount(); setStatus('密码已修改，请重新登录。');
+  try {
+    await accountApi('/password', {method: 'POST', headers: karaokeHeaders(), body: JSON.stringify({current_password: accountElements.currentPassword.value, new_password: accountElements.newPassword.value})});
+    accountElements.accountModal.hidden = true;
+    await signedOut();
+    setStatus('密码已修改，请重新登录。');
+  } catch (error) { setStatus(errorText(error), true); }
 };
 accountElements.deleteAccount.onclick = async () => {
   const message = '注销账号会永久删除全部录音，确定继续？';
@@ -765,9 +791,8 @@ accountElements.deleteAccount.onclick = async () => {
   accountElements.deleteAccount.disabled = true;
   try {
     const result = await accountApi('', {method: 'DELETE', headers: karaokeHeaders(false)});
-    clearPrivateRecordings(); state.account = null; renderAccount();
     accountElements.accountModal.hidden = true;
-    await refreshAccount();
+    await signedOut();
     setStatus(result.status === 'deleted' ? '账号已注销。' : '账号正在注销。');
   } catch (error) {
     accountElements.recordingStorageStatus.textContent = errorText(error);
