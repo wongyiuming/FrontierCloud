@@ -32,6 +32,12 @@ let outageUntil = 0;
 const expiry = process.argv.includes('--expiry');
 const tracks = (manual ? ['08','07'] : ['07','08']).map(id => ({type:'audio',title:id,media_id:id,resource_id:id,media_path:`music/test/${id}.mp3`,url:`/api/v1/media/stream?file_path=music%2Ftest%2F${id}.mp3&resource_id=${id}`,cover:'',has_lyrics:false}));
 const warmSwitch = process.argv.includes('--warm-switch');
+const catalogRefresh = process.argv.includes('--catalog-refresh');
+if (catalogRefresh && !warmSwitch) {
+    assert(silent && !manual && !rapid && !disconnect && !stall, 'Use --silent --catalog-refresh');
+    silence['07'] = silentFrames(250);
+    silence['08'] = silentFrames(625);
+}
 if (warmSwitch) {
     assert(silent && !rapid, 'Use --silent --warm-switch');
     silence['07'] = silentFrames(7000);
@@ -234,7 +240,44 @@ try {
         await page.waitForFunction(() => currentIndex === 0 && art.video.currentTime > 0.05 && !art.video.paused);
     }
     await page.evaluate(() => { window.initialVideo = art.video; window.initialSource = art.video.currentSrc; });
-    if (lookaheadFailure) {
+    async function refresh(entries) {
+        await page.evaluate(list => {
+            window.previousList = currentMediaList;
+            applyMediaCatalog(list);
+        }, entries);
+        await page.waitForFunction(() => previousList !== currentMediaList);
+    }
+    if (catalogRefresh && !warmSwitch) {
+        const waitEnd = end => page.waitForFunction(expected => {
+            const state = frontierCloudContinuousAudio.status();
+            return state.buffered_tracks === 2 && Math.abs(art.video.buffered.end(0) - expected) < 0.01;
+        }, end, {timeout:5000});
+        await page.evaluate(() => art.pause());
+        await waitEnd(21);
+        const [a, b] = tracks;
+        await refresh([b, a]);
+        assert.equal(await page.evaluate(() => currentIndex), 1);
+        // Remove the future segment, then insert it again ahead of the loop.
+        // A correct sequence-mode trim preserves the current track and clock.
+        await refresh([a]);
+        await waitEnd(12);
+        await refresh([b, a]);
+        await waitEnd(21);
+        await page.evaluate(() => { art.video.currentTime = 5.85; return art.play(); });
+        await page.waitForFunction(() => art.video.currentTime > 6.2
+            && frontierCloudContinuousAudio.status().active_segment.start > 5.8);
+        const result = await page.evaluate(() => ({
+            bytes:frontierCloudContinuousAudio.status().active_segment.totalBytes,
+            selected:currentMediaList[currentIndex].media_id, displayed:art.title,
+            counted:playbackState.mediaId, sameSource:art.video === initialVideo && art.video.currentSrc === initialSource,
+        }));
+        assert.deepEqual(result, {bytes:silence['08'].length, selected:'08', displayed:'08', counted:'08', sameSource:true});
+        await refresh([]);
+        assert(await page.evaluate(() => art.video.paused && !art.video.hasAttribute('src')
+            && !frontierCloudContinuousAudio.status().active && !playbackState));
+        assert.deepEqual(errors, []);
+        console.log(JSON.stringify({catalogRefresh, result, notices:await checkNotices()}));
+    } else if (lookaheadFailure) {
         await page.waitForFunction(() => art.video.buffered.length && art.video.buffered.end(0) > 20);
         await page.evaluate(() => { art.currentTime = 18; });
         await page.waitForFunction(() => window.frontierCloudContinuousAudio.status().pipeline_error);
@@ -299,6 +342,7 @@ try {
     } else if (warmSwitch) {
         await page.waitForFunction(() => frontierCloudContinuousAudio.status().prefetched_tracks === 2);
         assert.deepEqual(requests, [{id:'07', start:0}, {id:'08', start:0}]);
+        if (catalogRefresh) await refresh(tracks);
         const unexpectedStreams = [];
         // Block all further media reads while allowing unrelated page requests
         // such as observation and static assets to complete normally.

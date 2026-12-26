@@ -366,7 +366,8 @@ class FrontierMediaPlayer {
         this._url = url;
         this._pendingPlay = null;
         this.notice.show = false;
-        this.video.src = url;
+        if (url) this.video.src = url;
+        else this.video.removeAttribute('src');
         this.video.load();
     }
 
@@ -506,12 +507,12 @@ function checkAndPreloadNext(currentTime) {
     // Keep speculative memory bounded; video continues to use normal streaming.
     if (next.type !== 'audio' || next.size_bytes > PRELOAD_MAX_BYTES) return;
     let attempt = 0;
-    if (nextPreload?.url === next.url && nextPreload.identity === mediaIdentity(next)) {
+    if (nextPreload?.identity === mediaSourceKey(next)) {
         if (nextPreload.status !== 'failed' || performance.now() < nextPreload.retryAt) return;
         attempt = Math.min(nextPreload.attempt + 1, 4);
     }
     discardNextPreload();
-    nextPreload = {url: next.url, identity: mediaIdentity(next), status: 'loading', controller: new AbortController(), attempt};
+    nextPreload = {url: next.url, identity: mediaSourceKey(next), status: 'loading', controller: new AbortController(), attempt};
     void preloadMedia(nextPreload);
 }
 
@@ -870,8 +871,8 @@ function initPlayer(media, index) {
     currentIndex = index;
     const sequence = ++playerSwitchSequence;
     const previousObjectUrl = activeObjectUrl;
-    activeObjectUrl = nextPreload?.url === media.url && nextPreload.status === 'ready'
-        && nextPreload.identity === mediaIdentity(media) && performance.now() < nextPreload.expires
+    activeObjectUrl = nextPreload?.status === 'ready'
+        && nextPreload.identity === mediaSourceKey(media) && performance.now() < nextPreload.expires
         ? nextPreload.objectUrl : null;
     if (activeObjectUrl) nextPreload.objectUrl = null;
     discardNextPreload();
@@ -1222,6 +1223,14 @@ function mediaIdentity(item) {
     return item?.resource_id || item?.media_id || item?.media_path || '';
 }
 
+// Catalog refreshes create new JS objects. Only changes to the actual
+// playback source invalidate the bytes already authorized for this page.
+function mediaSourceKey(item) {
+    if (!item) return null;
+    return JSON.stringify([mediaIdentity(item), item.media_id, item.url, item.type, item.size_bytes,
+        item.object_id, item.transport, item.source_identity_version]);
+}
+
 function showCatalogUnavailable() {
     if (currentMediaList.length) return;
     document.getElementById('mediaList').textContent = 'Unable to load tracks. Reload the page to retry.';
@@ -1233,9 +1242,23 @@ function applyMediaCatalog(entries) {
         showCatalogUnavailable();
         return;
     }
-    const selectedIdentity = mediaIdentity(currentMediaList?.[currentIndex]);
+    const selected = currentMediaList?.[currentIndex];
+    const selectedIdentity = mediaIdentity(selected);
     currentMediaList = entries;
     if (!entries.length) {
+        if (art && selected) {
+            ++playerSwitchSequence;
+            art.pause();
+            art.title = '';
+            art.url = '';
+            discardNextPreload();
+            if (activeObjectUrl) URL.revokeObjectURL(activeObjectUrl);
+            activeObjectUrl = null;
+            playbackState = null;
+            inlineLyricsRequest?.abort();
+            showSynchronizedLyrics([]);
+            if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+        }
         document.getElementById('mediaList').innerHTML = '<li style="padding:20px;color:#666;text-align:center;">该分类下暂无媒体数据</li>';
         return;
     }
@@ -1244,7 +1267,7 @@ function applyMediaCatalog(entries) {
         : -1;
     currentIndex = matched >= 0 ? matched : 0;
     renderPlaylist();
-    if (!art || (selectedIdentity && matched < 0)) {
+    if (!art || mediaSourceKey(selected) !== mediaSourceKey(entries[currentIndex])) {
         initPlayer(currentMediaList[currentIndex], currentIndex);
     }
 }

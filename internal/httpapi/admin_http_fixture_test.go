@@ -129,7 +129,14 @@ func newAdminHTTP(t *testing.T, role string) *adminHTTPFixture {
 	return f
 }
 func (f *adminHTTPFixture) call(method, target, body string, authenticated, csrf, secure bool) *httptest.ResponseRecorder {
+	return f.callWithHeaders(method, target, body, authenticated, csrf, secure, nil)
+}
+
+func (f *adminHTTPFixture) callWithHeaders(method, target, body string, authenticated, csrf, secure bool, headers http.Header) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, "https://master.example"+target, strings.NewReader(body))
+	for name, values := range headers {
+		r.Header[name] = values
+	}
 	r.RemoteAddr = "198.51.100.20:12345"
 	if secure {
 		r.TLS = &tls.ConnectionState{}

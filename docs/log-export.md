@@ -107,7 +107,7 @@ no disk backlog. Collector outages leave requests and local logging running.
 
 Check private Web logs for `OTLP log export disabled`, `Nginx log export unavailable`
 or `OTLP log records dropped`. Verify the URL, receiver trust chain and header
-source. Storage logs can contain a live pairing package. Keep them private.
+source. Generate pairing packages only on demand with `storage-pair` in a private terminal. The running service does not print them.
 
 To rotate credentials, rerun the script and run `docker compose restart web`.
 To disable export, remove the endpoint from `.env` and recreate the same

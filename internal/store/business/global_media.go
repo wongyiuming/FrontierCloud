@@ -255,22 +255,12 @@ func (r *Repository) reserveUpload(ctx context.Context, name, site, selectedMemb
 				continue
 			}
 			if selectedMember != "" {
-				if err := r.checkLegacySelectedTransport(ctx, q, node, selectedIngress, v, r.lock()); err != nil {
+				if err := r.checkLegacySelectedTransport(ctx, q, node, selectedIngress, v, r.lock(), now); err != nil {
 					return err
 				}
 			}
 			if v.ID == node.ID && v.Kind == "MasterLocal" {
 				v.PhysicalFree = localPhysicalFree
-			}
-			if v.RelationshipID != nil {
-				var state, status string
-				var last int64
-				if err = q.QueryRowContext(ctx, "SELECT state,status,last_heartbeat FROM node_relationships WHERE relationship_id=?"+r.lock(), *v.RelationshipID).Scan(&state, &status, &last); err != nil {
-					return err
-				}
-				if state != "active" || status != "online" || last <= 0 || now < last || now-last >= 120 {
-					v.Writable = 0
-				}
 			}
 			if affinity != "" && v.ID != affinity {
 				continue
@@ -284,6 +274,15 @@ func (r *Repository) reserveUpload(ctx context.Context, name, site, selectedMemb
 					return nodeConflict("media folder belongs to a different site type")
 				}
 				continue
+			}
+			if selectedMember == "" && v.RelationshipID != nil {
+				_, ready, err := uploadPeer(ctx, q, *v.RelationshipID, r.lock(), now)
+				if err != nil {
+					return err
+				}
+				if !ready {
+					continue
+				}
 			}
 			v.Available = capacity(v)
 			if v.Available >= size {

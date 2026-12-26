@@ -117,6 +117,7 @@ func (d *Download) walkPlan(collect func(DownloadEntry)) error {
 		if !ownedObjectID.MatchString(row.ID) {
 			return store.ErrNodeState
 		}
+		revision := globalDownloadRevision(row)
 		if row.RelationshipID == nil {
 			info, err := d.service.safeInfo(row.Path)
 			if err != nil {
@@ -125,8 +126,11 @@ func (d *Download) walkPlan(collect func(DownloadEntry)) error {
 			if !info.Mode().IsRegular() || info.Size() != row.Bytes {
 				return store.ErrNodeState
 			}
+			// The catalog revision describes placement, not changes to
+			// the actual local file since the selection was issued.
+			revision += ":" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
 		}
-		if err := add(row.Path, row.ID, row.Bytes, globalDownloadRevision(row)); err != nil {
+		if err := add(row.Path, row.ID, row.Bytes, revision); err != nil {
 			return err
 		}
 	}

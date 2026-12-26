@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"strconv"
@@ -102,6 +105,24 @@ func (a *Admin) registerDownloads(protected *gin.RouterGroup) {
 	protected.HEAD("/download/bytes", serve)
 }
 
+// ServeContent handles conditional and range requests. Its body copy uses
+// io.ReaderFrom, but does not return the copy error to the handler.
+type selectionWriter struct {
+	gin.ResponseWriter
+	download *media.Download
+	err      error
+}
+
+func (w *selectionWriter) ReadFrom(src io.Reader) (int64, error) {
+	if w.Status() != http.StatusOK {
+		n, err := io.Copy(w.ResponseWriter, src)
+		w.err = err
+		return n, err
+	}
+	w.err = w.download.CopyLocalSelection(w.ResponseWriter, src)
+	return int64(max(0, w.Size())), w.err
+}
+
 func (a *Admin) downloadBytes(c *gin.Context, selection downloadSelection) {
 	ctx := c.Request.Context()
 	d, err := a.public.media.Download(ctx, selection.paths)
@@ -127,9 +148,26 @@ func (a *Admin) downloadBytes(c *gin.Context, selection downloadSelection) {
 	if len(source) > 8000 {
 		source, _ = json.Marshal(gin.H{"first": names[0], "omitted": len(names) - 1})
 	}
-	if err := a.auth.Audit(ctx, session(c).Hash, "download", string(source), "success", "", len(names), a.info(c)); err != nil {
-		internalError(c, err)
-		return
+	// HEAD and conditional metadata responses never transfer the selection.
+	// Record the server's outcome, including short writes and cancelled requests.
+	if c.Request.Method == http.MethodGet {
+		defer func() {
+			status := c.Writer.Status()
+			if status == http.StatusNotModified {
+				return
+			}
+			result := "failed"
+			if err == nil && ctx.Err() == nil && (status == http.StatusOK || status == http.StatusPartialContent) {
+				if size := c.Writer.Header().Get("Content-Length"); size == "" || size == strconv.Itoa(c.Writer.Size()) {
+					result = "success"
+				}
+			}
+			audit, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			if e := a.auth.Audit(audit, session(c).Hash, "download", string(source), result, "", len(names), a.info(c)); e != nil {
+				slog.Error("download audit write failed", "result", result)
+			}
+		}()
 	}
 	filename := "media.zip"
 	single := len(d.Items) == 1 && !d.Items[0].Directory
@@ -156,16 +194,18 @@ func (a *Admin) downloadBytes(c *gin.Context, selection downloadSelection) {
 		if openErr == nil {
 			defer f.Close()
 			c.Header("Content-Type", "application/octet-stream")
-			http.ServeContent(c.Writer, c.Request, filename, info.ModTime(), f)
-			return
+			body := &selectionWriter{ResponseWriter: c.Writer, download: d}
+			http.ServeContent(body, c.Request, filename, info.ModTime(), f)
+			err = body.err
+		} else {
+			err = openErr
 		}
-		err = openErr
 	}
 	if err != nil {
 		if c.Writer.Written() {
 			panic(http.ErrAbortHandler)
 		}
-		for _, name := range []string{"Content-Disposition", "Content-Length", "Content-Type"} {
+		for _, name := range []string{"Content-Disposition", "Content-Length", "Content-Type", "Last-Modified", "Accept-Ranges"} {
 			c.Writer.Header().Del(name)
 		}
 		mediaAdminError(c, err)

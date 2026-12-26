@@ -219,6 +219,9 @@ def run(work, project, revision):
         concurrent_status("issued")
         call(["docker", "exec", names["web"], "/app/frontiercloud", "healthcheck"])
         if profile != "business":
+            logs = call(["docker", "logs", names["web"]])
+            if '"token":' in logs or '"payload":' in logs and '"nonce":' in logs:
+                raise AssertionError("storage startup emitted pairing material")
             pair = json.loads(call(["docker", "exec", names["web"], "/app/frontiercloud", "storage-pair"]))["payload"]
             assert pair["endpoint"] == environment["STORAGE_ENDPOINT"]
             # Do not print one-time credentials to the acceptance log.

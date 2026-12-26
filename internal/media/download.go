@@ -57,8 +57,10 @@ func (s *Service) Download(ctx context.Context, paths []string) (*Download, erro
 		}
 		name = strings.TrimSpace(strings.ReplaceAll(name, "\\", "/"))
 		if role == "Master" && !strings.HasPrefix(name, "lyrics/") {
-			directory := !managedObject(name, false)
-			if !managedObject(name, directory) {
+			// A category has one file depth. A permitted directory scope
+			// therefore matches either a leaf or its descendants, never both.
+			directory := managedObject(name, true)
+			if !directory && !managedObject(name, false) {
 				return fail(ErrPath)
 			}
 			rows, err := s.pool.Resources(ctx, name, !directory)
@@ -80,7 +82,7 @@ func (s *Service) Download(ctx context.Context, paths []string) (*Download, erro
 			}
 			if !seen[name] {
 				seen[name] = true
-				value.Items = append(value.Items, store.DeleteItem{Path: name, Directory: directory})
+				value.Items = append(value.Items, store.DeleteItem{Path: name, Directory: rows[0].Path != name})
 			}
 			continue
 		}
