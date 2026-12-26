@@ -95,7 +95,7 @@ docker compose logs --tail 100 certificate-agent
 docker compose logs --tail 100 nginx
 ```
 
-Storage Web logs can contain a live pairing package. Keep them private.
+Generate pairing packages only on demand with `storage-pair` in a private terminal. The running service does not print them.
 
 `certificate-healthcheck` checks controller liveness. With TLS enabled,
 `certificate-ready` also requires a verified HTTPS handshake and agreement

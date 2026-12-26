@@ -496,33 +496,6 @@ func serve() (serveErr error) {
 	if settings.DeploymentMode == config.DeploymentStorage {
 		server.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: storageTLS.GetCertificate}
 		go func() { errorsChannel <- server.ServeTLS(listener, "", "") }()
-		// Pair lifetime begins only after the serving certificate has passed
-		// a real handshake. Issuance delay never consumes its five-minute TTL.
-		pairingDone := make(chan struct{})
-		go func() {
-			defer close(pairingDone)
-			ticker := time.NewTicker(time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-shutdown.Done():
-					return
-				case <-ticker.C:
-					if !certificateMonitor.Status().HTTPSReady {
-						continue
-					}
-					ctx, cancel := context.WithTimeout(shutdown, 5*time.Second)
-					err := printStoragePair(ctx, controlService, database.Nodes(), os.Stdout)
-					cancel()
-					if err != nil {
-						slog.Warn("storage pairing package generation failed; retrying after HTTPS readiness")
-						continue
-					}
-					return
-				}
-			}
-		}()
-		defer func() { stop(); <-pairingDone }()
 	} else {
 		go func() { errorsChannel <- server.Serve(listener) }()
 	}
