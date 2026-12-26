@@ -156,7 +156,7 @@ fixture_curl() {
   curl --silent --show-error --max-time 15 --noproxy '*' --resolve "$SERVER_NAME:443:$proxy" --cacert "$work/ca.pem" "$@"
 }
 fixture_curl --fail --retry 10 --retry-delay 1 --retry-all-errors "$base/health/ready" >/dev/null
-for asset in player.js audio-continuous-stream.js player-directory-label.js lyrics.js music-metadata.js; do
+for asset in player.js player-voice.js audio-continuous-stream.js player-directory-label.js lyrics.js music-metadata.js; do
   fixture_curl --fail "$base/static/js/$asset" -o "$work/$asset"
   cmp "static/js/$asset" "$work/$asset"
 done

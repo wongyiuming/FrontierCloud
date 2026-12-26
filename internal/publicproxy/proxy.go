@@ -251,7 +251,7 @@ var publicAssets = map[string]struct{}{
 	"/static/css/player.css": {}, "/static/css/lyrics.css": {},
 	"/static/css/lyrics-window.css": {}, "/static/css/directory-globe.css": {},
 	"/static/css/karaoke.css": {},
-	"/static/js/player.js":    {}, "/static/js/lyrics.js": {},
+	"/static/js/player.js":    {}, "/static/js/player-voice.js": {}, "/static/js/lyrics.js": {},
 	"/static/js/karaoke.js": {}, "/static/js/karaoke-audio-quality.js": {}, "/static/js/karaoke-ui.js": {},
 	brandLogoPrefix + "entertainment": {}, brandLogoPrefix + "music": {}, brandLogoPrefix + "media": {},
 	"/static/js/lyrics-window.js": {}, "/static/js/media-browser.js": {},
@@ -764,14 +764,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if pageRoute(item.path) {
-		for _, name := range []string{"Content-Security-Policy", "Permissions-Policy", "X-Frame-Options"} {
+		for _, name := range []string{"Content-Security-Policy", "X-Frame-Options"} {
 			for _, value := range resp.Header.Values(name) {
 				w.Header().Add(name, value)
 			}
 		}
-	}
-	if item.path == "/karaoke/" && resp.StatusCode == http.StatusOK && strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") {
-		w.Header().Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
+		// Directory listings share the player URLs. Only a player document
+		// explicitly marked by the Master may request microphone access.
+		const microphone = "camera=(), microphone=(self), geolocation=()"
+		policy := "camera=(), microphone=(), geolocation=()"
+		playerRoute := item.path == "/api/v1/media/music/category" || item.path == "/api/v1/media/video/category"
+		permissions := resp.Header.Values("Permissions-Policy")
+		mediaType, _, _ := strings.Cut(resp.Header.Get("Content-Type"), ";")
+		if resp.StatusCode == http.StatusOK && strings.EqualFold(strings.TrimSpace(mediaType), "text/html") &&
+			(item.path == "/karaoke/" || playerRoute && len(permissions) == 1 && permissions[0] == microphone) {
+			policy = microphone
+		}
+		w.Header().Set("Permissions-Policy", policy)
 	}
 	if karaokeAccountRoute(item.path) {
 		for _, cookie := range resp.Cookies() {

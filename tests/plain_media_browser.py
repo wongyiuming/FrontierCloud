@@ -57,7 +57,11 @@ def check_video(admin, context, base):
     page.goto(base + '/api/v1/media/video/category?path=vido%2Fplain-video', wait_until='domcontentloaded')
     page.wait_for_function('() => art && art.video.currentTime > 0.05')
     assert page.evaluate("new URL(art.video.src).pathname === '/api/v1/media/stream' && !art.video.error")
-    page.evaluate('art.currentTime=4')
+    assert page.evaluate("(document.permissionsPolicy||document.featurePolicy).allowsFeature('microphone')") is True
+    assert page.locator('#voiceDrive').count() == 0
+    page.locator('.voice-launch').click()
+    page.locator('#voiceText').fill('跳到四秒')
+    page.locator('#voiceText').press('Enter')
     page.wait_for_function('() => art.currentTime >= 4 && art.currentTime < 6')
     assert page.evaluate('window.cspViolations') == []
     before = page.evaluate('currentMediaList[0]')

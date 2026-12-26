@@ -224,6 +224,7 @@ func TestKaraokePageAndAssetsUseAuthenticatedIngress(t *testing.T) {
 	defer h.CloseIdleConnections()
 	paths := []string{
 		"/karaoke/", "/static/css/karaoke.css", "/static/css/lyrics-window.css",
+		"/static/js/player-voice.js",
 		"/static/js/karaoke.js", "/static/js/karaoke-audio-quality.js", "/static/js/karaoke-ui.js",
 		"/static/js/lyrics-window.js", "/static/js/network-observation.js", brandLogoPrefix + "entertainment", brandLogoPrefix + "music", brandLogoPrefix + "media",
 	}

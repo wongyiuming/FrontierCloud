@@ -14,6 +14,7 @@ func TestVersionedPublicAssetCacheBoundary(t *testing.T) {
 	}{
 		{"/static/js/karaoke.js?v=0123456789abcdef", "text/javascript; charset=utf-8", 200, false, true},
 		{"/static/css/player.css?v=0123456789abcdef", "text/css", 200, false, true},
+		{"/static/js/player-voice.js?v=0123456789abcdef", "text/javascript", 200, false, true},
 		{"/static/js/player.js", "text/javascript", 200, false, false},
 		{"/static/js/player.js?v=0123456789abcdef&v=0123456789abcdef", "text/javascript", 200, false, false},
 		{"/static/js/player.js?v=0123456789abcdeg", "text/javascript", 200, false, false},

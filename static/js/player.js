@@ -483,18 +483,30 @@ function middleEllipsis(value, maximum = 40) {
     return `${characters.slice(0, head).join('')}...${characters.slice(-tail).join('')}`;
 }
 
+function withMediaSession(update) {
+    // Embedded browsers may expose only some metadata, state or action APIs.
+    try {
+        const session = navigator.mediaSession;
+        if (session) update(session);
+    } catch { /* An unsupported operation must not interrupt playback or other controls. */ }
+}
+
 function updateMediaSession(media) {
-    if ('mediaSession' in navigator) {
-        navigator.mediaSession.metadata = new MediaMetadata({
+    withMediaSession(session => {
+        if (typeof MediaMetadata !== 'function') return;
+        session.metadata = new MediaMetadata({
             title: media.title || '未知曲目',
             artist: media.artist || '前沿娱乐',
             album: typeof PAGE_TITLE !== 'undefined' ? PAGE_TITLE : '前沿娱乐',
         });
-
-        navigator.mediaSession.setActionHandler('play', () => { if (art) art.play(); });
-        navigator.mediaSession.setActionHandler('pause', () => { if (art) art.pause(); });
-        navigator.mediaSession.setActionHandler('previoustrack', () => { playPrev(); });
-        navigator.mediaSession.setActionHandler('nexttrack', () => { playNext(); });
+    });
+    for (const [action, handler] of Object.entries({
+        play: () => art?.play(),
+        pause: () => art?.pause(),
+        previoustrack: () => playPrev(),
+        nexttrack: () => playNext(),
+    })) {
+        withMediaSession(session => session.setActionHandler?.(action, handler));
     }
 }
 
@@ -817,13 +829,13 @@ function bindPlayerBusinessEvents() {
     art.on('video:playing', () => { remoteRetrySequence = -1; });
     art.on('play', () => {
         if (playbackState) playbackState.lastTick = performance.now();
-        if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+        withMediaSession(session => { session.playbackState = 'playing'; });
         startLyricClock();
     });
 
     art.on('pause', () => {
         accountPlaybackTime();
-        if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+        withMediaSession(session => { session.playbackState = 'paused'; });
         stopLyricClock();
     });
 
@@ -1257,7 +1269,7 @@ function applyMediaCatalog(entries) {
             playbackState = null;
             inlineLyricsRequest?.abort();
             showSynchronizedLyrics([]);
-            if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+            withMediaSession(session => { session.metadata = null; });
         }
         document.getElementById('mediaList').innerHTML = '<li style="padding:20px;color:#666;text-align:center;">该分类下暂无媒体数据</li>';
         return;

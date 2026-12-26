@@ -41,9 +41,11 @@ func assertNoncePolicy(t *testing.T, w *httptest.ResponseRecorder) string {
 }
 
 func TestHTMLNoncePoliciesAreFreshAndPreservePlayer(t *testing.T) {
-	router, _, _, _ := publicFixture(t, false)
+	router, _, _, public := publicFixture(t, false)
 	seen := map[string]bool{}
-	for _, target := range []string{"/api/v1/media", "/api/v1/media", "/api/v1/media/music", "/api/v1/media/music/category?path=music/artist", "/api/v1/media/video/category?path=vido/director", "/api/v1/media/lyrics?track=music/artist/song.mp3", "/karaoke/"} {
+	const audio = "/api/v1/media/music/category?path=music/artist"
+	const video = "/api/v1/media/video/category?path=vido/director"
+	for _, target := range []string{"/api/v1/media", "/api/v1/media", "/api/v1/media/music", "/api/v1/media/music/category?path=music/nested", audio, video, "/api/v1/media/lyrics?track=music/artist/song.mp3", "/karaoke/"} {
 		w := request(router, "GET", target, "")
 		if w.Code != 200 {
 			t.Fatal(target, w.Code, w.Body.String())
@@ -53,10 +55,29 @@ func TestHTMLNoncePoliciesAreFreshAndPreservePlayer(t *testing.T) {
 			t.Fatal("nonce reused across responses")
 		}
 		seen[nonce] = true
-		permission := w.Header().Get("Permissions-Policy")
-		if strings.Contains(target, "karaoke") != strings.Contains(permission, "microphone=(self)") {
+		player := target == audio || target == video
+		expected := "camera=(), microphone=(), geolocation=()"
+		if player || target == "/karaoke/" {
+			expected = "camera=(), microphone=(self), geolocation=()"
+		}
+		if permission := w.Header().Values("Permissions-Policy"); len(permission) != 1 || permission[0] != expected {
 			t.Fatal("incorrect microphone scope", target, permission)
 		}
+		content := w.Body.String()
+		voice := public.assets["js/player-voice.js"]
+		if player {
+			playerIndex := strings.Index(content, public.assets["js/player.js"])
+			if !strings.Contains(voice, "?v=") || strings.Count(content, voice) != 1 ||
+				playerIndex < 0 || strings.Index(content, voice) <= playerIndex {
+				t.Fatal("missing or misplaced versioned voice control", target)
+			}
+		} else if strings.Contains(content, "player-voice.js") {
+			t.Fatal("voice control on non-player document", target)
+		}
+	}
+	w := request(router, "GET", "/api/v1/media/music/category?path=music/missing", "")
+	if w.Code != 404 || w.Header().Get("Permissions-Policy") != "camera=(), microphone=(), geolocation=()" {
+		t.Fatal("unexpected policy for a missing player", w.Code, w.Header())
 	}
 }
 

@@ -18,6 +18,8 @@ All frontend work MUST use HTML, CSS and native JavaScript. Use the DOM, CSS, Ca
 
 浏览器接收标准媒体响应，按格式使用原生媒体元素或 Media Source Extensions。音频预读受 32 MiB、最多 5 分钟以及服务端缓存指令约束。超过预算时使用滚动读取，不能承诺整首保留、跨页面命中或离线播放。切换曲目时取消过时请求，释放陈旧对象 URL，防止旧的异步结果覆盖当前选择。目录刷新按稳定资源身份复用有效预读，不延长过期时间。已追加媒体段的标题和计数随实际曲目更新。仅在授权允许的范围内预读。录音与管理内容的权限及缓存规则独立于公开播放。
 
+实验性语音控制在浏览器内把完整口令映射到现有播放器动作，沿用同一套播放、预读、计数和节点路由。页面只保存驾驶模式的开启偏好，不把录音或识别文本发给本站。音乐页支持连续识别，视频页仅支持单次识别。服务端依据实际渲染的播放器模板允许同源麦克风，入口代理和 Nginx 保留这一限制。同路径的目录、错误页和管理页仍禁用麦克风，卡拉 OK 沿用原有独立权限。语音脚本与播放器一样按内容版本缓存。
+
 ## 运行边界
 
 [部署和备份](README.md) · [SQLite 结构](migrations/README.md) · [协议](protocol/v2/specification.md) · [证书](docs/storage-certificate-control.md) · [日志](docs/log-export.md)

@@ -73,7 +73,7 @@ if (long) {
 }
 if (silent) for (const track of tracks) track.size_bytes = silence[track.media_id].length;
 let html = fs.readFileSync(root+'/static/media/audio-player.html','utf8');
-const values = {MEDIA_JSON:JSON.stringify(tracks),PLAYBACK_SESSION_ID:'"isolated-audio-probe"',PLAYER_CATALOG_CONFIG_JSON:'null',STUN_URLS_JSON:'[]',WEBRTC_INTERVAL_MS:'60000',PAGE_TITLE:'Isolated audio probe',PLAYER_JS_URL:'/static/js/player.js',PLAYER_CSS_URL:'/static/css/player.css',MEDIA_BROWSER_JS_URL:'/static/js/media-browser.js',NETWORK_OBSERVATION_JS_URL:'/static/js/network-observation.js'};
+const values = {MEDIA_JSON:JSON.stringify(tracks),PLAYBACK_SESSION_ID:'"isolated-audio-probe"',PLAYER_CATALOG_CONFIG_JSON:'null',STUN_URLS_JSON:'[]',WEBRTC_INTERVAL_MS:'60000',PAGE_TITLE:'Isolated audio probe',PLAYER_JS_URL:'/static/js/player.js',PLAYER_VOICE_JS_URL:'/static/js/player-voice.js',PLAYER_CSS_URL:'/static/css/player.css',MEDIA_BROWSER_JS_URL:'/static/js/media-browser.js',NETWORK_OBSERVATION_JS_URL:'/static/js/network-observation.js'};
 for (const [key,value] of Object.entries(values)) html = html.replaceAll('{{'+key+'}}',value);
 html = html.replace('</body>','<script src="/static/js/player-directory-label.js"></script></body>');
 const requests = [];

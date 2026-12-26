@@ -7,6 +7,134 @@ import urllib.parse
 from playwright.sync_api import sync_playwright
 
 
+MICROPHONE = "(document.permissionsPolicy||document.featurePolicy).allowsFeature('microphone')"
+SPEECH_FIXTURE = """window.voiceSessions = [];
+    window.SpeechRecognition = window.webkitSpeechRecognition = class {
+        start() {
+            this.results = [];
+            window.voiceSessions.push(this);
+            this.onstart();
+        }
+        say(transcript) {
+            const resultIndex = this.results.length;
+            this.results.push({isFinal: true, 0: {transcript}});
+            this.onresult({resultIndex, results: this.results});
+        }
+        abort() { this.aborted = true; }
+    };"""
+
+
+def check_player_commands(page, base):
+    # Only recognition is simulated. Use the real Plain catalog, audio and permissions.
+    player_url = page.url
+    drive = page.locator('#voiceDrive')
+
+    def wait_for_track(index):
+        page.wait_for_function('index => currentIndex === index && art && !art.video.paused && art.currentTime > 0.1', arg=index)
+        assert page.evaluate("""() => {
+            const entry = currentMediaList[currentIndex];
+            return new URL(entry.url, location.href).pathname === '/api/v1/media/stream'
+                && !frontierCloudContinuousAudio.status().pipeline_error;
+        }""")
+
+    def wait_for_drive(count):
+        page.wait_for_function('n => window.voiceSessions.length === n && window.voiceSessions[n-1].continuous', arg=count)
+        assert drive.get_attribute('aria-pressed') == 'true'
+        assert page.evaluate("""() => window.voiceSessions.at(-1).lang === 'zh-CN'
+            && !art.video.muted && !document.querySelector('#voicePanel').open""")
+
+    def say(words):
+        page.evaluate('words => window.voiceSessions.at(-1).say(words)', words)
+
+    assert page.evaluate(MICROPHONE) is True
+    assert page.evaluate('window.voiceSessions.length') == 0
+    page.locator('.voice-launch').click()
+    assert page.evaluate('window.voiceSessions.length') == 0
+    page.locator('#voiceListen').click()
+    assert page.evaluate('art.video.muted && !window.voiceSessions[0].continuous')
+    say('上一首')
+    say('上一首')
+    assert page.evaluate('!art.video.muted && window.voiceSessions[0].aborted')
+    wait_for_track(0)
+    text = page.locator('#voiceText')
+    text.fill('暂停')
+    text.press('ArrowRight')
+    assert page.evaluate('currentIndex') == 0
+    text.press('Enter')
+    assert page.evaluate('art.video.paused')
+    text.fill('快进两秒')
+    text.press('Enter')
+    page.wait_for_function('() => art.currentTime >= 2 && art.video.paused')
+    page.locator('#voiceListen').click()
+    page.keyboard.press('Escape')
+    page.locator('#voicePanel').wait_for(state='hidden')
+    page.wait_for_function('() => window.voiceSessions[1].aborted && !art.video.muted')
+    say('下一首')
+    assert page.evaluate('currentIndex') == 0
+    page.keyboard.press('v')
+    page.locator('#voiceListen').click()
+    say('下一首')
+    wait_for_track(1)
+    page.locator('#voiceClose').click()
+
+    # One activation must suffice across track changes, interruption and navigation.
+    assert drive.get_attribute('aria-pressed') == 'false'
+    assert drive.evaluate('(e) => e.getBoundingClientRect().height >= 48 && !e.closest("dialog")')
+    drive.click()
+    wait_for_drive(4)
+    page.evaluate('window.FrontierPlayerLayout.collapse()')
+    stop = page.locator('#voiceDriveStop')
+    stop.wait_for(state='visible')
+    say('上一首')
+    wait_for_track(0)
+    say('小云，下一首')
+    wait_for_track(1)
+    assert page.evaluate('window.voiceSessions.length') == 4
+    page.evaluate('window.voiceSessions.at(-1).onend()')
+    wait_for_drive(5)
+    say('上一首')
+    wait_for_track(0)
+    assert page.evaluate('window.cspViolations') == []
+    page.reload(wait_until='domcontentloaded')
+    wait_for_track(0)
+    wait_for_drive(1)
+    say('返回主页')
+    page.wait_for_url(base + '/api/v1/media')
+    assert page.evaluate(MICROPHONE) is False
+    assert page.evaluate('window.voiceSessions.length') == 0
+    page.goto(player_url, wait_until='domcontentloaded')
+    wait_for_track(0)
+    wait_for_drive(1)
+    say('关闭语音')
+    assert drive.get_attribute('aria-pressed') == 'false'
+    assert stop.is_hidden()
+    assert page.evaluate('window.voiceSessions[0].aborted')
+    say('暂停')
+    assert page.evaluate('!art.video.paused && !art.video.muted')
+    page.reload(wait_until='domcontentloaded')
+    wait_for_track(0)
+    assert drive.get_attribute('aria-pressed') == 'false'
+    assert page.evaluate('window.voiceSessions.length') == 0
+    assert page.evaluate('window.cspViolations') == []
+
+    # Small screens without speech support still have text commands.
+    mobile = page.context.new_page()
+    mobile.set_viewport_size({'width': 320, 'height': 640})
+    mobile.add_init_script('window.SpeechRecognition = window.webkitSpeechRecognition = undefined')
+    mobile.goto(player_url, wait_until='domcontentloaded')
+    assert mobile.evaluate(MICROPHONE) is True
+    assert mobile.locator('#voiceDrive').is_disabled()
+    mobile.locator('.voice-launch').click()
+    assert mobile.locator('#voiceListen').is_disabled()
+    assert mobile.locator('#voicePanel').evaluate('(e) => e.scrollWidth <= e.clientWidth')
+    mobile.locator('#voiceText').fill('回退到主页')
+    mobile.locator('#voiceText').press('Enter')
+    mobile.wait_for_url(base + '/api/v1/media')
+    assert mobile.evaluate(MICROPHONE) is False
+    mobile.close()
+    print('PASS: Plain audio commands, one driving opt-in, session restart, reload, home, opt-out and mobile text')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--base-url', required=True)
@@ -64,9 +192,13 @@ def main():
         for route in ('/api/v1/media', '/api/v1/media/music'):
             response = page.goto(base + route, wait_until='networkidle')
             assert response.status == 200
+            assert page.evaluate(MICROPHONE) is False
+            assert page.locator('.voice-launch, #voiceDrive').count() == 0
             assert "'nonce-" in response.headers['content-security-policy']
             assert page.evaluate('window.cspViolations') == [], (route, page.evaluate('window.cspViolations'))
         page.locator('#categoryGrid .card').first.wait_for(state='visible')
+        context.grant_permissions(['microphone'], origin=base)
+        page.add_init_script(SPEECH_FIXTURE)
         # Playback prefetch can keep the network busy after the UI is ready.
         page.goto(base + '/api/v1/media/music/category?path=music%2Fplain-fixture', wait_until='domcontentloaded')
         page.locator('#mediaList .media-item').nth(1).wait_for(state='visible')
@@ -74,7 +206,8 @@ def main():
 
         page.locator('#mediaList .media-item').nth(1).click()
         page.wait_for_function('() => currentIndex === 1 && art && art.currentTime > 0.1')
-        assert page.evaluate("(document.permissionsPolicy||document.featurePolicy).allowsFeature('microphone')") is False
+        check_player_commands(page, base)
+        context.clear_permissions()
         # Untrusted inline JS and inline event attributes must actually be
         # blocked by Chromium, not just absent from a configuration string.
         page.evaluate("""() => {
@@ -89,7 +222,7 @@ def main():
         page.goto(base + '/karaoke/?media=' + urllib.parse.quote(media_id), wait_until='networkidle')
         assert 'no-store' in context.request.get(base + '/karaoke/').headers['cache-control']
         assert page.evaluate('window.cspViolations') == []
-        assert page.evaluate("(document.permissionsPolicy||document.featurePolicy).allowsFeature('microphone')") is True
+        assert page.evaluate(MICROPHONE) is True
         response = context.request.post(base + '/api/v1/media/admin/elevate', form={'token': admin_key})
         if response.status != 200:
             try:
@@ -108,6 +241,7 @@ def main():
             assert not target.scheme and not target.netloc
             print('Admin canonical redirect:', redirect.status, target.path, 'port', target.port)
         page.goto(base + '/api/v1/media/admin', wait_until='networkidle')
+        assert page.evaluate(MICROPHONE) is False
         assert page.url == base + '/api/v1/media/admin/'
         page.locator('#customKeyForm').wait_for(state='attached')
         assert page.evaluate('window.cspViolations') == []

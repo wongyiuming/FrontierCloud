@@ -573,6 +573,47 @@ func TestTruncatedControlResponseFailsBeforeHeaders(t *testing.T) {
 	}
 }
 
+func TestPlayerPageMicrophonePolicy(t *testing.T) {
+	const deny = "camera=(), microphone=(), geolocation=()"
+	const allow = "camera=(), microphone=(self), geolocation=()"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "script-src 'nonce-test'")
+		w.Header().Set("Permissions-Policy", allow)
+		switch r.URL.Query().Get("path") {
+		case "music/folder":
+			w.Header().Set("Permissions-Policy", deny)
+		case "music/missing":
+			w.WriteHeader(http.StatusNotFound)
+		case "music/duplicate":
+			w.Header().Add("Permissions-Policy", allow)
+		case "music/other":
+			w.Header().Set("Content-Type", "application/json")
+		}
+		io.WriteString(w, "<html></html>")
+	}))
+	defer server.Close()
+	h := testProxy(t, server)
+	for _, tc := range []struct {
+		path   string
+		status int
+		want   string
+	}{
+		{"/api/v1/media/music/category?path=music/artist", 200, allow},
+		{"/api/v1/media/video/category?path=vido/artist", 200, allow},
+		{"/api/v1/media/music/category?path=music/folder", 200, deny},
+		{"/api/v1/media/music/category?path=music/missing", 404, deny},
+		{"/api/v1/media/music/category?path=music/duplicate", 200, deny},
+		{"/api/v1/media/music/category?path=music/other", 200, deny},
+		{"/api/v1/media", 200, deny},
+	} {
+		w := invoke(h, http.MethodGet, tc.path, "")
+		if w.Code != tc.status || strings.Join(w.Header().Values("Permissions-Policy"), ",") != tc.want {
+			t.Errorf("%s: %d %v", tc.path, w.Code, w.Header())
+		}
+	}
+}
+
 func TestKaraokePageMicrophonePolicy(t *testing.T) {
 	const deny = "camera=(), microphone=(), geolocation=()"
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

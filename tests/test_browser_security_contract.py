@@ -76,9 +76,25 @@ class BrowserSecurityContractTests(unittest.TestCase):
             declared = re.findall(r'proxy_set_header\s+(\S+)\s+([^;]+);', block)
             self.assertCountEqual(declared, expected.items(), kind)
 
+    def test_edge_scopes_player_microphone_to_rendered_documents(self):
+        config = (ROOT / 'nginx/nginx.conf').read_text(encoding='utf-8')
+        headers = (ROOT / 'nginx/security-headers.conf').read_text(encoding='utf-8')
+        self.assertIn('microphone=($player_microphone)', headers)
+        upstream = config.split('map $upstream_http_permissions_policy $player_allows_audio {', 1)[1].split('}', 1)[0]
+        self.assertEqual(' '.join(upstream.split()), 'default 0; "camera=(), microphone=(self), geolocation=()" 1;')
+        rule = config.split('map "$status:$uri:$player_allows_audio" $player_microphone {', 1)[1].split('}', 1)[0]
+        self.assertIn('default "";', rule)
+        pattern, = re.findall(r'"~([^"]+)" self;', rule)
+        for prefix in ('', '/_fc_public_proxy'):
+            for kind in ('music', 'video'):
+                path = f'{prefix}/api/v1/media/{kind}/category'
+                self.assertRegex(f'200:{path}:1', pattern)
+                for denied in (f'200:{path}:0', f'404:{path}:1', f'200:{path}/other:1', '200:/api/v1/media/admin:1'):
+                    self.assertNotRegex(denied, pattern)
+
     def test_edge_serves_versioned_player_scripts(self):
         config = (ROOT / 'nginx/nginx.conf').read_text(encoding='utf-8')
-        for name in ('player.js', 'media-browser.js', 'lyrics.js'):
+        for name in ('player.js', 'player-voice.js', 'media-browser.js', 'lyrics.js'):
             route = config.split(f'location = /static/js/{name}', 1)[1].split('}', 1)[0]
             self.assertIn(f'alias /app/static/js/{name};', route)
             self.assertIn('Cache-Control $versioned_static_cache_control', route)
@@ -142,7 +158,7 @@ class BrowserSecurityContractTests(unittest.TestCase):
     def test_browser_waits_do_not_require_unsafe_eval(self):
         driver = (ROOT / 'tests/browser_security_smoke.py').read_text(encoding='utf-8')
         expressions = re.findall(r'wait_for_function\(([^\n]+)', driver)
-        self.assertEqual(len(expressions), 3)
+        self.assertEqual(len(expressions), 7)
         for expression in expressions:
             self.assertIn('=>', expression)
 

@@ -89,6 +89,7 @@ http {
  set $trace_id ""; set $parent_request_id ""; set $forwarded_traceparent "";
  set $frontiercloud_csp "default-src 'none'";
  set $frontiercloud_hsts "";
+ set $player_microphone "";
  location = /payload { alias /fixture/payload.bin; }
 ''' + '\n'.join(blocks) + '\n }\n}\n'
     (work / 'nginx.conf').write_text(config)

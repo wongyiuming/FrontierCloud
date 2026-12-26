@@ -46,6 +46,53 @@ function playerContext(fetchImpl) {
 }
 
 {
+    const p = playerContext();
+    const handlers = {}, states = [];
+    p.context.PLAYER_KIND = 'audio';
+    p.context.requestAnimationFrame = () => 1;
+    p.context.cancelAnimationFrame = () => {};
+    p.context.MediaMetadata = class {};
+    p.context.navigator.mediaSession = {
+        set metadata(_) { throw new Error('read-only metadata'); },
+        set playbackState(value) { states.push(value); throw new Error('read-only playbackState'); },
+        setActionHandler(action, listener) {
+            if (action === 'previoustrack') throw new Error('unsupported action');
+            handlers[action] = listener;
+        },
+    };
+    p.run(`
+        art = null;
+        FrontierAudioPlayer = class {
+            events = {};
+            notice = {};
+            on(name, listener) { this.events[name] = listener; }
+            play() { this.events.play(); }
+            pause() { this.events.pause(); }
+        };
+        initPlayer(currentMediaList[0], 0);
+    `);
+    assert.deepEqual(states, ['playing'], 'partial Media Session support must not block startup');
+    assert.equal(p.run('lyricAnimationFrame'), 1);
+    handlers.pause();
+    assert.equal(p.run('lyricAnimationFrame'), null);
+    handlers.play();
+    handlers.nexttrack();
+    await flush();
+    assert.deepEqual(states, ['playing', 'paused', 'playing', 'playing']);
+    assert.equal(p.run('currentIndex'), 1);
+    assert.equal(p.run('art.notice.show'), false, 'a rejected media action must not report a playback failure');
+    Object.defineProperty(p.context.navigator, 'mediaSession', {get() { throw new Error('unavailable'); }});
+    p.run('playPrev()');
+    await flush();
+    assert.equal(p.run('currentIndex'), 0);
+    assert.equal(p.run('art.notice.show'), false);
+    p.run('applyMediaCatalog([])');
+    assert.equal(p.run('playbackState'), null);
+    assert.match(p.elements.get('mediaList').innerHTML, /暂无媒体数据/);
+    assert.deepEqual(p.requests, []);
+}
+
+{
     const p = playerContext(async () => new Response(new Uint8Array([1, 2, 3]), {headers: {'Content-Type': 'audio/wav', 'Cache-Control': 'private, max-age=300'}}));
     p.run('checkAndPreloadNext(5)');
     await flush();

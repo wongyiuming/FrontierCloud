@@ -50,7 +50,7 @@ func RegisterPublic(router *gin.Engine, settings config.Config, service *media.S
 		return nil, err
 	}
 	p := &Public{settings: settings, media: service, static: root, assets: map[string]string{}}
-	for _, name := range []string{"js/player.js", "css/player.css", "js/lyrics.js", "css/lyrics.css", "js/lyrics-window.js", "css/lyrics-window.css", "js/media-browser.js", "js/business-navigation.js", "js/directory-globe.js", "js/music-metadata.js", "css/directory-globe.css", "js/network-observation.js", "js/player-directory-label.js", "js/audio-continuous-stream.js", "css/karaoke.css", "js/karaoke.js", "js/upload-sha256.js"} {
+	for _, name := range []string{"js/player.js", "js/player-voice.js", "css/player.css", "js/lyrics.js", "css/lyrics.css", "js/lyrics-window.js", "css/lyrics-window.css", "js/media-browser.js", "js/business-navigation.js", "js/directory-globe.js", "js/music-metadata.js", "css/directory-globe.css", "js/network-observation.js", "js/player-directory-label.js", "js/audio-continuous-stream.js", "css/karaoke.css", "js/karaoke.js", "js/upload-sha256.js"} {
 		content, err := root.ReadFile(name)
 		if err != nil {
 			root.Close()
@@ -483,6 +483,7 @@ func (p *Public) page(c *gin.Context, name string, extra map[string]string) {
 		"STUN_URLS_JSON":             jsonString(p.stunURLs(c)),
 		"WEBRTC_INTERVAL_MS":         strconv.Itoa(p.settings.WebRTCCooldown * 1000),
 		"NETWORK_OBSERVATION_JS_URL": html.EscapeString(p.assets["js/network-observation.js"]),
+		"PLAYER_VOICE_JS_URL":        html.EscapeString(p.assets["js/player-voice.js"]),
 		"PLAYER_JS_URL":              html.EscapeString(p.assets["js/player.js"]), "PLAYER_CSS_URL": html.EscapeString(p.assets["css/player.css"]),
 		"LYRICS_JS_URL": html.EscapeString(p.assets["js/lyrics.js"]), "LYRICS_CSS_URL": html.EscapeString(p.assets["css/lyrics.css"]),
 		"MEDIA_BROWSER_JS_URL":       html.EscapeString(p.assets["js/media-browser.js"]),
@@ -495,6 +496,11 @@ func (p *Public) page(c *gin.Context, name string, extra map[string]string) {
 	}
 	for key, value := range values {
 		content = strings.ReplaceAll(content, "{{"+key+"}}", value)
+	}
+	// The same category path can render either a directory or a player.
+	// Grant microphone access only to successfully rendered players.
+	if name == "audio-player.html" || name == "video-player.html" {
+		c.Header("Permissions-Policy", microphonePolicy)
 	}
 	serveHTML(c, content, false)
 }
