@@ -48,6 +48,16 @@ func (d *Download) StreamRemoteSingle(writer io.Writer) error {
 	return d.copyGlobal(writer, source, row, make([]byte, 64*1024))
 }
 
+// CopyLocalSelection streams the complete body selected by ServeContent.
+// Local Master files use the same single pass as remote and ZIP entries.
+func (d *Download) CopyLocalSelection(w io.Writer, src io.Reader) error {
+	if len(d.globals) == 0 {
+		_, err := io.Copy(w, src)
+		return err
+	}
+	return d.copyGlobal(w, src, d.globals[0], make([]byte, 64*1024))
+}
+
 func (d *Download) globalSource(row store.GlobalMedia) (io.ReadCloser, error) {
 	if err := d.ctx.Err(); err != nil {
 		return nil, err
