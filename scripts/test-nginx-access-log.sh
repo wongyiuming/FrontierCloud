@@ -34,6 +34,7 @@ trap 'exit 143' TERM
         'server { listen 8080;' \
         'set $trace_id ""; set $parent_request_id "";' \
         'set $media_resource_id ""; set $media_owner_id ""; set $media_object_id "";' \
+        'set $direct_resource_id ""; set $direct_object_id "";' \
         'set $security_blocked 0; set $logged_upstream_addr "fixture";' \
         'set $frontiercloud_csp "default-src none"; set $frontiercloud_hsts ""; set $player_microphone "";' \
         'access_log /dev/stdout structured;' \
