@@ -255,6 +255,44 @@ func (s *Storage) writeJournal(j journal) error {
 	return s.syncDir(".")
 }
 
+// Callers hold the recording lease and the exclusive volume lease. A retry
+// must consume the first intent before observing the now-empty source path.
+func (s *Storage) readJournal(id string) (journal, error) {
+	name := ".recording-" + id + ".json"
+	info, e := s.info(name)
+	if e != nil {
+		return journal{}, e
+	}
+	if info.Size() > store.MaxRecordingMetadata+16384 {
+		return journal{}, ErrRecovery
+	}
+	file, e := s.root.Open(name)
+	if e != nil {
+		return journal{}, e
+	}
+	defer file.Close()
+	decoder := json.NewDecoder(io.LimitReader(file, store.MaxRecordingMetadata+16385))
+	var j journal
+	if e = decoder.Decode(&j); e != nil {
+		return journal{}, e
+	}
+	var extra any
+	if decoder.Decode(&extra) != io.EOF || j.Version != 1 || j.Recording.ID != id ||
+		!identifier.MatchString(j.UserID) || !identifier.MatchString(j.MemberID) ||
+		!identifier.MatchString(j.Relationship) || (j.Operation != "upload" && j.Operation != "delete") {
+		return journal{}, ErrRecovery
+	}
+	return j, nil
+}
+
+func (s *Storage) replay(ctx context.Context, j journal) error {
+	if j.Operation == "delete" {
+		return s.finishDelete(ctx, j)
+	}
+	_, err := s.finishUpload(ctx, j)
+	return err
+}
+
 type contextReader struct {
 	ctx    context.Context
 	reader io.Reader
@@ -421,9 +459,13 @@ func (s *Storage) Upload(ctx context.Context, relationship string, v store.Recor
 		s.fenceIfAllowed(ctx)
 		return receipt, e
 	}
-	if e = s.finishUpload(ctx, j); e != nil {
+	blocked, e := s.finishUpload(ctx, j)
+	if e != nil {
 		s.fenceIfAllowed(ctx)
-		return receipt, e
+		return store.RecordingReceipt{}, e
+	}
+	if blocked {
+		return store.RecordingReceipt{}, store.ErrUserBlocked
 	}
 	receipt.Metadata = nil
 	// Recoverable publication is complete; footer extraction needs no extra copy.
@@ -440,118 +482,154 @@ func (s *Storage) clearIntent(id string) error {
 	}
 	return s.syncDir(".")
 }
-func (s *Storage) finishUpload(ctx context.Context, j journal) error {
+
+// A revoked upload is a completed cancellation. The live request must report
+// the denial, but replay must not fence the volume after a successful refund.
+func (s *Storage) finishUpload(ctx context.Context, j journal) (blocked bool, err error) {
 	if e := ctx.Err(); e != nil {
-		return e
+		return false, e
 	}
 	v := j.Recording
 	v.UserID, v.MemberID = j.UserID, j.MemberID
 	target, e := Path(j.Relationship, v.UserID, v.ID)
 	if e != nil {
-		return e
+		return false, e
 	}
 	stage := ".recording-" + v.ID + ".part"
 	current, e := s.repo.Recording(ctx, v.ID)
 	if e != nil {
-		return e
+		return false, e
+	}
+	if current != nil && (current.UserID != v.UserID || current.MemberID != v.MemberID || current.Bytes != j.Receipt.Bytes) {
+		return false, ErrRecovery
+	}
+	n, e := s.nodes.ReadIdentity(ctx)
+	if e != nil {
+		return false, e
 	}
 	if current == nil || current.State == "deleting" || current.State == "deleted" {
-		// A delete intent wins over a terminated upload. Only unlink a target
-		// whose inode is demonstrably owned by this publication journal.
-		staged, se := s.info(stage)
-		actual, te := s.info(target)
-		if te == nil {
-			if se != nil || !os.SameFile(staged, actual) {
-				return ErrRecovery
-			}
-			if e = s.remove(target); e != nil {
-				return e
-			}
-			if e = s.syncDir(path.Dir(target)); e != nil {
-				return e
-			}
-		} else if !errors.Is(te, os.ErrNotExist) {
-			return te
-		}
-		if e = s.clearIntent(v.ID); e != nil {
-			return e
-		}
-		return s.remove(stage)
-	}
-	if current.UserID != v.UserID || current.MemberID != v.MemberID || current.Bytes != j.Receipt.Bytes {
-		return ErrRecovery
+		refund := current != nil && current.State == "deleting" && n.Role == "Master" && current.MemberID == n.ID
+		return false, s.discardUpload(ctx, j, target, stage, refund)
 	}
 	staged, se := s.info(stage)
 	actual, te := s.info(target)
 	if se != nil && !errors.Is(se, os.ErrNotExist) {
-		return se
+		return false, se
 	}
 	if te != nil && !errors.Is(te, os.ErrNotExist) {
-		return te
+		return false, te
 	}
 	if se != nil && te != nil {
-		return ErrRecovery
+		return false, ErrRecovery
 	}
 	if se == nil && staged.Size() != j.Receipt.Bytes || te == nil && (actual.Size() != j.Receipt.Bytes || se == nil && !os.SameFile(staged, actual)) {
-		return ErrRecovery
+		return false, ErrRecovery
 	}
 	if te != nil {
 		if e = s.makeParents(target); e != nil {
-			return e
+			return false, e
 		}
 		if e = s.root.Link(stage, target); e != nil {
-			return e
+			return false, e
 		}
 		if e = s.syncDir(path.Dir(target)); e != nil {
-			return e
+			return false, e
 		}
 	}
 	receipt, e := s.stat(ctx, j.Relationship, v.UserID, v.ID)
 	if e != nil {
-		return e
+		return false, e
 	}
 	if receipt.SHA256 != j.Receipt.SHA256 || receipt.Bytes != j.Receipt.Bytes {
-		return ErrRecovery
+		return false, ErrRecovery
+	}
+	if n.Role == "Master" {
+		// Only a pending upload can be withdrawn. A committed recording
+		// already belongs to the user's library, even after a later ban.
+		if current.State == "ready" {
+			if current.SHA256 == nil || *current.SHA256 != receipt.SHA256 {
+				return false, ErrRecovery
+			}
+		} else if e = s.repo.CheckLocalRecordingUpload(ctx, v); errors.Is(e, store.ErrUserBlocked) {
+			if _, e = s.repo.StageRecordingDeletion(ctx, v.UserID, v.ID, true, j.cancellationAudit()); e != nil {
+				return false, e
+			}
+			return true, s.discardUpload(ctx, j, target, stage, true)
+		} else if e != nil {
+			return false, e
+		}
 	}
 	// Nginx has the volume's read-only media group, never the application UID.
 	// Only verified published bytes become group-readable; private intents,
 	// lease files and incomplete stages remain 0600.
 	file, e := s.root.OpenFile(target, os.O_RDWR, 0)
 	if e != nil {
-		return e
+		return false, e
 	}
 	e = file.Chmod(0640)
 	if e == nil {
 		e = file.Sync()
 	}
 	if e = errors.Join(e, file.Close()); e != nil {
-		return e
-	}
-	n, e := s.nodes.ReadIdentity(ctx)
-	if e != nil {
-		return e
-	}
-	free, e := s.Free()
-	if e != nil {
-		return e
+		return false, e
 	}
 	if n.Role == "Follower" {
-		e = s.repo.CompleteOwnedRecording(ctx, j.Relationship, receipt, free, j.NodeAudit)
-	} else if n.Role == "Master" {
-		e = s.repo.CheckLocalRecordingUpload(ctx, v)
-	} else {
-		e = store.ErrRecordingState
-	}
-	if e != nil {
-		return e
+		free, e := s.Free()
+		if e != nil {
+			return false, e
+		}
+		if e = s.repo.CompleteOwnedRecording(ctx, j.Relationship, receipt, free, j.NodeAudit); e != nil {
+			return false, e
+		}
+	} else if n.Role != "Master" {
+		return false, store.ErrRecordingState
 	}
 	if e = s.clearIntent(v.ID); e != nil {
-		return e
+		return false, e
 	}
 	if e = s.remove(stage); e != nil {
+		return false, e
+	}
+	return false, s.syncDir(".")
+}
+
+func (j journal) cancellationAudit() store.KaraokeAudit {
+	return store.KaraokeAudit{Action: "recording-cancel", RequestID: j.NodeAudit.RequestID, TraceID: j.NodeAudit.TraceID}
+}
+
+// The upload intent remains durable until the private bytes and reservation
+// have been released. Only unlink a target still bound to the stage inode.
+func (s *Storage) discardUpload(ctx context.Context, j journal, target, stage string, refund bool) error {
+	staged, se := s.info(stage)
+	if se != nil && !errors.Is(se, os.ErrNotExist) {
+		return se
+	}
+	actual, te := s.info(target)
+	if te == nil {
+		if se != nil || !os.SameFile(staged, actual) {
+			return ErrRecovery
+		}
+		if e := s.remove(target); e != nil {
+			return e
+		}
+		if e := s.syncDir(path.Dir(target)); e != nil {
+			return e
+		}
+	} else if !errors.Is(te, os.ErrNotExist) {
+		return te
+	}
+	if e := s.remove(stage); e != nil {
 		return e
 	}
-	return s.syncDir(".")
+	if e := s.syncDir("."); e != nil {
+		return e
+	}
+	if refund {
+		if e := s.repo.CompleteRecordingDeletion(ctx, j.UserID, j.Recording.ID, j.cancellationAudit()); e != nil {
+			return e
+		}
+	}
+	return s.clearIntent(j.Recording.ID)
 }
 
 // Open holds a shared volume lease until the response body is closed.
@@ -629,6 +707,23 @@ func (s *Storage) Delete(ctx context.Context, relationship, user, id string, a s
 	}
 	if e != nil {
 		return e
+	}
+	previous, readErr := s.readJournal(id)
+	if readErr == nil {
+		if previous.UserID != user || previous.MemberID != n.ID || previous.Relationship != relationship {
+			return ErrRecovery
+		}
+		if e = s.replay(ctx, previous); e != nil {
+			s.fenceIfAllowed(ctx)
+			return e
+		}
+		// Master cancellation also settled the pending reservation.
+		// An owner still owes its deletion tombstone to the Master.
+		if previous.Operation == "delete" || n.Role == "Master" {
+			return nil
+		}
+	} else if !errors.Is(readErr, os.ErrNotExist) {
+		return readErr
 	}
 	info, physical := s.info(name)
 	if physical != nil && !errors.Is(physical, os.ErrNotExist) {
@@ -786,41 +881,11 @@ func (s *Storage) Recover(ctx context.Context) error {
 		if e != nil {
 			return e
 		}
-		e = func() error {
-			defer unlock()
-			info, e := s.info(entry.Name())
-			if e != nil {
-				return e
-			}
-			if info.Size() > store.MaxRecordingMetadata+16384 {
-				return ErrRecovery
-			}
-			file, e := s.root.Open(entry.Name())
-			if e != nil {
-				return e
-			}
-			decoder := json.NewDecoder(io.LimitReader(file, store.MaxRecordingMetadata+16385))
-			var j journal
-			e = decoder.Decode(&j)
-			var extra any
-			if e == nil && decoder.Decode(&extra) != io.EOF {
-				e = ErrRecovery
-			}
-			file.Close()
-			if e != nil {
-				return e
-			}
-			if j.Version != 1 || j.Recording.ID != match[1] || !identifier.MatchString(j.UserID) || !identifier.MatchString(j.MemberID) || !identifier.MatchString(j.Relationship) {
-				return ErrRecovery
-			}
-			if j.Operation == "upload" {
-				return s.finishUpload(ctx, j)
-			}
-			if j.Operation == "delete" {
-				return s.finishDelete(ctx, j)
-			}
-			return ErrRecovery
-		}()
+		j, e := s.readJournal(match[1])
+		if e == nil {
+			e = s.replay(ctx, j)
+		}
+		unlock()
 		if e != nil {
 			s.fenceIfAllowed(ctx)
 			return e
