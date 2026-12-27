@@ -1,10 +1,13 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -351,4 +354,24 @@ func TestRedisCacheIntegration(t *testing.T) {
 	}
 	_, err = s.Authenticate(ctx, second.Cookie, second.CSRF, "", "GET", "")
 	expectStatus(t, err, 401)
+}
+
+type failedAudit struct{ event store.AdminAudit }
+
+func (repo *failedAudit) AppendAudit(_ context.Context, e store.AdminAudit) error {
+	repo.event = e
+	return errors.New("private database location")
+}
+
+func TestAuditFailureDoesNotLogSessionHash(t *testing.T) {
+	repo := &failedAudit{}
+	service := &Service{repository: repo}
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(previous)
+	service.auditBestEffort(t.Context(), "private hash", "admin_login", "private source", "failed", "private details", 1, RequestInfo{RequestID: "request-1"})
+	if repo.event.SessionHash != "private hash" || strings.Contains(log.String(), "private") || !strings.Contains(log.String(), "request_id=request-1") {
+		t.Fatalf("lost audit identity or unsafe diagnostic %q", log.String())
+	}
 }

@@ -93,7 +93,7 @@ func (s *Service) Audit(ctx context.Context, session, action, source, result, de
 }
 func (s *Service) auditBestEffort(ctx context.Context, session, action, source, result, detail string, count int, info RequestInfo) {
 	if err := s.Audit(ctx, session, action, source, result, detail, count, info); err != nil {
-		slog.Error("admin audit write failed", "action", action, "result", result, "session_hash", session, "error_type", logsafe.ErrorType(err))
+		slog.Error("admin audit write failed", "action", action, "result", result, "request_id", info.RequestID, "error_type", logsafe.ErrorType(err))
 	}
 }
 
