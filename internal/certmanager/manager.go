@@ -687,26 +687,44 @@ func (m *Manager) refresh() {
 	} else if cacheProblem == "" && (m.journal.Error == "certificate_validation" || m.journal.Error == "certificate_cache_unreadable") {
 		m.journal.Error = ""
 	}
+	hadGeneration := m.view.Fingerprint != "" || m.journal.State == Active || m.journal.Error == "certificate_invalid" || m.view.HTTPSReady
 	m.mu.Unlock()
 	cert, key, e := readGeneration(m.opt.published)
-	if e != nil {
-		return
-	}
 	defer clear(key)
-	pair, e := Validate(m.opt.host, cert, key, m.opt.roots, time.Now())
+	if e != nil && !hadGeneration {
+		return // No published generation is expected during initial issuance.
+	}
+	var pair *tls.Certificate
+	if e == nil {
+		pair, e = Validate(m.opt.host, cert, key, m.opt.roots, time.Now())
+	}
 	if e != nil {
+		// Revoke the old proof before a potentially slow handshake. The edge
+		// may still serve a valid pair, but cannot prove a match to missing files.
+		m.mu.Lock()
+		m.view.ServingMatches, m.view.HTTPSReady, m.view.ServingFingerprint = false, false, ""
+		m.mu.Unlock()
 		served, probeErr := m.probeServing()
 		if m.ctx.Err() != nil {
 			return
 		}
 		m.mu.Lock()
-		m.journal.State = Failed
-		m.journal.Error = "certificate_invalid"
+		previous := m.journal
 		m.view.ServingFingerprint = served
-		m.view.ServingMatches = false
 		m.view.HTTPSReady = probeErr == nil && served != ""
-		if err := m.saveLocked(); err != nil {
-			m.journal.Error = "journal_unwritable"
+		if m.journal.State != Renewing && m.journal.State != Issuing && m.journal.State != Validating {
+			m.journal.State = Failed
+			if m.view.HTTPSReady {
+				m.journal.State = Degraded
+			}
+		}
+		if m.journal.Error == "" || servingProbeError(m.journal.Error) {
+			m.journal.Error = "certificate_invalid"
+		}
+		if previous != m.journal {
+			if err := m.saveLocked(); err != nil {
+				m.journal.Error = "journal_unwritable"
+			}
 		}
 		m.updateView()
 		m.mu.Unlock()
@@ -746,6 +764,9 @@ func (m *Manager) refresh() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	previous := m.journal
+	if m.journal.Error == "certificate_invalid" {
+		m.journal.Error = ""
+	}
 	m.view.ServingFingerprint = served
 	m.view.ServingMatches = e == nil && served == m.view.Fingerprint
 	// A still-valid old serving identity can keep business available while an
@@ -779,6 +800,7 @@ func (m *Manager) refresh() {
 		}
 	}
 }
+
 var errEdgePending = errors.New("business TLS edge is not running")
 
 // Only the business controller shares its published volume with a separate
