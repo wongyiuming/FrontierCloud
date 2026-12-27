@@ -15,28 +15,39 @@ import (
 	"golang.org/x/net/netutil"
 )
 
-// Serve exposes read-only controller facts on the mounted Unix socket. It has
-// no public management listener and no manual renew/disable/upload operation.
-func (m *Manager) Serve() error {
-	socket := filepath.Join(m.opt.runtime, "control.sock")
+func listenControl(socket string, mode os.FileMode) (*net.UnixListener, error) {
 	if info, e := os.Lstat(socket); e == nil {
 		if info.Mode()&os.ModeSocket == 0 {
-			return errors.New("unsafe certificate control socket")
+			return nil, errors.New("unsafe certificate control socket")
 		}
 		if e = os.Remove(socket); e != nil {
-			return e
+			return nil, e
 		}
 	} else if !errors.Is(e, os.ErrNotExist) {
-		return e
+		return nil, e
 	}
-	listener, e := net.Listen("unix", socket)
+	listener, e := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	if e != nil {
+		return nil, e
+	}
+	if e = os.Chmod(socket, mode); e != nil {
+		listener.Close()
+		return nil, e
+	}
+	return listener, nil
+}
+
+// The Web-facing socket remains read-only. Only the controller has the
+// private volume with the separate operator socket.
+func (m *Manager) Serve() error {
+	listener, e := listenControl(filepath.Join(m.opt.runtime, "control.sock"), 0660)
 	if e != nil {
 		return e
 	}
 	defer listener.Close()
-	defer os.Remove(socket)
-	if e = os.Chmod(socket, 0660); e != nil {
-		return e
+	if m.opt.enabled {
+		stop := m.startRenewalSocket()
+		defer stop()
 	}
 	server := &http.Server{ReadHeaderTimeout: time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second, MaxHeaderBytes: 4096, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
