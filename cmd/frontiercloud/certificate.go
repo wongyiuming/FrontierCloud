@@ -113,7 +113,14 @@ func certificateContainerStatus(output io.Writer) error {
 }
 
 func certificateContainerRenew(output io.Writer) error {
-	return errors.New("manual renewal is retired; TLS_ENABLED enables automatic renewal")
+	if os.Geteuid() != 0 {
+		return errors.New("certificate-renew runs inside the certificate agent")
+	}
+	result, err := certmanager.RequestRenewal()
+	if err := json.NewEncoder(output).Encode(result); err != nil {
+		return err
+	}
+	return err
 }
 
 func certificateContainerAction(action string, output io.Writer) error {

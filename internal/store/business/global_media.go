@@ -99,7 +99,7 @@ func (r *Repository) Upload(ctx context.Context, id string) (v store.UploadReser
 	}
 	v, err = scanUpload(r.db.QueryRowContext(ctx, "SELECT "+uploadColumns+" FROM cluster_upload_sessions WHERE upload_id=?", id))
 	if errors.Is(err, sql.ErrNoRows) {
-		err = nodeConflict("upload session not found")
+		err = store.ErrUploadSessionMissing
 	}
 	if err != nil {
 		return

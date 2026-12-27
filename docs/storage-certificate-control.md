@@ -79,7 +79,7 @@ responses. Storage wraps its complete validated pair to a fresh browser P-256
 key using HKDF-SHA256 and AES-256-GCM. The Master forwards only ciphertext.
 The browser decrypts and saves one PEM bundle. Fresh wrapping
 keys/nonces and authenticated hostname/fingerprint/request nonce bind the export.
-There is no upload, certificate/path selection, manual renewal or disable action.
+Admin provides no upload, certificate/path selection, renewal or disable action.
 Protect downloaded private material just as the node's private backup.
 
 ## Diagnostics
@@ -111,14 +111,63 @@ renewals preserve a valid old serving pair. Nginx logs `nginx_validation` or
 `nginx_reload` for failed switches. The controller checks the replacement
 through a real handshake.
 
-Certificate path overrides and manual renewal are retired. Business ports
+Certificate paths are managed by the agent. Business ports
 are fixed at 80/443.
+
+## Staged starts and edge restarts
+
+An existing certificate can be present while the Master waits for Nginx.
+The edge watcher holds a process lease on the existing read-only published
+volume directory for its lifetime. The controller waits for this signal before
+connecting to the advertised HTTPS origin. The kernel releases the lease on
+exit. While the edge is absent, `serving_edge_pending` is expected. The
+controller requires a verified public handshake before reporting agreement.
+Storage terminates its own TLS and needs no Nginx signal. This does not exempt
+Docker networks or private addresses from IP policy.
+
+When this state persists, inspect the edge watcher and confirm both containers
+use the same local certificate volume. If the agent was already blocked, use
+the security audit to identify the exact event and release only that ban.
+Do not whitelist the bridge or disable monitoring. Concurrent IP changes and
+certificate switches share one reload lock. `nginx_reload_busy` means the
+previous operation has not released the lock in time.
+
+## Operator renewal
+
+Run these commands on the affected Master, Direct or Relay host from its
+Compose directory. Fix DNS, routing, TCP 80 or other reported errors first.
+If only the edge is slow to load a newly issued certificate, inspect status
+and the serving process before requesting another certificate.
+
+```bash
+docker compose exec -T certificate-agent /app/frontiercloud certificate-status
+docker compose exec -T certificate-agent /app/frontiercloud certificate-renew
+```
+
+The second command requests **one immediate issuance**, even outside the normal
+renewal window. It consumes CA quota. Do not run it on a schedule. The agent
+uses its configured identity, account, HTTP-01 route and CA. Automatic renewal
+stays enabled. The agent accepts the request only over a root-only socket on
+its private volume. Web, Admin and remote nodes cannot trigger the command.
+
+The command waits up to four minutes for the new certificate to be served.
+Exit zero and `result=verified` mean the verified HTTPS fingerprint changed
+and matches the replacement. All other outcomes exit nonzero. Inspect the
+JSON response and `docker compose logs --tail 100 certificate-agent`.
+
+| Result | Operator action |
+| --- | --- |
+| `busy` or `retry_later` | Wait for the current operation or the existing retry window. `retry_at` is Unix time in seconds. |
+| `issuance_failed` | Check `last_error` and the agent logs. A valid old certificate can still serve traffic. |
+| `cache_unavailable` or `serving_unverified` | Check the certificate volumes, edge reload and advertised HTTPS endpoint. Issuance alone does not prove the replacement is live. |
+| `controller_unavailable` or `outcome_unknown` | Check that TLS is enabled and the agent is running. Recheck status before retrying. A disconnected terminal does not cancel an accepted request. |
 
 ## Development verification
 
 `scripts/test-storage-certificate-containers.sh` runs Master, Direct and Relay
 fixtures with a private CA and isolated Docker networks. It exercises HTTP-01,
 certificate and key persistence, real TLS handshakes, serving container
-recreation, renewal failure and recovery. Record any skipped IPv6 cases
+recreation, operator renewal through the shipping CLI, refusal from Web,
+and automatic renewal failure and recovery. Record any skipped IPv6 cases
 separately. These fixtures cannot establish public CA issuance, reachability
 through the host firewall or behavior under real DNS propagation.

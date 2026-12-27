@@ -264,7 +264,10 @@ func fixture(t *testing.T, profile Profile) (options, *mockCA, *Serving) {
 		t.Fatal(e)
 	}
 	opt.challenge = reservation.Addr().String()
-	reservation.Close()
+	// Keep the challenge address reserved until both fixture servers have
+	// bound their ephemeral ports. An early close lets the CA or serving
+	// listener take the temporary HTTP-01 port before the controller opens.
+	defer reservation.Close()
 	ca := newCA(t, opt.host, opt.challenge)
 	opt.ca = ca.server.URL + "/directory"
 	opt.roots = ca.roots

@@ -103,6 +103,19 @@ class OfflineKitTests(unittest.TestCase):
         for name in offline.DRIVERS:
             self.assertEqual((self.kit / "scripts" / name).read_bytes(), self.files["scripts/" + name])
 
+    def test_shipping_source_includes_compiled_contract_and_embedded_inputs(self):
+        archive = self.repo.parent / "shipping.tar"
+        offline.write_source(ROOT, archive)
+        with tarfile.open(archive) as snapshot:
+            names = set(snapshot.getnames())
+        for folder in ("cmd", "protocol", "internal", "migrations"):
+            for source in (ROOT / folder).rglob("*.go"):
+                relative = source.relative_to(ROOT)
+                if not any(part.startswith(".") for part in relative.parts):
+                    self.assertIn(relative.as_posix(), names)
+        self.assertFalse({"protocol/v2/openapi.json", "migrations/sqlite/0016-schema.json",
+                          "internal/search/data/pinyin.json.gz"} - names)
+
     def test_repeatable_source_archive_tracks_real_changes(self):
         archive = self.repo.parent / "again.tar"
         offline.write_source(self.repo, archive)

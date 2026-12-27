@@ -537,25 +537,37 @@ function resetPlaybackAccounting(media) {
         mediaId: media.media_id,
         accumulated: 0,
         lastTick: null,
+        lastPosition: 0,
+        retryAt: 0,
+        retryDelay: 1000,
         reporting: false,
         reported: false,
     };
 }
 
 function accountPlaybackTime() {
-    if (!art || !playbackState) return;
+    const video = art?.video;
+    if (!video || !playbackState) return;
+    // A starved decoder can remain unpaused indefinitely. Use the media
+    // clock to confirm progress but count wall time, even at higher speeds.
+    if (video.paused || video.ended || video.seeking || video.error || video.readyState < 3) {
+        playbackState.lastTick = null;
+        return;
+    }
     const now = performance.now();
-    const playing = art.playing === true || (art.video && !art.video.paused);
-    if (playing && playbackState.lastTick !== null) {
+    const position = video.currentTime;
+    if (playbackState.lastTick !== null && position > playbackState.lastPosition) {
         const elapsed = (now - playbackState.lastTick) / 1000;
         if (elapsed > 0 && elapsed <= 2.5) playbackState.accumulated += elapsed;
     }
-    playbackState.lastTick = playing ? now : null;
+    playbackState.lastPosition = position;
+    playbackState.lastTick = now;
 }
 
 async function reportValidPlayback() {
     accountPlaybackTime();
-    if (!art || !playbackState || playbackState.reporting || playbackState.reported) return;
+    if (!art || !playbackState || playbackState.reporting || playbackState.reported
+        || performance.now() < playbackState.retryAt) return;
     const media = currentMediaList[currentIndex];
     const duration = Number(art.duration || 0);
     if (!media || !duration || playbackState.mediaId !== media.media_id) return;
@@ -563,6 +575,7 @@ async function reportValidPlayback() {
 
     const reportingState = playbackState;
     reportingState.reporting = true;
+    let retryAfter = 0;
     try {
         const response = await fetch('/api/v1/media/playback', {
             method: 'POST',
@@ -575,13 +588,21 @@ async function reportValidPlayback() {
                 duration,
             }),
         });
-        if (!response.ok) return;
+        if (!response.ok) {
+            retryAfter = Number(response.headers.get('Retry-After')) * 1000 || 0;
+            return;
+        }
         const data = await response.json();
         reportingState.reported = true;
         media.play_score = data.play_score;
     } catch (_error) {
         // Playback remains available while transient accounting failures retry.
     } finally {
+        if (!reportingState.reported) {
+            // timeupdate can fire several times a second during an outage.
+            reportingState.retryAt = performance.now() + Math.max(retryAfter, reportingState.retryDelay);
+            reportingState.retryDelay = Math.min(30000, reportingState.retryDelay * 2);
+        }
         reportingState.reporting = false;
     }
 }
@@ -814,9 +835,14 @@ async function loadInlineLyrics(media) {
 }
 
 function bindPlayerBusinessEvents() {
-    art.on('video:playing', () => { remoteRetrySequence = -1; });
+    art.on('video:playing', () => {
+        remoteRetrySequence = -1;
+        accountPlaybackTime();
+    });
+    art.on('video:seeking', () => {
+        if (playbackState) playbackState.lastTick = null;
+    });
     art.on('play', () => {
-        if (playbackState) playbackState.lastTick = performance.now();
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
         startLyricClock();
     });
@@ -1331,6 +1357,7 @@ window.addEventListener('resize', () => {
 });
 
 function selectMedia(index) {
+    void reportValidPlayback();
     const targetElement = document.querySelector(`.media-item[data-index="${index}"]`);
     const items = document.querySelectorAll('.media-item');
     items.forEach(item => item.classList.remove('active'));

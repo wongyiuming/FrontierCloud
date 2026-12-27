@@ -78,7 +78,7 @@
       <div id="profileSummary"></div>
       <p id="recordingStorageStatus" class="status">系统会自动选择可用的录音存储节点。</p>
       <div class="profile-actions"><button id="uploadFile" type="button">上传已有录音</button><input id="uploadFileInput" type="file" accept="audio/*,.webm,.ogg,.m4a,.mp3,.wav" hidden><button id="logoutAccount" type="button">退出登录</button></div>
-      <form id="passwordForm"><input id="currentPassword" type="password" placeholder="当前密码" required><input id="newPassword" type="password" placeholder="新密码，例如 Huawei@123" required><button type="submit">修改密码</button></form>
+      <form id="passwordForm"><input id="currentPassword" type="password" autocomplete="current-password" placeholder="当前密码" required><input id="newPassword" type="password" autocomplete="new-password" placeholder="新密码" title="10–128 个字符，包含大小写字母、数字和特殊字符" required><button type="submit">修改密码</button></form>
       <div id="recordingList" class="recording-list"></div>
       <button id="deleteAccount" class="danger" type="button">注销账号并删除全部录音</button>
     </div>

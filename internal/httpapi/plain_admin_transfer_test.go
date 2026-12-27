@@ -78,6 +78,26 @@ func TestPlainAdminTransfers(t *testing.T) {
 				call("PUT", route, modified, 400)
 				call("PUT", route, original, 200)
 				call("POST", "/upload/session/"+ticket.ID+"/finalize", "{}", 200)
+				cancel := "/upload/session/" + ticket.ID + "/cancel"
+				if denied := f.call("POST", root+cancel, "{}", true, false, true); denied.Code != 403 {
+					t.Fatal("unauthorized cancellation", denied.Code)
+				}
+				var outcome map[string]string
+				if json.Unmarshal(call("POST", cancel, "{}", 200).Body.Bytes(), &outcome) != nil ||
+					outcome["status"] != "complete" || outcome["media_id"] != ticket.MediaID || outcome["path"] != song {
+					t.Fatal("lost confirmation did not recover the original identity", outcome)
+				}
+				metadata["path"] = "music/Retry/upload.mp3"
+				body, _ = json.Marshal(metadata)
+				if err := json.Unmarshal(call("POST", "/upload/session", string(body), 200).Body.Bytes(), &ticket); err != nil {
+					t.Fatal(err)
+				}
+				for range 2 {
+					resp := call("POST", "/upload/session/"+ticket.ID+"/cancel", "{}", 200)
+					if resp.Body.String() != `{"status":"ok"}` {
+						t.Fatal("cancellation retry changed the outcome", resp.Body.String())
+					}
+				}
 			} else {
 				call("PUT", local(song, original), modified, 400)
 				call("PUT", local(song, original), original, 200)

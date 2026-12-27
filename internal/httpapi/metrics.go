@@ -87,6 +87,7 @@ func (m *metrics) recovery() gin.HandlerFunc {
 						panic(http.ErrAbortHandler)
 					}
 					if errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) {
+						c.Set("request_connection_closed", true)
 						c.Abort()
 						return
 					}

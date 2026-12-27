@@ -29,7 +29,7 @@ func TestMarshalBatch(t *testing.T) {
 	events := []Event{
 		{Component: "web", Message: "FrontierCloud stopped", Level: slog.LevelInfo, Time: at},
 		{Component: "nginx", Message: "request_completed", Level: slog.LevelError, Time: at.Add(time.Second),
-			Method: "GET", Route: "/health", Status: 504, DurationMS: 250.25, ErrorType: "timeout"},
+			Method: "GET", Route: "/health", Status: 504, DurationMS: 250.25, ErrorType: "timeout", ResponseBytes: 123, RangeRequested: true},
 	}
 	for _, instance := range []string{"", "test-node"} {
 		data, err := marshalBatch(events, "master", instance)
@@ -66,7 +66,7 @@ func TestMarshalBatch(t *testing.T) {
 			t.Fatalf("unexpected runtime attributes: %v", runtime)
 		}
 		request := wireAttrs(t, records[1].Attributes)
-		if len(request) != 6 || request["component"].GetStringValue() != "nginx" || request["http.request.method"].GetStringValue() != "GET" ||
+		if len(request) != 8 || request["http.response.body.size"].GetIntValue() != 123 || !request["frontiercloud.range_requested"].GetBoolValue() || request["component"].GetStringValue() != "nginx" || request["http.request.method"].GetStringValue() != "GET" ||
 			request["http.route"].GetStringValue() != "/health" || request["http.response.status_code"].GetIntValue() != 504 ||
 			request["duration_ms"].GetDoubleValue() != 250.25 || request["error.type"].GetStringValue() != "timeout" {
 			t.Fatalf("unexpected request attributes: %v", request)

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/logsafe"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
 )
@@ -242,6 +243,7 @@ func (s *Service) Run(ctx context.Context) {
 		return
 	}
 	defer release()
+	prior := make(map[string]probeFailure)
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -250,11 +252,12 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		relations, err := s.repo.Relationships(ctx, true)
 		if err != nil {
-			slog.Warn("node control state unavailable")
+			slog.Warn("node control state unavailable", "error_type", logsafe.ErrorType(err))
 		} else {
 			slots := make(chan struct{}, 4)
 			var workers sync.WaitGroup
-			for _, relation := range relations {
+			results := make([]error, len(relations))
+			for i, relation := range relations {
 				select {
 				case slots <- struct{}{}:
 				case <-ctx.Done():
@@ -265,12 +268,13 @@ func (s *Service) Run(ctx context.Context) {
 					defer func() { <-slots }()
 					probe, cancel := context.WithTimeout(ctx, 15*time.Second)
 					defer cancel()
-					if err := s.Tick(probe, relation); err != nil && ctx.Err() == nil {
-						slog.Warn("node control probe failed", "relationship_id", relation.ID)
-					}
+					results[i] = s.Tick(probe, relation)
 				})
 			}
 			workers.Wait()
+			if ctx.Err() == nil {
+				prior = reportProbes(slog.Default(), prior, relations, results)
+			}
 		}
 		if s.masterResourceReady != nil {
 			probe, cancel := context.WithTimeout(ctx, 8*time.Second)

@@ -2,6 +2,7 @@ package karaoke
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -84,20 +85,27 @@ func TestRedisAdmissionAtomicHardLimitsAndBoundedKeys(t *testing.T) {
 	client := redis.NewClient(opts)
 	t.Cleanup(func() { client.Close() })
 	ctx := context.Background()
-	reset := func() {
-		keys, err := client.Keys(ctx, "karaoke:rate:*").Result()
+	// Parallel packages can exercise real accounts against this same Redis.
+	// Count and clear only this fixture's keys, never another login budget.
+	cache := NewRedisCache(client)
+	cache.ratePrefix = "karaoke:test:" + rand.Text() + ":"
+	keysForRun := func() []string {
+		t.Helper()
+		keys, err := client.Keys(ctx, cache.ratePrefix+"*").Result()
 		if err != nil {
 			t.Fatal(err)
 		}
+		return keys
+	}
+	reset := func() {
+		keys := keysForRun()
 		if len(keys) > 0 {
 			if err = client.Del(ctx, keys...).Err(); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-	reset()
 	t.Cleanup(reset)
-	cache := NewRedisCache(client)
 	for i := 0; i < 20; i++ {
 		ok, err := cache.ReserveRequest(ctx, "captcha", "192.0.2.1", "")
 		if err != nil || !ok {
@@ -142,21 +150,17 @@ func TestRedisAdmissionAtomicHardLimitsAndBoundedKeys(t *testing.T) {
 	if allowed != 60 {
 		t.Fatal("global admission overshoot", allowed)
 	}
-	before, err := client.DBSize(ctx).Result()
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := len(keysForRun())
 	for i := 0; i < 50; i++ {
 		ok, err := cache.ReserveRequest(ctx, "login", string(rune(2000+i)), string(rune(2000+i)))
 		if err != nil || ok {
 			t.Fatal("global limit bypass", ok, err)
 		}
 	}
-	after, err := client.DBSize(ctx).Result()
-	if err != nil || before != after {
+	if after := len(keysForRun()); before != after {
 		t.Fatal("rejected request created cache keys", before, after, err)
 	}
-	ttl, err := client.TTL(ctx, "karaoke:rate:credentials:global").Result()
+	ttl, err := client.TTL(ctx, cache.ratePrefix+"credentials:global").Result()
 	if err != nil || ttl.Seconds() <= 0 || ttl.Seconds() > 60 {
 		t.Fatal("unbounded limiter TTL", ttl, err)
 	}

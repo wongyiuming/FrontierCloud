@@ -21,6 +21,10 @@ func textAttr(key, value string) *commonv1.KeyValue {
 	return &commonv1.KeyValue{Key: key, Value: stringValue(value)}
 }
 
+func intAttr(key string, value int64) *commonv1.KeyValue {
+	return &commonv1.KeyValue{Key: key, Value: &commonv1.AnyValue{Value: &commonv1.AnyValue_IntValue{IntValue: value}}}
+}
+
 func marshalBatch(events []Event, role, instance string) ([]byte, error) {
 	attrs := []*commonv1.KeyValue{
 		textAttr("service.name", "frontiercloud"),
@@ -53,14 +57,32 @@ func logRecord(event Event) *logsv1.LogRecord {
 		attrs = append(attrs, textAttr("http.route", event.Route))
 	}
 	if event.Status != 0 {
-		attrs = append(attrs, &commonv1.KeyValue{Key: "http.response.status_code", Value: &commonv1.AnyValue{
-			Value: &commonv1.AnyValue_IntValue{IntValue: int64(event.Status)},
-		}})
+		attrs = append(attrs, intAttr("http.response.status_code", int64(event.Status)))
 	}
 	if event.Status != 0 || event.DurationMS != 0 {
 		attrs = append(attrs, &commonv1.KeyValue{Key: "duration_ms", Value: &commonv1.AnyValue{
 			Value: &commonv1.AnyValue_DoubleValue{DoubleValue: event.DurationMS},
 		}})
+	}
+	if event.Status != 0 {
+		attrs = append(attrs, intAttr("http.response.body.size", event.ResponseBytes), &commonv1.KeyValue{Key: "frontiercloud.range_requested", Value: &commonv1.AnyValue{
+			Value: &commonv1.AnyValue_BoolValue{BoolValue: event.RangeRequested},
+		}})
+	}
+	if event.FailedAttempts > 0 {
+		attrs = append(attrs, intAttr("frontiercloud.failed_attempts", event.FailedAttempts))
+	}
+	if event.Dropped > 0 {
+		attrs = append(attrs, intAttr("frontiercloud.dropped", event.Dropped))
+	}
+	if event.Direction != "" {
+		attrs = append(attrs, textAttr("frontiercloud.direction", event.Direction))
+	}
+	if event.Mode != "" {
+		attrs = append(attrs, textAttr("frontiercloud.mode", event.Mode))
+	}
+	if event.Stage != "" {
+		attrs = append(attrs, textAttr("frontiercloud.stage", event.Stage))
 	}
 	if event.ErrorType != "" {
 		attrs = append(attrs, textAttr("error.type", event.ErrorType))

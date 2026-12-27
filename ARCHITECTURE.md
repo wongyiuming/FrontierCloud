@@ -23,3 +23,12 @@ All frontend work MUST use HTML, CSS and native JavaScript. Use the DOM, CSS, Ca
 [部署和备份](README.md) · [SQLite 结构](migrations/README.md) · [协议](protocol/v2/specification.md) · [证书](docs/storage-certificate-control.md) · [日志](docs/log-export.md)
 
 容器以本仓源码构建。源码检查不发布镜像或操作运行环境。验收应使用隔离测试数据，实际核对上传前后字节、原始路径、断点读取、权限拒绝、失效凭据、断网恢复以及重启后节点身份。模拟证书和浏览器结果不能代表真实运营商、公网 CA 或特定车机的行为。
+
+## Certificate lifecycle and local intervention
+
+The Master controller waits for the lifetime of the edge watcher on the shared
+published volume before attempting the public serving handshake. No address
+or port is exempted. A node operator may request renewal through the agent's
+private local socket, using the configured identity and automatic issuance
+path. Web and the shared status socket cannot request renewal. Success requires
+a new managed fingerprint verified at the advertised HTTPS endpoint.

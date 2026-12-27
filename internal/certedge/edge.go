@@ -145,9 +145,13 @@ func (e *Edge) lease() (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	return filelease.Try(f, true)
+	// TLS and IP policy share a validator and reload target. Allow the
+	// in-flight nginx -t and reload commands to finish before switching.
+	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+	defer cancel()
+	return filelease.Acquire(ctx, f, true)
 }
-func (e *Edge) generation() (string, error) {
+func (e *Edge) currentGeneration() (string, error) {
 	b, err := read(filepath.Join(e.published, "current.json"), 256)
 	if err != nil {
 		return "", err
@@ -158,7 +162,15 @@ func (e *Edge) generation() (string, error) {
 	if json.Unmarshal(b, &pointer) != nil || !id.MatchString(pointer.Generation) {
 		return "", errors.New("invalid managed TLS generation")
 	}
-	dir := filepath.Join(e.published, pointer.Generation)
+	return pointer.Generation, nil
+}
+
+func (e *Edge) generation() (string, error) {
+	generation, err := e.currentGeneration()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(e.published, generation)
 	cert, err := read(filepath.Join(dir, "fullchain.pem"), 65536)
 	if err != nil {
 		return "", err
@@ -187,7 +199,7 @@ func (e *Edge) generation() (string, error) {
 	if err != nil {
 		return "", errors.New("managed TLS chain, DNS/IP identity or validity verification failed")
 	}
-	return pointer.Generation, nil
+	return generation, nil
 }
 func (e *Edge) Initialize() error {
 	if !e.Enabled {
@@ -305,16 +317,26 @@ func (e *Edge) Apply() error {
 	if !e.Enabled {
 		return nil
 	}
-	generation, err := e.generation()
+	// Published pairs are immutable. A no-op must not compete with IP
+	// updates or parse a private key. Readiness still checks the live pair.
+	marker := filepath.Join(e.runtime, "tls-applied")
+	current, err := e.currentGeneration()
 	if err != nil {
 		return err
+	}
+	if b, err := read(marker, 33); err == nil && string(b) == current {
+		return nil
 	}
 	release, err := e.lease()
 	if err != nil {
 		return err
 	}
 	defer release()
-	marker := filepath.Join(e.runtime, "tls-applied")
+	// The publisher may have moved the pointer while we waited.
+	generation, err := e.generation()
+	if err != nil {
+		return err
+	}
 	if b, err := read(marker, 33); err == nil && string(b) == generation {
 		return nil
 	}
@@ -377,6 +399,22 @@ func (e *Edge) Watch(ctx context.Context) {
 	if !e.Enabled {
 		return
 	}
+	// The kernel drops this lease even on SIGKILL. The directory is the
+	// stable inode across atomic certificate switches and is mounted read-only
+	// here. Docker publishes the edge ports before starting this process.
+	volume, err := os.Open(e.published)
+	if err != nil {
+		slog.Error("TLS edge publication signal unavailable", "code", "volume_open")
+		return
+	}
+	release, err := filelease.Acquire(ctx, volume, true)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Error("TLS edge publication signal unavailable", "code", "volume_lease")
+		}
+		return
+	}
+	defer release()
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	var previous string
@@ -391,12 +429,18 @@ func (e *Edge) Watch(ctx context.Context) {
 			}
 			err := e.Apply()
 			if err == nil {
+				if previous != "" {
+					slog.Info("Nginx TLS deployment recovered", "previous_code", previous)
+				}
 				previous = ""
 				continue
 			}
 			// Bound repeated diagnostics while preserving the last working
 			// configuration. No paths, certificate bytes or keys are logged.
 			code := "tls_apply_failed"
+			if errors.Is(err, context.DeadlineExceeded) {
+				code = "nginx_reload_busy"
+			}
 			if strings.HasPrefix(err.Error(), "Nginx configuration validation failed") {
 				code = "nginx_validation"
 			}

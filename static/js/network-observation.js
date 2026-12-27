@@ -129,17 +129,41 @@
         }
         if (!stopped && !document.hidden && epoch === visibilityEpoch) await report(addresses, addresses.size ? null : failure);
     }
+    // A Web Lock serializes active sweeps but is released on navigation.
+    // Share only a coarse deadline, never addresses, ICE data or user IDs.
+    const cooldownKey = 'frontiercloud-stun-next-check';
+    function deferNextSweep() {
+        try {
+            window.localStorage?.setItem(cooldownKey, String(Math.ceil((Date.now() + interval) / 1000)));
+        } catch { /* Storage may be unavailable. The page timer still applies. */ }
+    }
+
+    async function sweepIfDue() {
+        if (stopped || document.hidden) return;
+        try {
+            const remaining = Number(window.localStorage?.getItem(cooldownKey)) * 1000 - Date.now();
+            if (remaining > 0 && remaining < interval + 1000) return remaining;
+        } catch { /* Privacy mode can disable storage. */ }
+        // Cover navigation during an outstanding probe, then start the full
+        // cooldown after the last preparation or report has settled.
+        deferNextSweep();
+        try { await sweep(); }
+        finally { deferNextSweep(); }
+    }
+
     async function probe() {
         if (busy || stopped || document.hidden) return;
         busy = true;
+        let delay;
         try {
             if (typeof navigator !== 'undefined' && navigator.locks) {
-                // All tabs of this origin share one non-queued diagnostic lease.
-                await navigator.locks.request('frontiercloud-stun-observation', {ifAvailable: true}, async lock => { if (lock) await sweep(); });
-            } else { await sweep(); }
+                // Read and update the shared deadline inside the origin lease.
+                delay = await navigator.locks.request('frontiercloud-stun-observation', {ifAvailable: true},
+                    lock => lock ? sweepIfDue() : undefined);
+            } else { delay = await sweepIfDue(); }
         } finally {
             busy = false;
-            if (!stopped && !document.hidden) scheduled = setTimeout(probe, interval);
+            if (!stopped && !document.hidden) scheduled = setTimeout(probe, delay || interval);
         }
     }
     if (window.addEventListener) {

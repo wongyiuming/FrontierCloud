@@ -79,6 +79,7 @@ const context = {
     clearTimeout() {},
     Uint8Array,
     ReadableStream,
+    Headers,
     AbortController,
 };
 vm.createContext(context);
@@ -273,6 +274,39 @@ const timers = new Map();
 let timerSequence = 0;
 windowObject.setTimeout = (callback, delay) => { timers.set(++timerSequence, {callback, delay}); return timerSequence; };
 windowObject.clearTimeout = id => timers.delete(id);
+// A buffered correction supersedes a queued distant seek. The decode
+// head may need several bounded windows to reach a low-bitrate target.
+{
+    const session = new windowObject.__ContinuousAudioSession();
+    const segment = {index: 0, start: 0, end: null, presentationDuration: 180, totalBytes: 500000};
+    session.activeSegment = segment;
+    windowObject.__setContinuousSessionForTest(session);
+    const original = context.art;
+    let resumes = 0, tail = 32;
+    const video = {currentTime: 0, buffered: {length: 1, start: () => 0, end: () => tail}};
+    context.art = {video, playRequested: true, play() { resumes++; }};
+    session.seekLocal(90);
+    assert.equal(timers.size, 1);
+    session.seekLocal(4);
+    assert.equal(video.currentTime, 4);
+    assert.equal(timers.size, 0, 'a new buffered seek cancels the delayed restart');
+    Object.assign(segment, {pendingSeekLocal: 150, pendingSeekGlobal: 65});
+    video.currentTime = 0;
+    session.applyPendingSeek(segment);
+    assert(video.currentTime > 31 && video.currentTime < 32);
+    assert.equal(resumes, 0);
+    tail = 64.99;
+    session.applyPendingSeek(segment);
+    assert.equal(segment.pendingSeekGlobal, 65, 'a partial read is not proof of end');
+    segment.end = tail;
+    session.applyPendingSeek(segment);
+    assert.equal(segment.pendingSeekGlobal, null);
+    assert.equal(segment.pendingSeekLocal, null);
+    assert.equal(resumes, 1);
+    assert(video.currentTime > 64.9 && video.currentTime < tail);
+    context.art = original;
+}
+
 const slow = transferCandidate(slowReader, slowChunks.reduce((sum, chunk) => sum + chunk.length, 0));
 const transferring = slow.candidate.appendTrack(0);
 await new Promise(setImmediate);
@@ -452,7 +486,10 @@ Object.assign(boundary, {closed: false, generation: 12, activeSegment: firstSegm
     segments: [firstSegment, {index: 1, start: 10, end: 20}],
     ensureLookahead: async () => {}, pruneBeforeActive: async () => {}});
 windowObject.__setContinuousSessionForTest(boundary);
+const outgoing = [];
+context.reportValidPlayback = () => outgoing.push([context.currentIndex, boundary.activeSegment.index]);
 boundary.syncTrackFromVideo();
+assert.deepEqual(outgoing, [[0, 0]], 'the old track must never be reported using the incoming duration');
 assert.deepEqual(activatedTracks, context.currentMediaList,
     'manual activation and automatic MSE boundary crossing must update playback accounting');
 assert.equal(context.currentIndex, 1);
@@ -484,6 +521,16 @@ assert.equal(context.art.title, 'Second');
     assert.equal(cached.ready, true);
     assert.equal(api.status().preload_bytes, 4);
     const expires = cached.expires;
+    cached.bytes.set([1, 2, 3, 4]);
+    const partial = bufferedResponse(cached, 2);
+    const slice = (await partial.body.getReader().read()).value;
+    assert.equal(slice.buffer, cached.bytes.buffer, 'seeking must not allocate another full-track buffer');
+    assert.deepEqual([...slice], [3, 4]);
+    assert.equal(partial.headers.get('Content-Range'), 'bytes 2-3/4');
+    assert.equal(partial.headers.get('Content-Length'), '2');
+    assert.equal(cached.headers.get('Content-Length'), '4');
+    assert.equal(cached.headers.get('Content-Range'), null);
+    assert.equal(cached.expires, expires);
     const clone = JSON.parse(JSON.stringify(media));
     keepPreloads({...clone, play_score: 9}, null);
     assert.equal(api.status().preload_bytes, 4, 'a fresh catalog object must retain its authorized bytes');

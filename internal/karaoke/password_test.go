@@ -39,7 +39,7 @@ func TestPythonScryptCompatibilityAndUnicodePolicies(t *testing.T) {
 			t.Fatal("invalid username accepted", v)
 		}
 	}
-	for _, p := range []string{"Huawei@123", "兼容Password@１２３"} {
+	for _, p := range []string{"Q2!remix7Z", "兼容Password@１２３"} {
 		if err := ValidatePassword(p); err != nil {
 			t.Fatal(p, err)
 		}
@@ -49,16 +49,16 @@ func TestPythonScryptCompatibilityAndUnicodePolicies(t *testing.T) {
 			t.Fatal("weak password accepted", p)
 		}
 	}
-	hash, err := HashPassword(ctx, "Huawei@123")
+	hash, err := HashPassword(ctx, "Q2!remix7Z")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if valid, err := VerifyPassword(ctx, "Huawei@123", hash); err != nil || !valid {
+	if valid, err := VerifyPassword(ctx, "Q2!remix7Z", hash); err != nil || !valid {
 		t.Fatal(valid, err)
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := HashPassword(canceled, "Huawei@123"); err == nil {
+	if _, err := HashPassword(canceled, "Q2!remix7Z"); err == nil {
 		t.Fatal("canceled KDF continued")
 	}
 }

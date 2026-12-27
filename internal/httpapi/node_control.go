@@ -196,7 +196,8 @@ func RegisterNodeControl(router *gin.Engine, settings config.Config, resolver *n
 				return
 			case "host-ip-policy":
 				challenge, ok := value["challenge"].(string)
-				if !ok || !node.ValidIdentifier(challenge) || len(value) != 1 {
+				known, conditional := value["known_sha256"].(string)
+				if !ok || !node.ValidIdentifier(challenge) || len(value) != 1 && !(len(value) == 2 && conditional && len(known) == 64) {
 					detail(c, 400, "Invalid policy challenge")
 					return
 				}
@@ -209,7 +210,7 @@ func RegisterNodeControl(router *gin.Engine, settings config.Config, resolver *n
 					detail(c, 503, "IP policy unavailable")
 					return
 				}
-				proof, err := service.SignHostPolicy(ctx, relation, challenge, snapshot, generation)
+				proof, err := service.SignHostPolicy(ctx, relation, challenge, snapshot, known, generation)
 				if err != nil {
 					detail(c, 403, "IP policy unavailable")
 					return

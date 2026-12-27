@@ -101,4 +101,75 @@ function excerpt(src,begin,end) {
     assert.equal(get('accountName').textContent,'B');
     assert.equal(get('recordingList').children.length,0);
 }
+// A permission prompt, recorder stop or metadata failure can complete
+// after the page has already relinquished its microphone and preview.
+{
+    const elements = new Map(), handlers = new Map();
+    const element = () => ({style:{}, dataset:{}, value:'', classList:{toggle(){}},
+        addEventListener(){}, append(){}, replaceChildren(){}, removeAttribute(){},
+        load(){}, pause(){}, async play(){}});
+    const get = id => {
+        if (!elements.has(id)) elements.set(id, element());
+        return elements.get(id);
+    };
+    let started = 0, released = 0, prompts = 0;
+    let grant;
+    const stream = () => ({getTracks: () => [{stop() { released++; }}]});
+    const cx = vm.createContext({
+        console, location:{search:''}, navigator:{mediaDevices:{addEventListener(){}}},
+        requestAnimationFrame(){}, document:{getElementById:get,createElement:element},
+        addEventListener(name, handler) { handlers.set(name,handler); },
+        URL, URLSearchParams, TextEncoder, Blob,
+        MediaRecorder: class extends EventTarget {
+            static isTypeSupported() { return true; }
+            start() { this.state = 'recording'; started++; }
+            stop() { this.state = 'inactive'; }
+        },
+    });
+    cx.window = cx;
+    const run = text => vm.runInContext(text, cx);
+    run(js('karaoke').split('\nrequestAnimationFrame(lyricClock);')[0]);
+    run('state.ready = true; state.graph = {recordDestination:{}}; state.audioContext = {async resume(){}, async suspend(){}, async close(){}}');
+    cx.prepareAudioGraph = cx.replaceMicrophone = () => {};
+    cx.openMicrophone = () => { prompts++; return new Promise(resolve => { grant = resolve; }); };
+    const pending = cx.startRecording();
+    handlers.get('pagehide')({persisted:true});
+    grant(stream());
+    await pending;
+    assert.equal(started, 0, 'a late permission grant must never restart hidden capture');
+    assert.equal(released, 1);
+    cx.refreshAccount = async () => {};
+    handlers.get('pageshow')({persisted:true});
+    assert.equal(prompts, 1, 'history restoration must not reopen the microphone');
+    assert.equal(get('record').disabled, false);
+    cx.openMicrophone = async () => stream();
+    await cx.startRecording();
+    const previous = run('state.recorder');
+    assert.equal(started, 1);
+    get('profile').hidden = false;
+    get('profileSummary').textContent = 'private';
+    get('currentPassword').value = 'fixture';
+    handlers.get('pagehide')({persisted:true});
+    previous.dispatchEvent(Object.assign(new Event('dataavailable'), {data:new Blob(['private'])}));
+    previous.dispatchEvent(new Event('stop'));
+    await new Promise(setImmediate);
+    assert.equal(released, 2);
+    assert.equal(get('profile').hidden, true);
+    assert.equal(get('profileSummary').textContent, '');
+    assert.equal(get('currentPassword').value, '');
+    assert.equal(run('state.chunks.length'), 0);
+    assert.equal(run('state.recordedBlob'), null, 'a delayed stop cannot recreate a private preview');
+    assert.equal(get('previewCard').hidden, true);
+    handlers.get('pageshow')({persisted:true});
+    await cx.startRecording();
+    run("state.recordingSnapshot.lyrics = [{time:0, text:'x'.repeat(2 * 1024 * 1024)}]");
+    const current = run('state.recorder');
+    current.stop();
+    current.dispatchEvent(new Event('stop'));
+    await new Promise(setImmediate);
+    assert.equal(released, 3, 'metadata serialization failure must release capture');
+    assert.equal(run('state.phase'), 'idle');
+    assert.equal(run('state.recordedBlob'), null);
+    assert.equal(get('record').disabled, false);
+}
 console.log('account-navigation-smoke-ok');

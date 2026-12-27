@@ -687,26 +687,44 @@ func (m *Manager) refresh() {
 	} else if cacheProblem == "" && (m.journal.Error == "certificate_validation" || m.journal.Error == "certificate_cache_unreadable") {
 		m.journal.Error = ""
 	}
+	hadGeneration := m.view.Fingerprint != "" || m.journal.State == Active || m.journal.Error == "certificate_invalid" || m.view.HTTPSReady
 	m.mu.Unlock()
 	cert, key, e := readGeneration(m.opt.published)
-	if e != nil {
-		return
-	}
 	defer clear(key)
-	pair, e := Validate(m.opt.host, cert, key, m.opt.roots, time.Now())
+	if e != nil && !hadGeneration {
+		return // No published generation is expected during initial issuance.
+	}
+	var pair *tls.Certificate
+	if e == nil {
+		pair, e = Validate(m.opt.host, cert, key, m.opt.roots, time.Now())
+	}
 	if e != nil {
-		served, probeErr := probe(m.ctx, m.opt.serving, m.opt.host, m.opt.roots)
+		// Revoke the old proof before a potentially slow handshake. The edge
+		// may still serve a valid pair, but cannot prove a match to missing files.
+		m.mu.Lock()
+		m.view.ServingMatches, m.view.HTTPSReady, m.view.ServingFingerprint = false, false, ""
+		m.mu.Unlock()
+		served, probeErr := m.probeServing()
 		if m.ctx.Err() != nil {
 			return
 		}
 		m.mu.Lock()
-		m.journal.State = Failed
-		m.journal.Error = "certificate_invalid"
+		previous := m.journal
 		m.view.ServingFingerprint = served
-		m.view.ServingMatches = false
 		m.view.HTTPSReady = probeErr == nil && served != ""
-		if err := m.saveLocked(); err != nil {
-			m.journal.Error = "journal_unwritable"
+		if m.journal.State != Renewing && m.journal.State != Issuing && m.journal.State != Validating {
+			m.journal.State = Failed
+			if m.view.HTTPSReady {
+				m.journal.State = Degraded
+			}
+		}
+		if m.journal.Error == "" || servingProbeError(m.journal.Error) {
+			m.journal.Error = "certificate_invalid"
+		}
+		if previous != m.journal {
+			if err := m.saveLocked(); err != nil {
+				m.journal.Error = "journal_unwritable"
+			}
 		}
 		m.updateView()
 		m.mu.Unlock()
@@ -739,13 +757,16 @@ func (m *Manager) refresh() {
 	}
 	// Local cache/metadata work must not consume the serving handshake budget.
 	// The independent bound also covers DNS, connect and TLS under CPU quotas.
-	served, e := probe(m.ctx, m.opt.serving, m.opt.host, m.opt.roots)
+	served, e := m.probeServing()
 	if m.ctx.Err() != nil {
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	previous := m.journal
+	if m.journal.Error == "certificate_invalid" {
+		m.journal.Error = ""
+	}
 	m.view.ServingFingerprint = served
 	m.view.ServingMatches = e == nil && served == m.view.Fingerprint
 	// A still-valid old serving identity can keep business available while an
@@ -779,6 +800,31 @@ func (m *Manager) refresh() {
 		}
 	}
 }
+
+var errEdgePending = errors.New("business TLS edge is not running")
+
+// Only the business controller shares its published volume with a separate
+// Nginx container. A cached pair may exist long before Docker publishes 443.
+// A live edge lease permits the existing public handshake, never substitutes
+// for it. No additional requests, source-IP exemptions or startup timers.
+func (m *Manager) probeServing() (string, error) {
+	if m.opt.ingress != "" {
+		volume, err := os.Open(m.opt.published)
+		if err != nil {
+			return "", errEdgePending
+		}
+		release, err := filelease.Try(volume, false)
+		if err == nil {
+			release()
+			return "", errEdgePending
+		}
+		if !errors.Is(err, filelease.ErrBusy) {
+			return "", errEdgePending
+		}
+	}
+	return probe(m.ctx, m.opt.serving, m.opt.host, m.opt.roots)
+}
+
 func probe(ctx context.Context, address, host string, roots *x509.CertPool) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -796,7 +842,7 @@ func probe(ctx context.Context, address, host string, roots *x509.CertPool) (str
 
 func servingProbeError(code string) bool {
 	switch code {
-	case "serving_certificate_mismatch", "serving_probe_timeout", "serving_dns", "serving_connection", "serving_tls_verification", "serving_tls_handshake":
+	case "serving_edge_pending", "serving_certificate_mismatch", "serving_probe_timeout", "serving_dns", "serving_connection", "serving_tls_verification", "serving_tls_handshake":
 		return true
 	}
 	return false
@@ -805,6 +851,9 @@ func servingProbeError(code string) bool {
 // Return only bounded diagnostic codes; raw network errors may contain node
 // addresses and must not become public Admin/heartbeat error strings.
 func classifyServingProbe(err error) string {
+	if errors.Is(err, errEdgePending) {
+		return "serving_edge_pending"
+	}
 	if err == nil {
 		return "serving_certificate_mismatch"
 	}

@@ -1,10 +1,27 @@
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class KaraokeUiContractTests(unittest.TestCase):
+    def test_account_password_inputs_do_not_suggest_credentials(self):
+        fields = []
+
+        class PasswordInputs(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                field = dict(attrs)
+                if tag == "input" and field.get("type") == "password":
+                    fields.append(field)
+
+        PasswordInputs().feed((ROOT / "static/media/karaoke.html").read_text(encoding="utf-8"))
+        self.assertTrue(fields)
+        for field in fields:
+            self.assertFalse(field.get("value"))
+            self.assertIn(field.get("placeholder", ""), {"", "密码", "当前密码", "新密码", "确认密码"})
+            self.assertIn(field.get("autocomplete"), {"new-password", "current-password"})
+
     def test_karaoke_defaults_and_fullscreen_contract(self):
         template = (ROOT / "static/media/karaoke.html").read_text(encoding="utf-8")
         ui = (ROOT / "static/js/karaoke-ui.js").read_text(encoding="utf-8")

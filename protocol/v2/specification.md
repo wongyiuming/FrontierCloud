@@ -275,7 +275,11 @@ The business node must be Master or Standalone.
 5. Verify the returned `media_id` and `path` against the reservation. A lost
    response can follow a successful write. Confirm using the original upload
    ID before cancelling an incomplete reservation with
-   `POST /upload/session/{upload_id}/cancel`.
+   `POST /upload/session/{upload_id}/cancel`. A released or absent reservation
+   returns `status=ok`, including on retry. If publication already succeeded,
+   cancellation preserves the file and returns `status=complete` with the
+   committed `media_id` and `path`. Compare both with the original ticket
+   before reporting a successful upload.
 
 ### Managing paths and downloading
 

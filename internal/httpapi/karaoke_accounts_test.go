@@ -147,7 +147,7 @@ func TestKaraokeAccountHTTPRealRedisCaptchaSessionCSRFRevocationAndAdmin(t *test
 		t.Fatal(w.Code, w.Body.String())
 	}
 	id, answer := challenge()
-	w = perform("POST", "/api/v1/karaoke/account/register", credential("Ｎａｔｉｖｅ账号", "Huawei@123", id, answer), "application/json", false)
+	w = perform("POST", "/api/v1/karaoke/account/register", credential("Ｎａｔｉｖｅ账号", "Q2!remix7Z", id, answer), "application/json", false)
 	var created struct {
 		User store.KaraokeUser `json:"user"`
 	}
@@ -172,11 +172,11 @@ func TestKaraokeAccountHTTPRealRedisCaptchaSessionCSRFRevocationAndAdmin(t *test
 	if w.Code != 404 {
 		t.Fatal("captcha replay image", w.Code)
 	}
-	w = perform("POST", "/api/v1/karaoke/account/register", credential("Other账号", "Huawei@123", id, answer), "application/json", false)
+	w = perform("POST", "/api/v1/karaoke/account/register", credential("Other账号", "Q2!remix7Z", id, answer), "application/json", false)
 	if w.Code != 400 {
 		t.Fatal("captcha replay", w.Code, w.Body.String())
 	}
-	w = perform("POST", "/api/v1/karaoke/account/password", `{"current_password":"Huawei@123","new_password":"Changed@456"}`, "application/json", false)
+	w = perform("POST", "/api/v1/karaoke/account/password", `{"current_password":"Q2!remix7Z","new_password":"Changed@456"}`, "application/json", false)
 	if w.Code != 403 {
 		t.Fatal("CSRF bypass", w.Code, w.Body.String())
 	}
@@ -186,12 +186,12 @@ func TestKaraokeAccountHTTPRealRedisCaptchaSessionCSRFRevocationAndAdmin(t *test
 			t.Fatal("login failure", i, w.Code, w.Body.String())
 		}
 	}
-	w = perform("POST", "/api/v1/karaoke/account/login", credential("native账号", "Huawei@123", "", ""), "application/json", false)
+	w = perform("POST", "/api/v1/karaoke/account/login", credential("native账号", "Q2!remix7Z", "", ""), "application/json", false)
 	if w.Code != 400 || w.Header().Get("X-Captcha-Required") != "1" {
 		t.Fatal("fourth attempt bypass", w.Code, w.Body.String())
 	}
 	id, answer = challenge()
-	w = perform("POST", "/api/v1/karaoke/account/login", credential("native账号", "Huawei@123", id, answer), "application/json", false)
+	w = perform("POST", "/api/v1/karaoke/account/login", credential("native账号", "Q2!remix7Z", id, answer), "application/json", false)
 	if w.Code != 200 {
 		t.Fatal("captcha login", w.Code, w.Body.String())
 	}
@@ -211,16 +211,16 @@ func TestKaraokeAccountHTTPRealRedisCaptchaSessionCSRFRevocationAndAdmin(t *test
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"authenticated":false`) {
 		t.Fatal("old session revived after unban", w.Code, w.Body.String())
 	}
-	w = perform("POST", "/api/v1/karaoke/account/login", credential("native账号", "Huawei@123", "", ""), "application/json", false)
+	w = perform("POST", "/api/v1/karaoke/account/login", credential("native账号", "Q2!remix7Z", "", ""), "application/json", false)
 	if w.Code != 200 {
 		t.Fatal("login after unban", w.Code, w.Body.String())
 	}
 	beforeChange := cookies["__Host-karaoke_session"]
-	w = perform("POST", "/api/v1/karaoke/account/password", `{"current_password":"Huawei@123","new_password":"weak"}`, "application/json", true)
+	w = perform("POST", "/api/v1/karaoke/account/password", `{"current_password":"Q2!remix7Z","new_password":"weak"}`, "application/json", true)
 	if w.Code != 400 {
 		t.Fatal("password policy", w.Code, w.Body.String())
 	}
-	w = perform("POST", "/api/v1/karaoke/account/password", `{"current_password":"Huawei@123","new_password":"Changed@456"}`, "application/json", true)
+	w = perform("POST", "/api/v1/karaoke/account/password", `{"current_password":"Q2!remix7Z","new_password":"Changed@456"}`, "application/json", true)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"relogin_required":true`) {
 		t.Fatal("password change", w.Code, w.Body.String())
 	}
@@ -265,7 +265,7 @@ func TestKaraokeAccountHTTPRealRedisCaptchaSessionCSRFRevocationAndAdmin(t *test
 		t.Fatal(err)
 	}
 	id, answer = challenge()
-	w = perform("POST", "/api/v1/karaoke/account/register", credential("Native账号", "Huawei@123", id, answer), "application/json", false)
+	w = perform("POST", "/api/v1/karaoke/account/register", credential("Native账号", "Q2!remix7Z", id, answer), "application/json", false)
 	if w.Code != 200 {
 		t.Fatal("deleted username not reusable", w.Code, w.Body.String())
 	}
@@ -277,7 +277,7 @@ func TestKaraokeAccountHTTPRealRedisCaptchaSessionCSRFRevocationAndAdmin(t *test
 		}
 	}
 	id, answer = challenge()
-	w = perform("POST", "/api/v1/karaoke/account/login", credential("ＮＡＴＩＶＥ账号", "Huawei@123", id, answer), "application/json", false)
+	w = perform("POST", "/api/v1/karaoke/account/login", credential("ＮＡＴＩＶＥ账号", "Q2!remix7Z", id, answer), "application/json", false)
 	if w.Code != 429 || w.Header().Get("Retry-After") != "60" {
 		t.Fatal("captcha bypassed hard budget", w.Code, w.Body.String())
 	}
@@ -285,12 +285,12 @@ func TestKaraokeAccountHTTPRealRedisCaptchaSessionCSRFRevocationAndAdmin(t *test
 		t.Fatal("denied login consumed captcha before admission", err)
 	}
 	for range 20 {
-		w = perform("POST", "/api/v1/karaoke/account/register", credential("Failure账号", "Huawei@123", "", ""), "application/json", false)
+		w = perform("POST", "/api/v1/karaoke/account/register", credential("Failure账号", "Q2!remix7Z", "", ""), "application/json", false)
 		if w.Code != 400 && w.Code != 429 {
 			t.Fatal("registration failure", w.Code, w.Body.String())
 		}
 	}
-	w = perform("POST", "/api/v1/karaoke/account/register", credential("Failure账号", "Huawei@123", "", ""), "application/json", false)
+	w = perform("POST", "/api/v1/karaoke/account/register", credential("Failure账号", "Q2!remix7Z", "", ""), "application/json", false)
 	if w.Code != 429 {
 		t.Fatal("durable failure limit", w.Code, w.Body.String())
 	}
