@@ -93,6 +93,9 @@ cd "$HOME/plain-install"
 
 ## 运维
 
+- 主站 HTTPS 的 404 和 405 仍写入访问日志，不累计 IP 违规次数。管理接口返回的 `threshold` 为 0 表示该计数已停用。仅 HTTP 部署仍使用 `SECURITY_INVALID_API_LIMIT`。
+- 所有节点对 TCP 443 的连接尝试均不计端口违规，即使服务正在重启。历史 443 探测不会计入其他端口的窗口。旧封禁记录中的 `:443` 和 `/unmatched` 不作为其他端口升级为永久封禁的依据。原有生效封禁仍保留，确认误封后可在管理页的 IP 安全防护中单独解封。无需将用户或整个端口加入白名单。
+
 - 使用 `docker compose ps -a` 和 `docker compose logs --tail 80 certificate-agent host-port-monitor web` 排查问题。配对包只通过私密终端按需获取，服务启动时不会向日志写入配对包。证书错误先核对 DNS、回访、防火墙和主机时间。确需手动续期时，在故障节点运行 `docker compose exec -T certificate-agent /app/frontiercloud certificate-renew`。请先看[续期与结果核对](docs/storage-certificate-control.md#operator-renewal)，强制签发会消耗 CA 配额。上传空间不足时核对配额、文件系统剩余空间和未完成预留。
 - 同版本重建使用 `docker compose up -d --no-build --force-recreate`，保留项目名、配置、数据目录、密钥与证书卷。不要使用 `down -v`。每份数据只能由一个 Web 进程写入。
 - 主站与存储使用相同提交。分批启动时先启动主站，再启动存储。回退时先停存储，再停主站，整组恢复原版本。新存储会请求按摘要同步 IP 策略，旧主站不识别此请求。开放流量前确认各节点策略已同步。

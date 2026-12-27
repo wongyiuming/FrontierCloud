@@ -24,6 +24,20 @@ func detectorPacket(sequence uint32) NFLogPacket {
 	return NFLogPacket{InputInterface: 7, Payload: data}
 }
 
+func TestHTTPSConnectionDoesNotRequireLiveListener(t *testing.T) {
+	d := NewPortDetector(NewExposureMonitor(time.Minute), NewAttemptDeduplicator(time.Minute, 10),
+		func(context.Context) (Exposure, error) { t.Fatal("unexpected refresh"); return Exposure{}, nil },
+		func(context.Context, netip.Addr) (bool, error) { t.Fatal("unexpected trust check"); return false, nil },
+		func(context.Context, netip.Addr, uint16) error { t.Fatal("unexpected strike"); return nil }, nil, nil)
+	for _, seq := range []uint32{1, 2} {
+		p := detectorPacket(seq)
+		binary.BigEndian.PutUint16(p.Payload[22:24], 443)
+		if err := d.Observe(context.Background(), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestPortDetectorRechecksExposureAndDeduplicates(t *testing.T) {
 	ctx, now := context.Background(), time.Unix(1000, 0)
 	monitor := NewExposureMonitor(time.Minute)

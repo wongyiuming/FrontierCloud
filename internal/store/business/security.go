@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/portpolicy"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
 )
 
@@ -65,6 +66,10 @@ func (r *Repository) RecordInvalidPort(ctx context.Context, ip string, port uint
 	address, err := netip.ParseAddr(ip)
 	if err != nil || address.Zone() != "" || address.IsUnspecified() || address.IsMulticast() || port == 0 || window <= 0 {
 		return 0, store.ErrPolicy
+	}
+	// The reporting node may still run a detector from before this policy.
+	if port == portpolicy.PublicHTTPS {
+		return 0, nil
 	}
 	ip = address.Unmap().String()
 	path := ":" + strconv.Itoa(int(port))
@@ -135,13 +140,18 @@ func (r *Repository) recordInvalidSecurityEvent(ctx context.Context, ip, action,
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		var previous int
-		if err := q.QueryRowContext(ctx, "SELECT COUNT(*) FROM ip_auto_ban_events WHERE ip_address=? AND ban_kind IN ('auto','permanent')", ip).Scan(&previous); err != nil {
+		// A past HTTPS connection or unmatched browser route cannot establish
+		// a repeat port offense. Leave existing bans and audit history intact.
+		var previous bool
+		if err := q.QueryRowContext(ctx, `SELECT EXISTS(
+			SELECT 1 FROM ip_auto_ban_events WHERE ip_address=? AND ban_kind IN ('auto','permanent')
+			AND last_path IS NOT ? AND (?='invalid_api' OR last_path IS NOT '/unmatched')
+		)`, ip, ":"+strconv.Itoa(portpolicy.PublicHTTPS), action).Scan(&previous); err != nil {
 			return err
 		}
 		kind := "auto"
 		expiry := now.Add(24 * time.Hour)
-		if previous > 0 {
+		if previous {
 			kind = "permanent"
 			expiry = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
 		}
@@ -326,5 +336,12 @@ func (r *Repository) EdgeProjection(ctx context.Context) (int64, int64, error) {
 }
 
 func securityWindowQuery(ip, action, cutoff string, limit int) (string, []any) {
-	return "SELECT id,created_at FROM ip_security_audit_log WHERE ip_address=? AND action=? AND created_at>? ORDER BY created_at DESC,id DESC LIMIT ?", []any{ip, action, cutoff, limit}
+	query := "SELECT id,created_at FROM ip_security_audit_log WHERE ip_address=? AND action=? AND created_at>?"
+	args := []any{ip, action, cutoff}
+	if action == "invalid_port" {
+		// Keep pre-upgrade evidence without counting it towards another port.
+		query += " AND json_extract(detail,'$.port')<>?"
+		args = append(args, portpolicy.PublicHTTPS)
+	}
+	return query + " ORDER BY created_at DESC,id DESC LIMIT ?", append(args, limit)
 }

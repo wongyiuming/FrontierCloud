@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -19,6 +21,7 @@ import (
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/recording"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/security"
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
 	sqlitestore "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
 	contracts "github.com/wongyiuming/FrontierCloud-Gin-Plain/protocol"
 )
@@ -37,6 +40,11 @@ func nativeHTTPFixtureModeAndControl(t *testing.T, mode string) (*gin.Engine, *n
 }
 
 func nativeHTTPFixtureServices(t *testing.T, mode string) (*gin.Engine, *node.Service, *sqlitestore.Store, *node.Identity) {
+	t.Helper()
+	return nativeHTTPFixtureTransport(t, mode, mode == config.DeploymentStorage)
+}
+
+func nativeHTTPFixtureTransport(t *testing.T, mode string, tlsEnabled bool) (*gin.Engine, *node.Service, *sqlitestore.Store, *node.Identity) {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -57,9 +65,7 @@ func nativeHTTPFixtureServices(t *testing.T, mode string) (*gin.Engine, *node.Se
 	}
 	settings.NginxMedia = false
 	settings.DeploymentMode = mode
-	if mode == config.DeploymentStorage {
-		settings.TLSEnabled = true
-	}
+	settings.TLSEnabled = tlsEnabled
 	for _, name := range []string{"media/music/artist", "media/vido", "media/lyrics", "recordings", "secrets"} {
 		if err := os.MkdirAll(filepath.Join(dir, name), 0700); err != nil {
 			t.Fatal(err)
@@ -129,6 +135,53 @@ func nativeHTTPFixtureServices(t *testing.T, mode string) (*gin.Engine, *node.Se
 }
 
 var namedPathParameter = regexp.MustCompile(`\{[^{}]+\}`)
+
+func TestPublicHTTPSRouteMissesDoNotBan(t *testing.T) {
+	router, _, db, _ := nativeHTTPFixtureTransport(t, config.DeploymentBusiness, true)
+	const client = "198.51.100.23"
+	const catalog = "/api/v1/media/catalog/categories?media_type=music"
+	const stream = "/api/v1/media/stream?file_path=music/artist/test.mp3"
+	edge := &net.UnixAddr{Net: "unix", Name: network.BuiltinEdgeSocket}
+	ctx := context.WithValue(context.Background(), http.LocalAddrContextKey, edge)
+	request := func(method, path string, want int) string {
+		t.Helper()
+		// The TLS edge forwards plaintext to Web.
+		r := httptest.NewRequestWithContext(ctx, method, "http://example.org"+path, nil)
+		r.RemoteAddr = "@"
+		r.Header.Set("X-Real-IP", client)
+		r.Header.Set("X-Forwarded-Proto", "https")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s got %d, want %d", method, path, w.Code, want)
+		}
+		return w.Body.String()
+	}
+	request("POST", "/api/v1/media/retired", 404)
+	for range 5 {
+		request("GET", "/missing", 404)
+	}
+	if !strings.Contains(request("GET", catalog, 200), `"entries"`) {
+		t.Fatal("expected the music catalog")
+	}
+	for range 8 {
+		request("POST", catalog, 405)
+	}
+	if request("GET", stream, 200) != "native-media-bytes" {
+		t.Fatal("media body changed after route misses")
+	}
+	request("GET", "/docs", 401)
+	var strikes int
+	if err := db.Database().QueryRow("SELECT COUNT(*) FROM ip_security_audit_log WHERE ip_address=?", client).Scan(&strikes); err != nil || strikes != 0 {
+		t.Fatalf("route misses recorded as violations: %d, %v", strikes, err)
+	}
+	if _, err := db.Security().SetIPPolicy(context.Background(), client, "reban", "manual", store.AdminAudit{}); err != nil {
+		t.Fatal(err)
+	}
+	request("GET", catalog, 403)
+	request("GET", stream, 403)
+	request("GET", "/missing", 403)
+}
 
 func TestProductionHTTPHasNoOnlineUpgradeRoutes(t *testing.T) {
 	router := nativeHTTPFixture(t)

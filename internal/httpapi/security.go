@@ -128,7 +128,7 @@ func RegisterSecurityAdmin(router *gin.Engine, a *Admin, service *security.Servi
 			}
 		}
 		c.Header("Cache-Control", "private, no-store")
-		c.JSON(200, gin.H{"events": value.Events, "whitelist": value.Whitelist, "port_whitelist":service.PortRules(), "active_ban_count": value.ActiveCount, "whitelist_count": value.WhitelistCount, "pagination": gin.H{"page": f.Page, "page_size": f.PageSize, "total": value.Total, "pages": max(1, (value.Total+f.PageSize-1)/f.PageSize), "ip_order": f.IPOrder, "sort_order": sortOrder, "match_mode": f.MatchMode}, "threshold": a.settings.SecurityInvalidLimit, "window_seconds": a.settings.SecurityInvalidWindow, "ban_seconds": 86400, "second_offense_permanent": true, "legal_api_count": legal})
+		c.JSON(200, gin.H{"events": value.Events, "whitelist": value.Whitelist, "port_whitelist":service.PortRules(), "active_ban_count": value.ActiveCount, "whitelist_count": value.WhitelistCount, "pagination": gin.H{"page": f.Page, "page_size": f.PageSize, "total": value.Total, "pages": max(1, (value.Total+f.PageSize-1)/f.PageSize), "ip_order": f.IPOrder, "sort_order": sortOrder, "match_mode": f.MatchMode}, "threshold": service.InvalidAPILimit(), "window_seconds": a.settings.SecurityInvalidWindow, "ban_seconds": 86400, "second_offense_permanent": true, "legal_api_count": legal})
 	})
 	for _, operation := range []string{"add", "remove"} {
 		group.POST("/port-whitelist/"+operation, func(c *gin.Context) {
