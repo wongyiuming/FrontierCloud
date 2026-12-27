@@ -187,13 +187,32 @@ def run(args):
             proof['page_errors'] = errors
             # Hiding affects discovery but an exact address remains available.
             def listed(include_hidden):
-                return page.evaluate("""async ({parent,name,include_hidden})=>{
-                    const params=new URLSearchParams({media_type:'music',path:parent});
-                    if(include_hidden)params.set('include_hidden','true');
-                    const response=await fetch('/api/v1/media/catalog/categories?'+params);
-                    if(!response.ok)throw Error('category discovery unavailable');
-                    return (await response.json()).entries.some(entry=>entry.name===name);
-                }""", {'parent': parent, 'name': name, 'include_hidden': include_hidden})
+                # Plain serves child albums on the parent page. The JSON
+                # categories endpoint always lists roots. Use a fresh tab for
+                # each view so reveal state cannot leak through sessionStorage.
+                params = {'path': parent}
+                if include_hidden:
+                    params['include_hidden'] = 'true'
+                address = base + '/api/v1/media/music/category?' + urllib.parse.urlencode(params)
+                view = context.new_page()
+                try:
+                    response = view.goto(address, wait_until='domcontentloaded')
+                    assert response and response.status == 200 and view.url == address, 'category discovery unavailable'
+                    return view.evaluate("""({parent,name,folder})=>{
+                        const cards=[...document.querySelectorAll('a.card')];
+                        // With the only album hidden, the parent renders its own player.
+                        if(!window.frontierCloudCatalogConfig){
+                            const url=window.frontierCloudPlayerCatalogConfig?.url;
+                            if(!url || new URL(url,location.href).searchParams.get('path')!==parent || cards.length)
+                                throw Error('unexpected parent view');
+                            return false;
+                        }
+                        if(cards.length!==1 || cards[0].title!==name || new URL(cards[0].href).searchParams.get('path')!==folder)
+                            throw Error('unexpected album listing');
+                        return true;
+                    }""", {'parent': parent, 'name': name, 'folder': folder})
+                finally:
+                    view.close()
             assert listed(False), 'test album missing before hide'
             hidden_applied = False
             try:
