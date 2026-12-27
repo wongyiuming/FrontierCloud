@@ -340,16 +340,24 @@ func TestAutomaticTLSContainerLifecycle(t *testing.T) {
 	if before != 1 || accounts != 1 {
 		t.Fatal("restart reissued valid certificate or discarded ACME account", before, accounts)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	if err = m.cfg.RenewCertSync(ctx, host, true); err != nil {
-		t.Fatal("container real ACME renewal failed", err)
-	}
+	// The fixture driver invokes the shipping CLI through Compose. Keep the
+	// ACME issuer, controller, and public serving proof in this process.
+	wait(func(v certificate.View) bool {
+		info, err := os.Stat(filepath.Join(opt.private, "renew.sock"))
+		return err == nil && info.Mode()&os.ModeSocket != 0 && info.Mode().Perm() == 0600
+	})
+	marker("renew-ready")
 	wait(func(v certificate.View) bool {
 		return v.State == Active && v.ServingMatches && v.Fingerprint != original.Fingerprint
 	})
 	if profile != Business {
 		released(t, ":80")
+	}
+	ca.mu.Lock()
+	issued, accounts, verified := ca.issued, ca.accounts, ca.verified
+	ca.mu.Unlock()
+	if issued != 2 || accounts != 1 || verified != 2 {
+		t.Fatal("operator renewal did not issue exactly once using the existing account", issued, accounts, verified)
 	}
 	marker("renewed")
 	waitMarker("verified")

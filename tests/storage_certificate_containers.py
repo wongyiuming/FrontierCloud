@@ -219,7 +219,7 @@ def run(work, project, revision):
         concurrent_status("issued")
         call(["docker", "exec", names["web"], "/app/frontiercloud", "healthcheck"])
         if profile != "business":
-            logs = call(["docker", "logs", names["web"]])
+            logs = call(["docker", "logs", names["web"]], stderr=subprocess.STDOUT)
             if '"token":' in logs or '"payload":' in logs and '"nonce":' in logs:
                 raise AssertionError("storage startup emitted pairing material")
             pair = json.loads(call(["docker", "exec", names["web"], "/app/frontiercloud", "storage-pair"]))["payload"]
@@ -232,6 +232,16 @@ def run(work, project, revision):
         compose("up", "-d", "--no-build", "--pull", "never", "--force-recreate", "--no-deps", *targets)
         assert all(inspect(names[name])["Id"] != before[name] for name in targets)
         (case / "serving-recreated").write_text("ready")
+        wait_file("renew-ready")
+        denied = subprocess.run(["docker", "exec", names["web"], "/app/frontiercloud", "certificate-renew"],
+                                timeout=10, capture_output=True)
+        assert denied.returncode != 0, "Web allowed operator renewal"
+        original = json.loads(compose("exec", "-T", "certificate-agent", "/app/frontiercloud", "certificate-status"))
+        result = json.loads(compose("exec", "-T", "certificate-agent", "/app/frontiercloud", "certificate-renew"))
+        assert result["result"] == "verified" and result["state"] == "ACTIVE", result
+        assert result["https_ready"] and result["serving_matches"] and result["last_renewal"] == "success", result
+        assert result["fingerprint"] == result["serving_fingerprint"] != original["fingerprint"], result
+        print("PASS: operator certificate-renew and Web denial " + profile, flush=True)
         wait_file("renewed")
         concurrent_status("renewed-after-restart")
         call(["docker", "exec", names["web"], "/app/frontiercloud", "healthcheck"])
