@@ -25,7 +25,6 @@ let mediaSearchTimer = null;
 let securityTimer = null;
 let storagePoolTimer = null;
 let storagePoolLoading = false;
-let securityLoading = false;
 let securityPage = 1;
 let securityPages = 1;
 let networkPage = 1;
@@ -1049,9 +1048,31 @@ async function loadHostPorts() {
 }
 $('hostPorts').addEventListener('toggle', loadHostPorts);
 
+// Each list owns its current request. Polls yield to operator actions,
+// and a response already being decoded cannot undo a newer selection.
+function createListReader() {
+    let pending = null;
+    return async (url, force = true) => {
+        if (pending && !force) return;
+        pending?.abort();
+        const request = new AbortController();
+        pending = request;
+        try {
+            const data = await api(url, {signal: request.signal});
+            if (!request.signal.aborted) return data;
+        } catch (error) {
+            if (!request.signal.aborted) throw error;
+        } finally {
+            if (pending === request) pending = null;
+        }
+    };
+}
+
+const readSecurity = createListReader();
+const readNetwork = createListReader();
+
 async function loadSecurityStatus(force = false) {
-    if (securityLoading || (document.hidden && !force)) return;
-    securityLoading = true;
+    if (document.hidden && !force) return;
     void loadHostPorts();
     try {
         const params = new URLSearchParams({
@@ -1064,11 +1085,10 @@ async function loadSecurityStatus(force = false) {
         params.set('match_mode', $('securityMatchMode').value);
         if (ip) params.set('ip', ip);
         if (status) params.set('status', status);
-        renderSecurityList(await api(`/api/v1/media/admin/security/blocks?${params}`));
+        const data = await readSecurity(`/api/v1/media/admin/security/blocks?${params}`, force);
+        if (data) renderSecurityList(data);
     } catch (error) {
         $('securitySummary').textContent = `加载失败：${error.message}`;
-    } finally {
-        securityLoading = false;
     }
 }
 
@@ -1468,8 +1488,8 @@ async function loadNetworkObservations() {
     params.set('match_mode', $('networkMatchMode').value);
     if (publicIp) params.set('public_ip', publicIp);
     if (webrtcIp && networkView !== 'attempts') params.set('webrtc_ip', webrtcIp);
-    const data = await api(`/api/v1/media/admin/network/observations?${params}`);
-    if (networkView === data.view) renderNetworkObservations(data);
+    const data = await readNetwork(`/api/v1/media/admin/network/observations?${params}`);
+    if (networkView === data?.view) renderNetworkObservations(data);
 }
 
 $('networkFilterForm').onsubmit = event => {
@@ -1715,6 +1735,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!panel) return;
     const $u = id => document.getElementById(id);
     let page = 1, pages = 1;
+    const readUsers = createListReader();
     const human = value => `${(Number(value || 0) / 1048576).toFixed(1)} MiB`;
     async function mutate(userId, action, quotaMib = null) {
         await api(`/api/v1/media/admin/users/${userId}`, {
@@ -1729,7 +1750,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     async function load() {
         const params = new URLSearchParams({page: String(page), page_size: '50'});
         const query = $u('usersQuery').value.trim(); if (query) params.set('q', query);
-        const data = await api(`/api/v1/media/admin/users?${params}`);
+        const data = await readUsers(`/api/v1/media/admin/users?${params}`);
+        if (!data) return;
         page = data.pagination.page; pages = data.pagination.pages;
         $u('usersSummary').textContent = `共 ${data.pagination.total} 个用户`;
         $u('usersPageInfo').textContent = `第 ${page} / ${pages} 页`;

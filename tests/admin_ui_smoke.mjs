@@ -198,6 +198,45 @@ assert.equal(activeProbe.options.headers['X-Admin-Activity'], 'active');
     Object.assign(context, previous);
 }
 
+// An older page may complete after an explicit refresh or filter change.
+{
+    const previous = {fetch: context.fetch, renderSecurityList: context.renderSecurityList,
+        renderNetworkObservations: context.renderNetworkObservations};
+    const seen = [], pending = [];
+    context.fetch = (url, options) => new Promise(resolve => pending.push({url, signal: options.signal,
+        finish: value => resolve(Response.json({value, view: 'public', items: [],
+            pagination: {page: value, pages: 10, total: 10}}))}));
+    context.renderSecurityList = data => seen.push(['security', data.value]);
+    context.renderNetworkObservations = data => seen.push(['network', data.value]);
+    for (const name of ['securityIpFilter', 'networkPublicIp', 'networkWebrtcIp', 'usersQuery']) element(name).value = '';
+    element('usersList').replaceChildren = () => {};
+    const poll = context.loadSecurityStatus();
+    await context.loadSecurityStatus();
+    assert.equal(pending.length, 1, 'a periodic poll must not replace another active request');
+    element('securityIpFilter').value = '192.0.2.123';
+    const security = context.loadSecurityStatus(true);
+    assert.equal(pending.length, 2, 'a manual filter must supersede a background poll');
+    assert(pending[1].url.includes('ip=192.0.2.123'));
+    const observations = context.loadNetworkObservations();
+    element('networkPublicIp').value = '192.0.2.124';
+    const network = context.loadNetworkObservations();
+    const users = element('usersRefresh').onclick();
+    element('usersQuery').value = 'new';
+    const filtered = element('usersRefresh').onclick();
+    assert.equal(pending.length, 6);
+    for (const i of [1, 3, 5]) {
+        assert.equal(pending[i - 1].signal.aborted, true);
+        assert.equal(pending[i].signal.aborted, false);
+        pending[i].finish(2);
+    }
+    await Promise.all([security, network, filtered]);
+    for (const i of [0, 2, 4]) pending[i].finish(1);
+    await Promise.all([poll, observations, users]);
+    assert.deepEqual(seen, [['security', 2], ['network', 2]]);
+    assert.match(element('usersPageInfo').textContent, /2 .*10/);
+    Object.assign(context, previous);
+}
+
 const formatted = vm.runInContext(
     `formatErrorDetail([{loc: ['body', 'files'], msg: 'Field required'}])`,
     context,
