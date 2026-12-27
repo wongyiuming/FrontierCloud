@@ -417,6 +417,16 @@ try {
                 && !art.video.paused && !art.video.error, expected);
             switches.push({action, ...timing});
         }
+        // The new track is entirely resident but its decoder window is
+        // intentionally short. A distant seek must work without a network.
+        await page.evaluate(() => { art.currentTime = 130; });
+        await page.waitForFunction(() => {
+            const state = frontierCloudContinuousAudio.status();
+            return currentIndex === 1 && state.active_segment?.rangeStart > 0
+                && state.active_segment.pendingSeekGlobal === null
+                && art.currentTime > 130.1 && !art.video.paused && !art.video.error;
+        }, null, {timeout: 5000});
+        assert.equal(await page.evaluate(() => frontierCloudContinuousAudio.status().prefetched_tracks), 2);
         console.log(JSON.stringify({switches, requests, notices:await checkNotices()}));
         assert.deepEqual(unexpectedStreams, [], 'a hot switch must not contact the media endpoint');
         assert.equal(requests.length, 2, 'switching between two warm tracks must not fetch them again');

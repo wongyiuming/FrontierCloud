@@ -152,11 +152,17 @@
         return item;
     }
 
-    function bufferedResponse(item) {
+    function bufferedResponse(item, offset = 0) {
         const body = item.pending || new ReadableStream({
-            start(controller) { controller.enqueue(item.bytes); controller.close(); },
+            start(controller) { controller.enqueue(item.bytes.subarray(offset)); controller.close(); },
         });
-        return {ok: true, headers: item.headers, body};
+        if (!offset) return {ok: true, headers: item.headers, body};
+        // An open Range over a complete page buffer is a view of the same
+        // bytes. Leave the full response headers and expiry untouched.
+        const headers = new Headers(item.headers);
+        headers.set('Content-Length', String(item.bytes.length - offset));
+        headers.set('Content-Range', `bytes ${offset}-${item.bytes.length - 1}/${item.bytes.length}`);
+        return {ok: true, headers, body};
     }
 
     function skippedBetween(fromIndex, toIndex) {
@@ -784,9 +790,9 @@
             if (this.prefetch?.key === key && !headers) await this.prefetch.done;
             if (request.controller.signal.aborted) return false;
             keepPreloads(currentMediaList[currentIndex], currentMediaList[nextCompatibleIndex(currentIndex, 1)]);
-            const cached = !headers && preloads.get(key);
-            if (cached && (cached.ready || !cached.pending?.locked)) {
-                response = bufferedResponse(cached);
+            const cached = preloads.get(key);
+            if (cached && (cached.ready || (!headers && !cached.pending?.locked))) {
+                response = bufferedResponse(cached, seek?.rangeStart);
             } else {
                 response = await fetch(media.url, {
                     credentials: 'same-origin', headers, signal: request.controller.signal,

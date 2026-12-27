@@ -79,6 +79,7 @@ const context = {
     clearTimeout() {},
     Uint8Array,
     ReadableStream,
+    Headers,
     AbortController,
 };
 vm.createContext(context);
@@ -517,6 +518,16 @@ assert.equal(context.art.title, 'Second');
     assert.equal(cached.ready, true);
     assert.equal(api.status().preload_bytes, 4);
     const expires = cached.expires;
+    cached.bytes.set([1, 2, 3, 4]);
+    const partial = bufferedResponse(cached, 2);
+    const slice = (await partial.body.getReader().read()).value;
+    assert.equal(slice.buffer, cached.bytes.buffer, 'seeking must not allocate another full-track buffer');
+    assert.deepEqual([...slice], [3, 4]);
+    assert.equal(partial.headers.get('Content-Range'), 'bytes 2-3/4');
+    assert.equal(partial.headers.get('Content-Length'), '2');
+    assert.equal(cached.headers.get('Content-Length'), '4');
+    assert.equal(cached.headers.get('Content-Range'), null);
+    assert.equal(cached.expires, expires);
     const clone = JSON.parse(JSON.stringify(media));
     keepPreloads({...clone, play_score: 9}, null);
     assert.equal(api.status().preload_bytes, 4, 'a fresh catalog object must retain its authorized bytes');
