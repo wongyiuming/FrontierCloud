@@ -154,3 +154,29 @@ func TestHandlerOperationalDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+func TestOperationalCountersStayOnTheirEvents(t *testing.T) {
+	var got Event
+	logger := slog.New(Handler(slog.NewJSONHandler(io.Discard, nil), func(e Event) { got = e }))
+	for _, tc := range []struct {
+		message, key    string
+		value           any
+		probes, dropped int64
+	}{
+		{"node control probe failed", "failed_attempts", 1, 1, 0},
+		{"node control probe recovered", "failed_attempts", 113, 113, 0},
+		{"Host observation delivery failed", "count", 2, 0, 2},
+		{"Host observation delivery recovered", "dropped", 6, 0, 6},
+		{"Host observation delivery recovered", "failed_attempts", 31, 0, 0},
+		{"node control probe recovered", "failed_attempts", "PRIVATE", 0, 0},
+		{"request_completed", "count", 12345, 0, 0},
+		{"Host observation delivery failed", "count", -1, 0, 0},
+	} {
+		logger.Info(tc.message, tc.key, tc.value, "relationship_id", "PRIVATE")
+		record := logRecord(got)
+		attrs := wireAttrs(t, record.Attributes)
+		if record.Body.GetStringValue() != tc.message || attrs["frontiercloud.failed_attempts"].GetIntValue() != tc.probes || attrs["frontiercloud.dropped"].GetIntValue() != tc.dropped || strings.Contains(record.String(), "PRIVATE") {
+			t.Fatalf("unsafe control counters: %+v", record)
+		}
+	}
+}

@@ -21,6 +21,8 @@ type Event struct {
 	ErrorType      string
 	ResponseBytes  int64
 	RangeRequested bool
+	FailedAttempts int64
+	Dropped        int64
 	Direction      string
 	Mode           string
 	Stage          string
@@ -72,7 +74,12 @@ func (h handler) Handle(ctx context.Context, r slog.Record) error {
 		e.Method, e.Route, e.Status, e.DurationMS = h.fields.Method, h.fields.Route, h.fields.Status, h.fields.DurationMS
 	case "request failed", "request panic":
 		e.Route = h.fields.Route
-	case "node control probe failed", "node control probe recovered", "node control state unavailable",
+	case "Host observation delivery failed", "Host observation delivery recovered":
+		e.Dropped = h.fields.Dropped
+	case "node control probe failed", "node control probe recovered":
+		e.FailedAttempts = h.fields.FailedAttempts
+		fallthrough
+	case "node control state unavailable",
 		"Storage host IP policy sync unavailable", "Storage host IP policy sync recovered":
 		e.Direction, e.Mode = h.fields.Direction, h.fields.Mode
 	case "automatic TLS status changed", "Master public ingress rejected", "public ingress upstream failed", "public media authorization failed":
@@ -82,7 +89,6 @@ func (h handler) Handle(ctx context.Context, r slog.Record) error {
 		"public ingress signing failed", "verified media read interrupted", "native transport application not published",
 		"node control lease unavailable", "node control volume is not configured", "peer revocation pending",
 		"Host observation monitor reconnected", "Host observation receiver disconnected", "host observations not delivered",
-		"Host observation delivery failed", "Host observation delivery recovered",
 		"IP edge policy publication deferred", "IP edge policy refresh failed", "IP policy lookup failed", "invalid API accounting failed",
 		"admin audit write failed", "brand audit write failed", "download audit write failed",
 		"admin rotation lock release failed", "admin rotation session reconciliation failed", "Nginx log export unavailable",
@@ -154,6 +160,14 @@ func (e *Event) read(a slog.Attr) bool {
 			e.RangeRequested = v.Bool()
 		}
 	case slog.KindInt64:
+		if v.Int64() > 0 {
+			switch a.Key {
+			case "failed_attempts":
+				e.FailedAttempts = v.Int64()
+			case "count", "dropped":
+				e.Dropped = v.Int64()
+			}
+		}
 		if a.Key == "response_bytes" && v.Int64() >= 0 {
 			e.ResponseBytes = v.Int64()
 		}

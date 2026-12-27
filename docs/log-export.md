@@ -19,8 +19,11 @@ The exporter sends a bounded stage and error type without a subject or
 fingerprint. The local certificate agent logs individual operator requests.
 
 A repeated node probe failure is logged on first occurrence or a change
-of cause. A recovery includes the number of failed attempts in the local
-log. Heartbeat scheduling and health updates continue during a log gap.
+of cause. On failure or recovery, `frontiercloud.failed_attempts` reports the
+running total of failed probes. Host observation delivery events include
+`frontiercloud.dropped` for observations lost before recovery. These counts
+are separate from collector drops. Heartbeat scheduling and health updates
+continue during a log gap.
 
 ## Configure a running project
 
