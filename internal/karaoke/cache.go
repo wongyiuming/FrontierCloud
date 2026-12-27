@@ -25,9 +25,14 @@ type Cache interface {
 	Delete(context.Context, string) error
 	RevokeUser(context.Context, string) error
 }
-type RedisCache struct{ client *redis.Client }
+type RedisCache struct {
+	client     *redis.Client
+	ratePrefix string
+}
 
-func NewRedisCache(client *redis.Client) *RedisCache { return &RedisCache{client} }
+func NewRedisCache(client *redis.Client) *RedisCache {
+	return &RedisCache{client: client, ratePrefix: "karaoke:rate:"}
+}
 
 var captchaTake = redis.NewScript(`local v=redis.call('GET',KEYS[1]); redis.call('DEL',KEYS[1],KEYS[1]..':image'); return v`)
 
@@ -52,10 +57,10 @@ func (c *RedisCache) ReserveRequest(ctx context.Context, action, ip, account str
 	} else if action != "login" && action != "register" && action != "password" {
 		return false, errors.New("invalid account admission action")
 	}
-	keys := []string{"karaoke:rate:" + budget + ":global", "karaoke:rate:" + action + ":ip:" + hash(ip)}
+	keys := []string{c.ratePrefix + budget + ":global", c.ratePrefix + action + ":ip:" + hash(ip)}
 	limits := []any{global, perIP}
 	if action != "captcha" {
-		keys = append(keys, "karaoke:rate:"+action+":account:"+hash(account))
+		keys = append(keys, c.ratePrefix+action+":account:"+hash(account))
 		limits = append(limits, perAccount)
 	}
 	n, err := requestReserve.Run(ctx, c.client, keys, limits...).Int()
