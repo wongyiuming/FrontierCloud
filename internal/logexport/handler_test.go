@@ -110,3 +110,15 @@ func TestHandlerLeavesLazyValuesAndErrorsToLocal(t *testing.T) {
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, io.ErrShortWrite }
+
+func TestHandlerInterruption(t *testing.T) {
+	var got Event
+	logger := slog.New(Handler(slog.NewJSONHandler(io.Discard, nil), func(e Event) { got = e }))
+	for _, message := range []string{"request_interrupted", "public ingress response interrupted"} {
+		logger.Warn(message, "method", "GET", "path", "/internal/v1/media/:object", "status", 206, "response_bytes", 13, "range_requested", true, "error_type", "upstream_read", "range", "private")
+		want := Event{Time: got.Time, Component: "web", Level: slog.LevelWarn, Message: message, Method: "GET", Route: "/internal/v1/media/:object", Status: 206, ResponseBytes: 13, RangeRequested: true, ErrorType: "upstream_read"}
+		if got != want {
+			t.Fatalf("unexpected interruption %+v", got)
+		}
+	}
+}

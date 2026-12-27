@@ -392,7 +392,7 @@ func TestSlowDownstreamAppliesBackpressure(t *testing.T) {
 	sink := &blockedWriter{entered: make(chan struct{}), release: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		_, err := io.CopyBuffer(flushWriter{w: sink, controller: http.NewResponseController(sink)}, readerOnly{input}, make([]byte, 32<<10))
+		_, err := io.CopyBuffer(&flushWriter{w: sink, controller: http.NewResponseController(sink)}, readerOnly{input}, make([]byte, 32<<10))
 		done <- err
 	}()
 	select {

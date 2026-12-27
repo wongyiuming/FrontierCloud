@@ -10,15 +10,17 @@ import (
 // Event is a closed set of public diagnostics. Never retain the original
 // record, arbitrary attributes, or the request context in an export queue.
 type Event struct {
-	Time       time.Time
-	Level      slog.Level
-	Message    string
-	Component  string
-	Method     string
-	Route      string
-	Status     int
-	DurationMS float64
-	ErrorType  string
+	Time           time.Time
+	Level          slog.Level
+	Message        string
+	Component      string
+	Method         string
+	Route          string
+	Status         int
+	DurationMS     float64
+	ErrorType      string
+	ResponseBytes  int64
+	RangeRequested bool
 }
 
 // Handler keeps local logging authoritative for level filtering and errors.
@@ -62,7 +64,8 @@ func (h handler) Handle(ctx context.Context, r slog.Record) error {
 	}
 	e := Event{Time: r.Time, Level: r.Level, Component: "web", Message: r.Message, ErrorType: h.fields.ErrorType}
 	switch r.Message {
-	case "request_completed":
+	case "request_completed", "request_interrupted", "public ingress response interrupted":
+		e.ResponseBytes, e.RangeRequested = h.fields.ResponseBytes, h.fields.RangeRequested
 		e.Method, e.Route, e.Status, e.DurationMS = h.fields.Method, h.fields.Route, h.fields.Status, h.fields.DurationMS
 	case "request failed", "request panic":
 		e.Route = h.fields.Route
@@ -93,11 +96,19 @@ func (e *Event) read(a slog.Attr) bool {
 			e.Route = safeRoute(v.String())
 		case "error_type":
 			switch v.String() {
-			case "none", "cancelled", "timeout", "not_found", "permission", "already_exists", "internal":
+			case "none", "cancelled", "timeout", "not_found", "permission", "already_exists", "internal",
+				"connection_closed", "aborted", "short_body", "upstream_read", "downstream_write":
 				e.ErrorType = v.String()
 			}
 		}
+	case slog.KindBool:
+		if a.Key == "range_requested" {
+			e.RangeRequested = v.Bool()
+		}
 	case slog.KindInt64:
+		if a.Key == "response_bytes" && v.Int64() >= 0 {
+			e.ResponseBytes = v.Int64()
+		}
 		if a.Key == "status" && v.Int64() >= 100 && v.Int64() <= 599 {
 			e.Status = int(v.Int64())
 		}

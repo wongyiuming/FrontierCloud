@@ -62,6 +62,13 @@ func logRecord(event Event) *logsv1.LogRecord {
 			Value: &commonv1.AnyValue_DoubleValue{DoubleValue: event.DurationMS},
 		}})
 	}
+	if event.Status != 0 {
+		attrs = append(attrs, &commonv1.KeyValue{Key: "http.response.body.size", Value: &commonv1.AnyValue{
+			Value: &commonv1.AnyValue_IntValue{IntValue: event.ResponseBytes},
+		}}, &commonv1.KeyValue{Key: "frontiercloud.range_requested", Value: &commonv1.AnyValue{
+			Value: &commonv1.AnyValue_BoolValue{BoolValue: event.RangeRequested},
+		}})
+	}
 	if event.ErrorType != "" {
 		attrs = append(attrs, textAttr("error.type", event.ErrorType))
 	}

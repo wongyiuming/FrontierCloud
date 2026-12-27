@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"mime"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,9 +69,61 @@ func requests(resolver *network.Resolver) gin.HandlerFunc {
 		c.Set("trace_id", trace)
 		c.Header("X-Request-ID", id)
 		c.Header("X-Audit-Trace-ID", trace)
+		// A streamed response can abort after committing a 200/206. Keep
+		// net/http's abort semantics and record the original status separately.
+		returned := false
+		defer func() {
+			level, reason := transferOutcome(c, returned)
+			status := c.Writer.Status()
+			if reason == "" && status < 400 {
+				switch c.Request.URL.Path {
+				case "/health", "/health/live", "/health/ready", "/api/v1/health", "/metrics":
+					return
+				}
+			}
+			message := "request_completed"
+			var failure slog.Attr
+			if reason != "" {
+				message = "request_interrupted"
+				failure = slog.String("error_type", reason)
+			}
+			if status >= 500 {
+				level = slog.LevelError
+			}
+			slog.LogAttrs(c.Request.Context(), level, message,
+				slog.String("method", metricMethod(c.Request.Method)), slog.String("path", loggedRoute(c)),
+				slog.Int("status", status), slog.Float64("duration_ms", float64(time.Since(started).Microseconds())/1000),
+				slog.Int("response_bytes", max(0, c.Writer.Size())), slog.Bool("range_requested", c.GetHeader("Range") != ""),
+				slog.String("client_ip", identity.IP), slog.String("request_id", id), slog.String("trace_id", trace), failure)
+		}()
 		c.Next()
-		if c.Writer.Status() >= 400 || (c.Request.URL.Path != "/health" && c.Request.URL.Path != "/health/live" && c.Request.URL.Path != "/health/ready" && c.Request.URL.Path != "/api/v1/health" && c.Request.URL.Path != "/metrics") {
-			slog.Info("request_completed", "method", c.Request.Method, "path", loggedRoute(c), "status", c.Writer.Status(), "duration_ms", float64(time.Since(started).Microseconds())/1000, "client_ip", identity.IP, "request_id", id, "trace_id", trace)
+		returned = true
+	}
+}
+
+func transferOutcome(c *gin.Context, returned bool) (slog.Level, string) {
+	switch c.Request.Context().Err() {
+	case context.Canceled:
+		return slog.LevelInfo, "cancelled"
+	case context.DeadlineExceeded:
+		return slog.LevelWarn, "timeout"
+	}
+	if !returned {
+		return slog.LevelWarn, "aborted"
+	}
+	if c.IsAborted() && c.GetBool("request_connection_closed") {
+		return slog.LevelInfo, "connection_closed"
+	}
+	// ServeContent does not return its copy error. Only compare the length
+	// of an actual GET body sent by Web. Edge offload has its own byte count.
+	status := c.Writer.Status()
+	if c.Request.Method == http.MethodGet && (status == http.StatusOK || status == http.StatusPartialContent) {
+		h := c.Writer.Header()
+		if length := h.Get("Content-Length"); length != "" && h.Get("X-Accel-Redirect") == "" {
+			if n, err := strconv.ParseInt(length, 10, 64); err == nil && n > int64(max(0, c.Writer.Size())) {
+				return slog.LevelWarn, "short_body"
+			}
 		}
 	}
+	return slog.LevelInfo, ""
 }
