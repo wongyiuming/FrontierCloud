@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
@@ -60,15 +61,24 @@ func TestRequestLogTransferOutcomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := NewWithResolver(nil, nil, resolver)
+	var cancelClient context.CancelFunc
 	router.Any("/transfer/:case", func(c *gin.Context) {
+		// Direct reads install a child context and clean it up before the
+		// outer request logger runs, including on stream abort.
+		bounded, cancel := context.WithTimeout(c.Request.Context(), time.Minute)
+		defer cancel()
+		c.Request = c.Request.WithContext(bounded)
 		c.Header("Content-Length", "9")
 		c.Status(http.StatusPartialContent)
 		switch c.Param("case") {
-		case "complete":
-			if c.Request.Method == http.MethodHead {
-				return
+		case "complete", "late":
+			http.ServeContent(c.Writer, c.Request, "blob", time.Time{}, strings.NewReader("1234567890"))
+			if c.Param("case") == "late" {
+				cancelClient()
 			}
-			_, _ = c.Writer.WriteString("123456789")
+		case "partial-cancel":
+			_, _ = c.Writer.WriteString("123")
+			cancelClient()
 		case "short":
 			_, _ = c.Writer.WriteString("123")
 		case "abort":
@@ -88,10 +98,13 @@ func TestRequestLogTransferOutcomes(t *testing.T) {
 		status, size                  int
 	}{
 		{"GET", "complete", "INFO", "", 206, 9},
+		{"GET", "late", "INFO", "", 206, 9},
+		{"GET", "partial-cancel", "INFO", "cancelled", 206, 3},
 		{"GET", "short", "WARN", "short_body", 206, 3},
 		{"GET", "abort", "WARN", "aborted", 206, 3},
 		{"GET", "connection", "INFO", "connection_closed", 206, 0},
 		{"GET", "cancel", "INFO", "cancelled", 206, 0},
+		{"GET", "deadline", "WARN", "timeout", 206, 0},
 		{"GET", "edge", "INFO", "", 200, 0},
 		{"HEAD", "complete", "INFO", "", 206, 0},
 		{"GET", "failure", "ERROR", "", 502, 0},
@@ -100,11 +113,18 @@ func TestRequestLogTransferOutcomes(t *testing.T) {
 			var log bytes.Buffer
 			slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
 			r := httptest.NewRequest(tc.method, "/transfer/"+tc.target+"?key=SECRET", nil)
-			r.Header.Set("Range", "bytes=SECRET")
-			if tc.target == "cancel" {
-				ctx, cancel := context.WithCancel(r.Context())
-				cancel()
-				r = r.WithContext(ctx)
+			r.Header.Set("Range", "bytes=0-8")
+			ctx, cancel := context.WithCancel(r.Context())
+			defer cancel()
+			cancelClient = cancel
+			r = r.WithContext(ctx)
+			switch tc.target {
+			case "cancel":
+				cancelClient()
+			case "deadline":
+				deadline, stop := context.WithDeadline(ctx, time.Now().Add(-time.Minute))
+				defer stop()
+				r = r.WithContext(deadline)
 			}
 			func() {
 				defer func() {
@@ -126,7 +146,7 @@ func TestRequestLogTransferOutcomes(t *testing.T) {
 			if tc.reason != "" {
 				message = "request_interrupted"
 			}
-			if json.Unmarshal(log.Bytes(), &entry) != nil || entry.Msg != message || entry.Level != tc.level || entry.ErrorType != tc.reason || entry.Status != tc.status || entry.Bytes != tc.size || !entry.Range || entry.Path != "/transfer/:case" || strings.Contains(log.String(), "SECRET") {
+			if json.Unmarshal(log.Bytes(), &entry) != nil || entry.Msg != message || entry.Level != tc.level || entry.ErrorType != tc.reason || entry.Status != tc.status || entry.Bytes != tc.size || !entry.Range || entry.Path != "/transfer/:case" || strings.Contains(log.String(), "SECRET") || strings.Contains(log.String(), "bytes=0-8") {
 				t.Fatalf("unexpected request record %s", log.String())
 			}
 		})

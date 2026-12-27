@@ -71,9 +71,12 @@ func requests(resolver *network.Resolver) gin.HandlerFunc {
 		c.Header("X-Audit-Trace-ID", trace)
 		// A streamed response can abort after committing a 200/206. Keep
 		// net/http's abort semantics and record the original status separately.
+		// Handlers may install and release a child context during a normal
+		// transfer. Only the incoming request represents the client lifetime.
+		requestCtx := c.Request.Context()
 		returned := false
 		defer func() {
-			level, reason := transferOutcome(c, returned)
+			level, reason := transferOutcome(requestCtx, c, returned)
 			status := c.Writer.Status()
 			if reason == "" && status < 400 {
 				switch c.Request.URL.Path {
@@ -90,7 +93,7 @@ func requests(resolver *network.Resolver) gin.HandlerFunc {
 			if status >= 500 {
 				level = slog.LevelError
 			}
-			slog.LogAttrs(c.Request.Context(), level, message,
+			slog.LogAttrs(requestCtx, level, message,
 				slog.String("method", metricMethod(c.Request.Method)), slog.String("path", loggedRoute(c)),
 				slog.Int("status", status), slog.Float64("duration_ms", float64(time.Since(started).Microseconds())/1000),
 				slog.Int("response_bytes", max(0, c.Writer.Size())), slog.Bool("range_requested", c.GetHeader("Range") != ""),
@@ -101,8 +104,28 @@ func requests(resolver *network.Resolver) gin.HandlerFunc {
 	}
 }
 
-func transferOutcome(c *gin.Context, returned bool) (slog.Level, string) {
-	switch c.Request.Context().Err() {
+func transferOutcome(requestCtx context.Context, c *gin.Context, returned bool) (slog.Level, string) {
+	if c.IsAborted() && c.GetBool("request_connection_closed") {
+		return slog.LevelInfo, "connection_closed"
+	}
+	// ServeContent does not return its copy error. Only compare the length
+	// of an actual GET body sent by Web. Edge offload has its own byte count.
+	short := false
+	status := c.Writer.Status()
+	if returned && c.Request.Method == http.MethodGet && (status == http.StatusOK || status == http.StatusPartialContent) {
+		h := c.Writer.Header()
+		if length := h.Get("Content-Length"); length != "" && h.Get("X-Accel-Redirect") == "" {
+			if n, err := strconv.ParseInt(length, 10, 64); err == nil {
+				// A late disconnect cannot undo a complete write by Web.
+				written := int64(max(0, c.Writer.Size()))
+				if n == written {
+					return slog.LevelInfo, ""
+				}
+				short = n > written
+			}
+		}
+	}
+	switch requestCtx.Err() {
 	case context.Canceled:
 		return slog.LevelInfo, "cancelled"
 	case context.DeadlineExceeded:
@@ -111,19 +134,8 @@ func transferOutcome(c *gin.Context, returned bool) (slog.Level, string) {
 	if !returned {
 		return slog.LevelWarn, "aborted"
 	}
-	if c.IsAborted() && c.GetBool("request_connection_closed") {
-		return slog.LevelInfo, "connection_closed"
-	}
-	// ServeContent does not return its copy error. Only compare the length
-	// of an actual GET body sent by Web. Edge offload has its own byte count.
-	status := c.Writer.Status()
-	if c.Request.Method == http.MethodGet && (status == http.StatusOK || status == http.StatusPartialContent) {
-		h := c.Writer.Header()
-		if length := h.Get("Content-Length"); length != "" && h.Get("X-Accel-Redirect") == "" {
-			if n, err := strconv.ParseInt(length, 10, 64); err == nil && n > int64(max(0, c.Writer.Size())) {
-				return slog.LevelWarn, "short_body"
-			}
-		}
+	if short {
+		return slog.LevelWarn, "short_body"
 	}
 	return slog.LevelInfo, ""
 }
