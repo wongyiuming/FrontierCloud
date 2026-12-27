@@ -58,18 +58,36 @@ func (s *Manager) master(ctx context.Context) (store.NodeIdentity, error) {
 	}
 	return n, e
 }
-func (s *Manager) placement(ctx context.Context, user, id string, online bool) (Placement, error) {
+
+// An absent row is distinct from another user's recording. Only the former
+// is an idempotent delete. Resolve ownership before creating a durable lease.
+func (s *Manager) ownedRecording(ctx context.Context, user, id string) (store.NodeIdentity, *store.Recording, error) {
 	n, e := s.master(ctx)
 	if e != nil {
-		return Placement{}, e
+		return n, nil, e
 	}
 	v, e := s.repo.Recording(ctx, id)
+	if e != nil || v == nil {
+		return n, nil, e
+	}
+	if v.UserID != user || v.State == "deleted" {
+		return n, nil, store.ErrRecordingMissing
+	}
+	return n, v, nil
+}
+
+func (s *Manager) placement(ctx context.Context, user, id string, online bool) (Placement, error) {
+	n, v, e := s.ownedRecording(ctx, user, id)
 	if e != nil {
 		return Placement{}, e
 	}
-	if v == nil || v.UserID != user || v.State == "deleted" {
+	if v == nil {
 		return Placement{}, store.ErrRecordingMissing
 	}
+	return s.resolvePlacement(ctx, n, v, online)
+}
+
+func (s *Manager) resolvePlacement(ctx context.Context, n store.NodeIdentity, v *store.Recording, online bool) (Placement, error) {
 	members, e := s.pool.Members(ctx)
 	if e != nil {
 		return Placement{}, e
@@ -204,15 +222,15 @@ func Receipt(value map[string]any, id string, maximum int64) (store.RecordingRec
 	return receipt, nil
 }
 func (s *Manager) Upload(ctx context.Context, user, id string, reader io.Reader, a store.KaraokeAudit) (store.RecordingReceipt, error) {
+	p, e := s.placement(ctx, user, id, true)
+	if e != nil {
+		return store.RecordingReceipt{}, e
+	}
 	unlock, e := s.volume.Lock(id)
 	if e != nil {
 		return store.RecordingReceipt{}, e
 	}
 	defer unlock()
-	p, e := s.placement(ctx, user, id, true)
-	if e != nil {
-		return store.RecordingReceipt{}, e
-	}
 	if p.Recording.State != "pending" || !p.Local && p.Relationship.Mode != "Relay" {
 		return store.RecordingReceipt{}, store.ErrRecordingState
 	}
@@ -233,15 +251,15 @@ func (s *Manager) PendingUpload(ctx context.Context, user, id string) (store.Rec
 	return p.Recording, e
 }
 func (s *Manager) Finalize(ctx context.Context, user, id string, a store.KaraokeAudit) error {
+	p, e := s.placement(ctx, user, id, false)
+	if e != nil {
+		return e
+	}
 	unlock, e := s.volume.Lock(id)
 	if e != nil {
 		return e
 	}
 	defer unlock()
-	p, e := s.placement(ctx, user, id, false)
-	if e != nil {
-		return e
-	}
 	if p.Recording.State == "ready" {
 		return nil
 	}
@@ -304,11 +322,9 @@ func (s *Manager) Delivery(ctx context.Context, user, id string, download, nginx
 	}
 	return p, "/_relay_recording/" + host + "/" + port + "/" + id + "/" + token, nil
 }
-func (s *Manager) cleanup(ctx context.Context, user, id string, a store.KaraokeAudit) error {
-	p, e := s.placement(ctx, user, id, false)
-	if errors.Is(e, store.ErrRecordingMissing) {
-		return nil
-	}
+func (s *Manager) cleanup(ctx context.Context, n store.NodeIdentity, v *store.Recording, a store.KaraokeAudit) error {
+	user, id := v.UserID, v.ID
+	p, e := s.resolvePlacement(ctx, n, v, false)
 	if e != nil {
 		return e
 	}
@@ -324,16 +340,23 @@ func (s *Manager) cleanup(ctx context.Context, user, id string, a store.KaraokeA
 	return s.repo.CompleteRecordingDeletion(ctx, user, id, a)
 }
 func (s *Manager) Delete(ctx context.Context, user, id string, pendingOnly bool, a store.KaraokeAudit) error {
+	if !identifier.MatchString(id) {
+		return store.ErrRecordingState
+	}
+	n, v, e := s.ownedRecording(ctx, user, id)
+	if e != nil || v == nil {
+		return e
+	}
 	unlock, e := s.volume.Lock(id)
 	if e != nil {
 		return e
 	}
 	defer unlock()
-	v, e := s.repo.StageRecordingDeletion(ctx, user, id, pendingOnly, a)
+	v, e = s.repo.StageRecordingDeletion(ctx, user, id, pendingOnly, a)
 	if e != nil || v == nil {
 		return e
 	}
-	e = s.cleanup(ctx, user, id, a)
+	e = s.cleanup(ctx, n, v, a)
 	if e != nil {
 		s.repo.DeferRecordingDeletion(ctx, id)
 	}
