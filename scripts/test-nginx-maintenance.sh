@@ -5,20 +5,25 @@ cd "$(dirname "$0")/.."
 prefix="fc-native-gate-$(date +%s)-$$"
 container="$prefix-nginx"
 volume="$prefix-data"
+page=$(mktemp /tmp/fc-maintenance-XXXXXXXX)
 cleanup() {
+    rm -f -- "$page"
     docker rm -fv "$container" >/dev/null 2>&1 || true
     docker volume rm "$volume" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# Match the image's readable maintenance page without changing checkout modes.
+cat nginx/maintenance.html >"$page"
+chmod 0644 "$page"
 docker volume create "$volume" >/dev/null
 docker run -d --name "$container" --entrypoint nginx \
     --cpus=0.5 --memory=64m --memory-swap=64m --pids-limit=64 \
     -v "$PWD/tests/nginx-maintenance.conf:/etc/nginx/nginx.conf:ro" \
     -v "$PWD/nginx/maintenance-gate.conf:/etc/nginx/maintenance-gate.conf:ro" \
     -v "$PWD/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro" \
-    -v "$PWD/nginx/maintenance.html:/usr/share/nginx/html/maintenance.html:ro" \
+    -v "$page:/usr/share/nginx/html/maintenance.html:ro" \
     -v "$volume:/app/data" nginx:1.30.4-alpine -g 'daemon off;' >/dev/null
 docker exec "$container" nginx -t
 ready=false
