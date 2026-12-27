@@ -218,8 +218,6 @@
         const media = currentMediaList?.[index];
         if (!media || !art) return;
 
-        accountPlaybackTime();
-        void reportValidPlayback();
         currentIndex = index;
         resetPlaybackAccounting(media);
         setPlaylistActive(index);
@@ -997,6 +995,9 @@
             }
             if (candidate && candidate !== this.activeSegment) {
                 const previousIndex = this.activeSegment?.index ?? currentIndex;
+                // The player's duration refers to the active segment. Settle
+                // the outgoing track before handing that clock to its successor.
+                void reportValidPlayback();
                 this.activeSegment = candidate;
                 activateBusinessTrack(candidate.index, skippedBetween(previousIndex, candidate.index));
                 this.preloadNext();

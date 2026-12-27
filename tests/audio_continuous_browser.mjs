@@ -513,12 +513,12 @@ try {
                 const video = art.video;
                 const status = window.frontierCloudContinuousAudio.status();
                 if (video.buffered.length && video.buffered.end(video.buffered.length-1) > video.currentTime+4) video.currentTime = video.buffered.end(video.buffered.length-1)-2;
-                return {index:currentIndex,time:video.currentTime,state:status,ready:video.readyState,
+                return {index:currentIndex,time:video.currentTime,state:status,ready:video.readyState,played:playbackState.accumulated,
                     sameSource: video === window.initialVideo && video.currentSrc === window.initialSource,
                     error:video.error?.message,warnings:currentMediaList.map(v=>v.continuous_stream_skip_reason),retry:window.frontierCloudContinuousFetchRetry?.status()};
             });
             if ((disconnect || stall) && interrupted && Date.now() < outageUntil && state.index === 1) {
-                hold.push({index:state.index,end:state.state.active_segment?.end,warnings:state.warnings,ready:state.ready});
+                hold.push({index:state.index,end:state.state.active_segment?.end,warnings:state.warnings,ready:state.ready,played:state.played,time:state.time});
             }
             if (state.index === (manual ? 0 : 1) && (state.warnings.some(Boolean) || state.state.active_segment?.end !== null)) break;
         }
@@ -540,7 +540,13 @@ try {
                 result.preflights = preflights;
             }
             assert(hold.length>0, 'Observe the active track during the outage');
-            if (stall) assert(hold.some(v => v.ready <= 2), 'the browser must run out of buffered audio');
+            if (stall) {
+                const stopped = hold.filter(v => v.ready <= 2);
+                assert(stopped.length > 0, 'the browser must run out of buffered audio');
+                const frozen = stopped.filter(v => v.time === stopped.at(-1).time);
+                assert(frozen.length > 4, 'observe the same stalled position for more than one reporting interval');
+                assert.equal(frozen[0].played, frozen.at(-1).played, 'stalling cannot earn playback credit');
+            }
             assert(hold.every(v=>v.index===1 && v.end===null && v.warnings.every(x=>!x)), 'Outage must hold the unfinished track');
             assert(requests.some(v=>v.id==='08' && v.start===131072), 'Resume at the exact delivered offset');
             assert(state.retry.resume_count>0, 'The network failure must actually be recovered');

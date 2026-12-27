@@ -486,7 +486,10 @@ Object.assign(boundary, {closed: false, generation: 12, activeSegment: firstSegm
     segments: [firstSegment, {index: 1, start: 10, end: 20}],
     ensureLookahead: async () => {}, pruneBeforeActive: async () => {}});
 windowObject.__setContinuousSessionForTest(boundary);
+const outgoing = [];
+context.reportValidPlayback = () => outgoing.push([context.currentIndex, boundary.activeSegment.index]);
 boundary.syncTrackFromVideo();
+assert.deepEqual(outgoing, [[0, 0]], 'the old track must never be reported using the incoming duration');
 assert.deepEqual(activatedTracks, context.currentMediaList,
     'manual activation and automatic MSE boundary crossing must update playback accounting');
 assert.equal(context.currentIndex, 1);
