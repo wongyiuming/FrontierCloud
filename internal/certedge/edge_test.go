@@ -224,3 +224,46 @@ func TestSecurityReloadFailurePreservesRules(t *testing.T) {
 		t.Fatal("prior rules not restored")
 	}
 }
+
+func TestIPReloadDoesNotFailIdleTLSOrLosePendingRotation(t *testing.T) {
+	e := edgeFixture(t)
+	if err := e.Initialize(); err != nil {
+		t.Fatal(err)
+	}
+	e.Execute = func(context.Context, ...string) error { return nil }
+	exp := time.Now().Add(24 * time.Hour)
+	publishFixture(t, e, strings.Repeat("a", 32), e.Host, exp)
+	if err := e.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	release, err := e.lease()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	idle := make(chan error, 1)
+	go func() { idle <- e.Apply() }()
+	select {
+	case err := <-idle:
+		if err != nil {
+			t.Fatal("IP reload reported as TLS failure", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("unchanged TLS waited for the reload lock")
+	}
+	next := strings.Repeat("b", 32)
+	publishFixture(t, e, next, e.Host, exp)
+	go func() { idle <- e.Apply() }()
+	select {
+	case err := <-idle:
+		t.Fatal("new certificate was not serialized with IP reload", err)
+	case <-time.After(60 * time.Millisecond):
+	}
+	release()
+	if err := <-idle; err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(e.runtime, "tls-applied")); err != nil || string(got) != next {
+		t.Fatal("replacement did not reach the edge", err)
+	}
+}
