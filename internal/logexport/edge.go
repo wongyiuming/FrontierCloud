@@ -82,19 +82,23 @@ func bindEdge(path string) (*net.UnixConn, error) {
 	return conn, nil
 }
 
-// Discard the syslog header. Only the four fields in the dedicated access
+// Discard the syslog header. Only the fixed fields in the dedicated access
 // format can enter the queue. Never accept arbitrary paths from the socket.
 func edgeEvent(line string) (Event, bool) {
 	_, message, ok := strings.Cut(line, " fcedge: ")
 	if !ok {
 		return Event{}, false
 	}
-	fields := strings.SplitN(message, " ", 5)
-	if len(fields) != 4 {
+	fields := strings.SplitN(message, " ", 8)
+	if len(fields) != 7 {
 		return Event{}, false
 	}
 	switch fields[1] {
-	case "/api/v1/media/stream", "/api/v1/karaoke/recordings", "/api/v1/media/music/category",
+	case "/api/v1/media/stream", "/api/v1/media/catalog/media", "/api/v1/media/catalog/categories",
+		"/api/v1/media/playback", "/api/v1/media/metadata", "/api/v1/karaoke/stream",
+		"/internal/v1/heartbeat", "/internal/v1/host-port-observation", "/internal/v1/host-ip-policy",
+		"/internal/v1/certificate",
+		"/api/v1/karaoke/recordings", "/api/v1/media/music/category",
 		"/api/v1/media/admin/*", "/api/v1/media/*", "/api/v1/karaoke/*",
 		"/internal/v1/media/*", "/internal/v1/storage/*",
 		"/internal/v1/*", "/static/*", "/health", "/metrics", "/other":
@@ -111,8 +115,22 @@ func edgeEvent(line string) (Event, bool) {
 	if err != nil || seconds == "" || len(fraction) != 3 || millis > uint64((1<<63-1)/time.Millisecond) {
 		return Event{}, false
 	}
-	event := Event{Time: time.Now(), Level: slog.LevelInfo, Component: "nginx",
+	size, err := strconv.ParseUint(fields[4], 10, 63)
+	if err != nil || fields[5] != "0" && fields[5] != "1" || fields[6] != "0" && fields[6] != "1" {
+		return Event{}, false
+	}
+	event := Event{Time: time.Now(), ResponseBytes: int64(size), RangeRequested: fields[5] == "1", Level: slog.LevelInfo, Component: "nginx",
 		Message: "request_completed", Route: strings.Clone(fields[1]), Status: status, DurationMS: float64(millis)}
+	switch {
+	case status >= 500:
+		event.Level = slog.LevelError
+	case status == 499:
+		event.Message, event.ErrorType = "request_interrupted", "cancelled"
+	case fields[6] == "0" && status >= 200 && status < 300:
+		// The edge cannot attribute incomplete transfers to a particular
+		// peer. Seeking or changing tracks can also close a request.
+		event.Message, event.ErrorType = "request_interrupted", "incomplete"
+	}
 	event.read(slog.String("method", fields[0]))
 	return event, event.Method == fields[0]
 }

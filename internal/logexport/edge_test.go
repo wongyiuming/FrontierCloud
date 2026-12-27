@@ -18,14 +18,14 @@ const syslogHeader = "<190>Jan  4 00:00:01 fcedge: "
 
 func TestEdgeAccessFields(t *testing.T) {
 	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT", "OTHER"} {
-		event, ok := edgeEvent(syslogHeader + method + " /api/v1/media/* 206 1.003")
+		event, ok := edgeEvent(syslogHeader + method + " /api/v1/media/* 206 1.003 1234 1 1")
 		if !ok || event.Time.IsZero() || event.Level != slog.LevelInfo || event.Component != "nginx" ||
 			event.Message != "request_completed" || event.Route != "/api/v1/media/*" ||
-			event.Method != method || event.Status != 206 || event.DurationMS != 1003 || event.ErrorType != "" {
+			event.ResponseBytes != 1234 || !event.RangeRequested || event.Method != method || event.Status != 206 || event.DurationMS != 1003 || event.ErrorType != "" {
 			t.Fatalf("unexpected edge event: %+v", event)
 		}
 	}
-	if _, ok := edgeEvent("GET /other 200 0.000"); ok {
+	if _, ok := edgeEvent("GET /other 200 0.000 0 0 1"); ok {
 		t.Fatal("missing syslog tag accepted")
 	}
 	for _, invalid := range []string{
@@ -35,8 +35,30 @@ func TestEdgeAccessFields(t *testing.T) {
 		"GET /other 200 -1.000", "GET /other 200 NaN", "GET /other 200 1e2",
 		"GET /other 200 0.0001", "GET /other 200 99999999999999.000",
 	} {
-		if _, ok := edgeEvent(syslogHeader + invalid); ok {
+		if _, ok := edgeEvent(syslogHeader + invalid + " 0 0 1"); ok {
 			t.Fatalf("accepted invalid packet %q", invalid)
+		}
+	}
+}
+
+func TestEdgeTransferOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		line, message, reason string
+		level                 slog.Level
+	}{
+		{"206 1.000 1 1 0", "request_interrupted", "incomplete", slog.LevelInfo},
+		{"499 0.001 0 0 0", "request_interrupted", "cancelled", slog.LevelInfo},
+		{"502 0.004 0 0 1", "request_completed", "", slog.LevelError},
+		{"200 0.004 0 0 1", "request_completed", "", slog.LevelInfo},
+	} {
+		got, ok := edgeEvent(syslogHeader + "GET /api/v1/media/stream " + tc.line)
+		if !ok || got.Message != tc.message || got.ErrorType != tc.reason || got.Level != tc.level {
+			t.Errorf("edge projection of %q: %+v", tc.line, got)
+		}
+	}
+	for _, fields := range []string{"", "-1 0 0", "0 2 1", "1 0 SECRET", "1 1 1 SECRET", "1 1", "9223372036854775808 1 1"} {
+		if _, ok := edgeEvent(syslogHeader + "GET /other 200 0.000 " + fields); ok {
+			t.Errorf("accepted invalid fields %q", fields)
 		}
 	}
 }
@@ -75,11 +97,11 @@ func TestEdgeSocketLifetime(t *testing.T) {
 	defer client.Close()
 	// Truncating the oversized packet at the buffer boundary would leave a
 	// valid event. Reject the whole packet before parsing it.
-	first := syslogHeader + "GET /other 200 0.000"
+	first := syslogHeader + "GET /other 200 0.000 0 0 1"
 	for _, packet := range []string{
 		strings.Repeat("x", 129-len(first)) + first + " trailing data",
-		syslogHeader + "GET /private 200 0.001",
-		syslogHeader + "POST /internal/v1/media/* 502 0.007",
+		syslogHeader + "GET /private 200 0.001 0 0 1",
+		syslogHeader + "POST /internal/v1/media/* 502 0.007 7 0 1",
 	} {
 		if _, err = client.Write([]byte(packet)); err != nil {
 			t.Fatal(err)
