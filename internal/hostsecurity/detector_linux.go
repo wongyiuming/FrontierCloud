@@ -8,6 +8,8 @@ import (
 	"net/netip"
 	"sync/atomic"
 	"time"
+
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/portpolicy"
 )
 
 var ErrExposureUnknown = errors.New("host port exposure is unavailable")
@@ -55,6 +57,9 @@ func (d *PortDetector) Observe(ctx context.Context, packet NFLogPacket) error {
 	attempt, ok := ParseInitialSYN(packet.Payload)
 	if !ok {
 		return d.observeUnverifiedUDP(ctx, packet.Payload)
+	}
+	if attempt.Destination.Port() == portpolicy.PublicHTTPS {
+		return nil
 	}
 	source := attempt.Source.Addr().Unmap()
 	if source.IsLoopback() || source.IsUnspecified() || source.IsMulticast() {

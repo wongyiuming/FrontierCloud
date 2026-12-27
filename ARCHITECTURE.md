@@ -28,7 +28,19 @@ All frontend work MUST use HTML, CSS and native JavaScript. Use the DOM, CSS, Ca
 
 The Master controller waits for the lifetime of the edge watcher on the shared
 published volume before attempting the public serving handshake. No address
-or port is exempted. A node operator may request renewal through the agent's
+is exempted by the certificate controller. A node operator may request renewal through the agent's
 private local socket, using the configured identity and automatic issuance
 path. Web and the shared status socket cannot request renewal. Success requires
 a new managed fingerprint verified at the advertised HTTPS endpoint.
+
+## Public HTTPS and IP policy
+
+The business edge serves HTTPS on TCP 443. Web uses the configured transport
+to decide whether route errors can count as strikes. Browser requests for
+unknown routes or unsupported methods still return 404 or 405 and appear in
+access logs. On HTTPS these errors alone never trigger an IP ban.
+
+The host monitor ignores incoming TCP 443 connection attempts for strike
+accounting, even when the listener is down. The Master applies the same rule
+to reports from older peers. This changes neither listener discovery nor
+enforcement of existing bans, login limits or node authentication.

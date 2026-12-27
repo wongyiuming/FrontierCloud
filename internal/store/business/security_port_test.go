@@ -57,6 +57,63 @@ func TestInvalidPortReusesIPPolicyAndSeparateWindow(t *testing.T) {
 	}
 }
 
+func TestHTTPSAttemptsNeverContributeToPortWindow(t *testing.T) {
+	db := database(t)
+	ports := db.Security().(store.InvalidPortRepository)
+	ctx := context.Background()
+	sqlDB := db.(interface{ Database() *sql.DB }).Database()
+	for _, ip := range []string{"198.51.100.84", "2001:db8::84"} {
+		// An existing deployment may have a 443 observation from the old detector.
+		_, err := sqlDB.Exec(`INSERT INTO ip_security_audit_log(ip_address,action,detail,created_at)
+			VALUES (?, 'invalid_port', '{"protocol":"tcp","port":443}', CURRENT_TIMESTAMP)`, ip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range []struct {
+			port uint16
+			want int
+		}{{443, 0}, {22, 1}, {443, 0}, {23, 2}} {
+			n, err := ports.RecordInvalidPort(ctx, ip, step.port, 3600, store.AdminAudit{})
+			if err != nil || n != step.want {
+				t.Fatalf("%s port %d: count %d, want %d, err %v", ip, step.port, n, step.want, err)
+			}
+			ban, err := db.Security().IPBlock(ctx, ip)
+			if err != nil || (ban != nil) != (step.want == 2) {
+				t.Fatalf("%s port %d: unexpected ban %+v, err %v", ip, step.port, ban, err)
+			}
+		}
+	}
+}
+
+func TestPortEscalationRequiresRelevantHistory(t *testing.T) {
+	db := database(t)
+	ports := db.Security().(store.InvalidPortRepository)
+	ctx := context.Background()
+	sqlDB := db.(interface{ Database() *sql.DB }).Database()
+	for _, tc := range []struct{ ip, method, path, want string }{
+		{"198.51.100.85", "TCP", ":443", "auto"},
+		{"198.51.100.86", "GET", "/unmatched", "auto"},
+		{"198.51.100.87", "TCP", ":22", "permanent"},
+	} {
+		_, err := sqlDB.Exec(`INSERT INTO ip_auto_ban_events
+			(ip_address,trigger_count,window_started_at,banned_at,expires_at,last_method,last_path,ban_kind,status)
+			VALUES (?,2,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,?,?,'auto','unbanned')`,
+			tc.ip, tc.method, tc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, port := range []uint16{22, 23} {
+			if _, err := ports.RecordInvalidPort(ctx, tc.ip, port, 3600, store.AdminAudit{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ban, err := db.Security().IPBlock(ctx, tc.ip)
+		if err != nil || ban == nil || ban.Kind != tc.want {
+			t.Fatalf("prior %s %s: want %s, got %+v, %v", tc.method, tc.path, tc.want, ban, err)
+		}
+	}
+}
+
 func TestInvalidPortConcurrentAttemptsCreateOneBan(t *testing.T) {
 	db := database(t)
 	ports := db.Security().(store.InvalidPortRepository)

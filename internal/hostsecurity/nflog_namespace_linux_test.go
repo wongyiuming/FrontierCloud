@@ -103,7 +103,7 @@ func TestPortDetectorWithKernelPacketsInIsolatedNamespace(t *testing.T) {
 			t.Fatalf("isolated address: %v %s", err, out)
 		}
 	}
-	args := []string{"-w", "2", "-t", "raw", "-A", "PREROUTING", "-p", "tcp", "--dport", "39998", "--syn", "-j", "NFLOG", "--nflog-group", "57002"}
+	args := []string{"-w", "2", "-t", "raw", "-A", "PREROUTING", "-p", "tcp", "-m", "multiport", "--dports", "443,39998", "--syn", "-j", "NFLOG", "--nflog-group", "57002"}
 	if out, err := exec.Command("iptables", args...).CombinedOutput(); err != nil {
 		t.Fatalf("isolated NFLOG rule: %v %s", err, out)
 	}
@@ -194,8 +194,14 @@ func TestPortDetectorWithKernelPacketsInIsolatedNamespace(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("collector was not ready")
 	}
+	dialer := net.Dialer{Timeout: 200 * time.Millisecond, LocalAddr: &net.TCPAddr{IP: net.ParseIP("192.0.2.3")}}
+	for range 2 {
+		if conn, err := dialer.DialContext(ctx, "tcp4", "198.51.100.1:443"); err == nil {
+			conn.Close()
+			t.Fatal("expected the HTTPS listener to be offline")
+		}
+	}
 	for attempt := 1; attempt <= 2; attempt++ {
-		dialer := net.Dialer{Timeout: 200 * time.Millisecond, LocalAddr: &net.TCPAddr{IP: net.ParseIP("192.0.2.3")}}
 		conn, _ := dialer.DialContext(ctx, "tcp4", "198.51.100.1:39998")
 		if conn != nil {
 			_ = conn.Close()
