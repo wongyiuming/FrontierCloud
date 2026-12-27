@@ -10,7 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -128,19 +128,29 @@ func (r *Repository) ensure(ctx context.Context, q queryer, o store.MediaObject)
 	return r.ensureWithLock(ctx, q, o, "")
 }
 
-func (r *Repository) ensureWithLock(ctx context.Context, q queryer, o store.MediaObject, lock string) (string, error) {
-	// Serialize discovery with migration registration before reading object rows.
-	// A linked file whose publication SQL has not committed must never acquire
-	// a fresh ID through the historical filesystem discovery path.
+// Serialize discovery with registration once per transaction. A linked
+// file whose publication SQL has not committed must never acquire a new ID.
+func (r *Repository) beginDiscovery(ctx context.Context, q queryer) error {
 	if _, err := readNode(ctx, q, r.lock()); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
+		return err
 	}
-	path, err := normalize(o.Path)
-	if err != nil {
-		return "", err
-	}
+	return nil
+}
+
+func discoveryPath(o store.MediaObject) (string, error) {
 	if o.Kind != "audio" && o.Kind != "video" && o.Kind != "lyric" && o.Kind != "directory" {
 		return "", errors.New("Invalid media object kind")
+	}
+	return normalize(o.Path)
+}
+
+func (r *Repository) ensureWithLock(ctx context.Context, q queryer, o store.MediaObject, lock string) (string, error) {
+	if err := r.beginDiscovery(ctx, q); err != nil {
+		return "", err
+	}
+	path, err := discoveryPath(o)
+	if err != nil {
+		return "", err
 	}
 	key := locator(path)
 	var id, existingPath, kind string
@@ -154,10 +164,15 @@ func (r *Repository) ensureWithLock(ctx context.Context, q queryer, o store.Medi
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
+	return r.registerDiscovered(ctx, q, path, o.Kind, key, lock)
+}
+
+func (r *Repository) registerDiscovered(ctx context.Context, q queryer, path, objectKind, key, lock string) (string, error) {
+	var id, existingPath, kind string
 	var legacy bool
 	query := "SELECT EXISTS(SELECT 1 FROM media_lyric_links WHERE lyric_id=?)"
 	args := []any{key}
-	if o.Kind != "lyric" {
+	if objectKind != "lyric" {
 		query = "SELECT (EXISTS(SELECT 1 FROM media_playback_stats WHERE media_id=?) OR EXISTS(SELECT 1 FROM media_playback_events WHERE media_id=?) OR EXISTS(SELECT 1 FROM media_lyric_links WHERE media_id=?))"
 		args = []any{key, key, key}
 	}
@@ -165,6 +180,7 @@ func (r *Repository) ensureWithLock(ctx context.Context, q queryer, o store.Medi
 		return "", err
 	}
 	id = key
+	var err error
 	if !legacy {
 		id, err = randomID()
 		if err != nil {
@@ -172,7 +188,7 @@ func (r *Repository) ensureWithLock(ctx context.Context, q queryer, o store.Medi
 		}
 	}
 	now := timestamp(time.Now())
-	_, err = q.ExecContext(ctx, r.ignoreInsert()+" INTO media_objects (media_id,object_kind,media_path,path_locator,created_at,updated_at) VALUES (?,?,?,?,?,?)", id, o.Kind, path, key, now, now)
+	_, err = q.ExecContext(ctx, r.ignoreInsert()+" INTO media_objects (media_id,object_kind,media_path,path_locator,created_at,updated_at) VALUES (?,?,?,?,?,?)", id, objectKind, path, key, now, now)
 	if err != nil {
 		return "", err
 	}
@@ -180,30 +196,85 @@ func (r *Repository) ensureWithLock(ctx context.Context, q queryer, o store.Medi
 		lock = r.shareLock()
 	}
 	err = q.QueryRowContext(ctx, "SELECT media_id,media_path,object_kind FROM media_objects WHERE path_locator=?"+lock, key).Scan(&id, &existingPath, &kind)
-	if err == nil && (path != existingPath || kind != o.Kind) {
+	if err == nil && (path != existingPath || kind != objectKind) {
 		err = errors.New("media path identity conflict")
 	}
 	return id, err
 }
 
 func (r *Repository) EnsureObjects(ctx context.Context, items []store.MediaObject) (map[string]string, error) {
-	result := map[string]string{}
-	// Deterministic lock order prevents inconsistent multi-object ordering.
-	items = append([]store.MediaObject(nil), items...)
-	sort.Slice(items, func(i, j int) bool { return locator(items[i].Path) < locator(items[j].Path) })
+	// Compute the canonical locator once. Preserve deterministic registration
+	// order without hashing both operands on every sort comparison.
+	unique := make(map[string]store.MediaObject, len(items))
+	keys := make([]string, 0, len(items))
+	for _, o := range items {
+		path, err := discoveryPath(o)
+		if err != nil {
+			return nil, err
+		}
+		key := locator(path)
+		if other, ok := unique[key]; ok {
+			if other.Path != path || other.Kind != o.Kind {
+				return nil, errors.New("media path identity conflict")
+			}
+			continue
+		}
+		o.Path = path
+		unique[key] = o
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	result := make(map[string]string, len(keys))
 	err := r.write(ctx, func(q queryer) error {
-		clear(result)
-		for _, o := range items {
-			id, err := r.ensure(ctx, q, o)
-			if err != nil {
+		if len(keys) == 0 {
+			return nil
+		}
+		if err := r.beginDiscovery(ctx, q); err != nil {
+			return err
+		}
+		for batch := range slices.Chunk(keys, 500) {
+			if err := knownIdentities(ctx, q, batch, unique, result); err != nil {
 				return err
 			}
-			path, _ := normalize(o.Path)
-			result[path] = id
+			for _, key := range batch {
+				o := unique[key]
+				if _, ok := result[o.Path]; ok {
+					continue
+				}
+				id, err := r.registerDiscovered(ctx, q, o.Path, o.Kind, key, "")
+				if err != nil {
+					return err
+				}
+				result[o.Path] = id
+			}
 		}
 		return nil
 	})
 	return result, err
+}
+
+func knownIdentities(ctx context.Context, q queryer, keys []string, requested map[string]store.MediaObject, result map[string]string) error {
+	args := make([]any, len(keys))
+	for i, key := range keys {
+		args[i] = key
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(keys)), ",")
+	rows, err := q.QueryContext(ctx, "SELECT path_locator, media_id, media_path, object_kind FROM media_objects WHERE path_locator IN ("+marks+")", args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key, id, path, kind string
+		if err := rows.Scan(&key, &id, &path, &kind); err != nil {
+			return err
+		}
+		if o := requested[key]; o.Path != path || o.Kind != kind {
+			return errors.New("media path identity conflict")
+		}
+		result[path] = id
+	}
+	return rows.Err()
 }
 
 func (r *Repository) ObjectByID(ctx context.Context, id string) (*store.MediaObject, error) {
