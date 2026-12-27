@@ -35,6 +35,7 @@ func RunHostObservationReceiver(ctx context.Context, statusPath string, record o
 	path := filepath.Join(filepath.Dir(statusPath), "events.sock")
 	dialer := net.Dialer{}
 	down := false
+	var delivery observationDelivery
 	for ctx.Err() == nil {
 		conn, err := dialer.DialContext(ctx, "unixpacket", path)
 		if err == nil {
@@ -43,7 +44,7 @@ func RunHostObservationReceiver(ctx context.Context, statusPath string, record o
 				down = false
 			}
 			stop := context.AfterFunc(ctx, func() { conn.Close() })
-			err = receiveHostObservations(ctx, conn, record)
+			err = delivery.receive(ctx, conn, record)
 			stop()
 			conn.Close()
 		}
@@ -51,7 +52,7 @@ func RunHostObservationReceiver(ctx context.Context, statusPath string, record o
 			return
 		}
 		if err != nil && !down {
-			slog.Warn("Host observation receiver disconnected", "error_type", logsafe.ErrorType(err))
+			slog.Warn("Host observation receiver disconnected", "error_type", logsafe.ErrorType(err), "dropped", delivery.dropped)
 			down = true
 		}
 		select {
@@ -62,10 +63,15 @@ func RunHostObservationReceiver(ctx context.Context, statusPath string, record o
 	}
 }
 
-func receiveHostObservations(ctx context.Context, conn net.Conn, record observationSink) error {
+// The delivery outage can outlive a monitor socket. Carry only counters
+// and the last sanitized cause across reconnects, never packet contents.
+type observationDelivery struct {
+	dropped int
+	reason  string
+}
+
+func (d *observationDelivery) receive(ctx context.Context, conn net.Conn, record observationSink) error {
 	var packet [513]byte
-	var dropped int
-	var reason string
 	for {
 		n, err := conn.Read(packet[:])
 		if err != nil {
@@ -91,14 +97,14 @@ func receiveHostObservations(ctx context.Context, conn net.Conn, record observat
 			return ctx.Err()
 		}
 		if err != nil {
-			dropped++
-			if code := logsafe.ErrorType(err); code != reason {
-				reason = code
-				slog.Warn("Host observation delivery failed", "error_type", code, "count", dropped)
+			d.dropped++
+			if code := logsafe.ErrorType(err); code != d.reason {
+				d.reason = code
+				slog.Warn("Host observation delivery failed", "error_type", code, "count", d.dropped)
 			}
-		} else if dropped != 0 {
-			slog.Info("Host observation delivery recovered", "dropped", dropped)
-			dropped, reason = 0, ""
+		} else if d.dropped != 0 {
+			slog.Info("Host observation delivery recovered", "dropped", d.dropped)
+			d.dropped, d.reason = 0, ""
 		}
 	}
 }

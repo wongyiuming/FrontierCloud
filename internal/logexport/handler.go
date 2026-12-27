@@ -74,7 +74,7 @@ func (h handler) Handle(ctx context.Context, r slog.Record) error {
 		e.Method, e.Route, e.Status, e.DurationMS = h.fields.Method, h.fields.Route, h.fields.Status, h.fields.DurationMS
 	case "request failed", "request panic":
 		e.Route = h.fields.Route
-	case "Host observation delivery failed", "Host observation delivery recovered":
+	case "Host observation delivery failed", "Host observation delivery recovered", "Host observation receiver disconnected":
 		e.Dropped = h.fields.Dropped
 	case "node control probe failed", "node control probe recovered":
 		e.FailedAttempts = h.fields.FailedAttempts
@@ -88,7 +88,7 @@ func (h handler) Handle(ctx context.Context, r slog.Record) error {
 		"automatic TLS operation failed", "automatic Nginx TLS deployment pending",
 		"public ingress signing failed", "verified media read interrupted", "native transport application not published",
 		"node control lease unavailable", "node control volume is not configured", "peer revocation pending",
-		"Host observation monitor reconnected", "Host observation receiver disconnected", "host observations not delivered",
+		"Host observation monitor reconnected", "host observations not delivered",
 		"IP edge policy publication deferred", "IP edge policy refresh failed", "IP policy lookup failed", "invalid API accounting failed",
 		"admin audit write failed", "brand audit write failed", "download audit write failed",
 		"admin rotation lock release failed", "admin rotation session reconciliation failed", "Nginx log export unavailable",

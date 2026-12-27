@@ -20,10 +20,11 @@ fingerprint. The local certificate agent logs individual operator requests.
 
 A repeated node probe failure is logged on first occurrence or a change
 of cause. On failure or recovery, `frontiercloud.failed_attempts` reports the
-running total of failed probes. Host observation delivery events include
-`frontiercloud.dropped` for observations lost before recovery. These counts
-are separate from collector drops. Heartbeat scheduling and health updates
-continue during a log gap.
+running total of failed probes. Host observation delivery failures, socket
+disconnects and subsequent delivery recovery report `frontiercloud.dropped`.
+This running total spans socket reconnects until a delivery succeeds.
+Do not add the reports together. Collector drops are counted separately.
+Heartbeat scheduling and health updates continue during a log gap.
 
 ## Configure a running project
 
