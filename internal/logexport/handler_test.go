@@ -122,3 +122,31 @@ func TestHandlerInterruption(t *testing.T) {
 		}
 	}
 }
+
+func TestHandlerOperationalDiagnostics(t *testing.T) {
+	var got Event
+	logger := slog.New(Handler(slog.NewJSONHandler(io.Discard, nil), func(e Event) { got = e }))
+	for _, reason := range []string{"connection", "dns", "tls", "protocol", "unavailable", "rate_limited", "conflict"} {
+		logger.Warn("node control probe failed", "error_type", reason, "direction", "downstream", "mode", "Direct", "relationship_id", "PRIVATE", "url", "PRIVATE")
+		record := logRecord(got)
+		attrs := wireAttrs(t, record.Attributes)
+		if record.Body.GetStringValue() != "node control probe failed" || attrs["frontiercloud.direction"].GetStringValue() != "downstream" || attrs["frontiercloud.mode"].GetStringValue() != "Direct" || attrs["error.type"].GetStringValue() != reason || strings.Contains(record.String(), "PRIVATE") {
+			t.Fatalf("unexpected control projection %+v", record)
+		}
+	}
+	for _, message := range []string{"Storage host IP policy sync recovered", "node control probe recovered", "admin audit write failed", "upload stage cleanup deferred", "recording expiry deferred", "IP edge policy publication deferred"} {
+		logger.Warn(message, "direction", "PRIVATE", "mode", "PRIVATE", "error_type", "PRIVATE", "stage", "PRIVATE", "cause", "PRIVATE", "action", "PRIVATE")
+		if got.Message != message || strings.Contains(logRecord(got).String(), "PRIVATE") {
+			t.Fatalf("lost or unsafe diagnostic %+v", got)
+		}
+	}
+	logger.Warn("public ingress upstream failed", "stage", "dial", "cause", "refused", "address", "PRIVATE")
+	if got.ErrorType != "refused" || wireAttrs(t, logRecord(got).Attributes)["frontiercloud.stage"].GetStringValue() != "dial" {
+		t.Fatalf("missing ingress failure category %+v", got)
+	}
+	for _, path := range []string{"/api/v1/media/catalog/media", "/api/v1/media/playback", "/internal/v1/heartbeat", "/internal/v1/host-ip-policy", "/internal/v1/host-port-observation", "/internal/v1/certificate"} {
+		if safeRoute(path) != path || strings.Contains(safeRoute(path+"?key=PRIVATE"), "PRIVATE") {
+			t.Fatal(path)
+		}
+	}
+}

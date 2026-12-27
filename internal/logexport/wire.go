@@ -69,6 +69,15 @@ func logRecord(event Event) *logsv1.LogRecord {
 			Value: &commonv1.AnyValue_BoolValue{BoolValue: event.RangeRequested},
 		}})
 	}
+	if event.Direction != "" {
+		attrs = append(attrs, textAttr("frontiercloud.direction", event.Direction))
+	}
+	if event.Mode != "" {
+		attrs = append(attrs, textAttr("frontiercloud.mode", event.Mode))
+	}
+	if event.Stage != "" {
+		attrs = append(attrs, textAttr("frontiercloud.stage", event.Stage))
+	}
 	if event.ErrorType != "" {
 		attrs = append(attrs, textAttr("error.type", event.ErrorType))
 	}

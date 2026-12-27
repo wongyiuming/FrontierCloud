@@ -21,6 +21,9 @@ type Event struct {
 	ErrorType      string
 	ResponseBytes  int64
 	RangeRequested bool
+	Direction      string
+	Mode           string
+	Stage          string
 }
 
 // Handler keeps local logging authoritative for level filtering and errors.
@@ -69,9 +72,25 @@ func (h handler) Handle(ctx context.Context, r slog.Record) error {
 		e.Method, e.Route, e.Status, e.DurationMS = h.fields.Method, h.fields.Route, h.fields.Status, h.fields.DurationMS
 	case "request failed", "request panic":
 		e.Route = h.fields.Route
+	case "node control probe failed", "node control probe recovered", "node control state unavailable",
+		"Storage host IP policy sync unavailable", "Storage host IP policy sync recovered":
+		e.Direction, e.Mode = h.fields.Direction, h.fields.Mode
+	case "Master public ingress rejected", "public ingress upstream failed", "public media authorization failed":
+		e.Stage = h.fields.Stage
 	case "FrontierCloud Go runtime started", "FrontierCloud stopped", "FrontierCloud ingress recovery only",
 		"automatic TLS operation failed", "automatic Nginx TLS deployment pending",
-		"public ingress upstream failed", "public media authorization failed", "verified media read interrupted":
+		"public ingress signing failed", "verified media read interrupted", "native transport application not published",
+		"node control lease unavailable", "node control volume is not configured", "peer revocation pending",
+		"Host observation monitor reconnected", "Host observation receiver disconnected", "host observations not delivered",
+		"IP edge policy publication deferred", "IP edge policy refresh failed", "IP policy lookup failed", "invalid API accounting failed",
+		"admin audit write failed", "brand audit write failed", "download audit write failed",
+		"admin rotation lock release failed", "admin rotation session reconciliation failed", "Nginx log export unavailable",
+		"upload stage cleanup deferred", "completed upload stage cleanup deferred", "expired upload reconciliation deferred",
+		"expired upload rotation failed", "upload reconciliation sweep deferred", "committed media delete cleanup deferred",
+		"global directory rename retry failed", "global media deletion deferred", "global media deletion retry failed",
+		"unsafe media recovery flag", "media recovery flag unavailable", "media recovery flag persistence failed",
+		"account deletion deferred", "account deletion queue unavailable", "recording cleanup deferred",
+		"recording cleanup identity unavailable", "recording cleanup queue unavailable", "recording expiry deferred", "recording storage recovery deferred":
 	default:
 		e.Message = "runtime diagnostic"
 	}
@@ -94,9 +113,29 @@ func (e *Event) read(a slog.Attr) bool {
 			}
 		case "path":
 			e.Route = safeRoute(v.String())
+		case "direction":
+			if v.String() == "upstream" || v.String() == "downstream" {
+				e.Direction = v.String()
+			}
+		case "mode":
+			if v.String() == "Direct" || v.String() == "Relay" {
+				e.Mode = v.String()
+			}
+		case "stage":
+			switch v.String() {
+			case "dial", "tls", "round_trip", "edge_boundary", "proof_headers", "proof_origin", "proof_format",
+				"active_lease", "stale_tuple", "node_authentication", "listing", "source":
+				e.Stage = v.String()
+			}
+		case "cause":
+			switch v.String() {
+			case "dns", "certificate", "refused", "reset", "broken_pipe", "eof":
+				e.ErrorType = v.String()
+			}
 		case "error_type":
 			switch v.String() {
 			case "none", "cancelled", "timeout", "not_found", "permission", "already_exists", "internal",
+				"connection", "dns", "tls", "protocol", "unavailable", "rate_limited", "conflict",
 				"connection_closed", "aborted", "short_body", "upstream_read", "downstream_write":
 				e.ErrorType = v.String()
 			}
@@ -126,7 +165,10 @@ func (e *Event) read(a slog.Attr) bool {
 func safeRoute(path string) string {
 	switch path {
 	case "/", "/health", "/health/live", "/health/ready", "/api/v1/health", "/metrics",
-		"/api/v1/media/stream", "/api/v1/media/music/category", "/api/v1/media/metadata",
+		"/api/v1/media/stream", "/api/v1/media/metadata", "/api/v1/media/catalog/categories", "/api/v1/media/catalog/media",
+		"/api/v1/media/playback", "/api/v1/media/lyrics/content", "/api/v1/karaoke/stream",
+		"/internal/v1/heartbeat", "/internal/v1/host-port-observation", "/internal/v1/host-ip-policy", "/internal/v1/certificate",
+		"/api/v1/media/music/category",
 		"/api/v1/media/master-direct/:resource", "/internal/v1/media/:object", "/internal/v1/recordings/:recording":
 		return path
 	}
