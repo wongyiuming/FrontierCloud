@@ -1,6 +1,7 @@
 package logexport
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -149,7 +151,7 @@ func TestExporterPartialSuccess(t *testing.T) {
 		w.Write([]byte{10, 2, 8, 1}) // partial_success.rejected_log_records = 1
 	})
 	e.flush(t.Context(), []Event{{Component: "nginx", Message: "request_completed"}, {Component: "web", Message: "request failed"}}, true)
-	if calls.Load() != 1 || e.dropped.Load() != 1 {
+	if calls.Load() != 1 || e.rejected != 1 || e.lastFailure != "partial_success" {
 		t.Fatal("partial success must count only rejected records and never replay")
 	}
 }
@@ -180,7 +182,7 @@ func TestExporterResponses(t *testing.T) {
 				w.WriteHeader(tc.status)
 				w.Write(tc.body)
 			})
-			if n, retry := e.post(t.Context(), []byte{10, 0}, 2); n != tc.dropped || retry != tc.retry {
+			if n, retry, _ := e.post(t.Context(), []byte{10, 0}, 2); n != tc.dropped || retry != tc.retry {
 				t.Errorf("got (%d, %v), want (%d, %v)", n, retry, tc.dropped, tc.retry)
 			}
 		})
@@ -207,7 +209,7 @@ func TestExporterQueueAndShutdown(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("Emit blocked on a full queue")
 	}
-	if len(e.queue) != 256 || e.dropped.Load() != 1 {
+	if len(e.queue) != 256 || e.queueFull.Load() != 1 {
 		t.Fatal("overflow must drop the excess event")
 	}
 	<-e.queue // leave one incomplete batch for the shutdown flush
@@ -246,5 +248,66 @@ func TestExporterTerminalFailure(t *testing.T) {
 	e.Close(os.ErrPermission)
 	if delivered.Load() != 1 {
 		t.Fatal("expected one classified error in the final batch")
+	}
+}
+
+func TestExportDropDiagnostics(t *testing.T) {
+	e := testReceiver(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "PRIVATE receiver diagnostic", http.StatusUnauthorized)
+	})
+	var log bytes.Buffer
+	e.local = slog.New(slog.NewTextHandler(&log, nil))
+	e.flush(t.Context(), []Event{{Component: "web", Message: "request_completed"}}, true)
+	e.queueFull.Add(2)
+	e.reportDrops()
+	got := log.String()
+	if !strings.Contains(got, "count=3 queue_full=2 last_delivery_failure=http_401") || strings.Contains(got, "PRIVATE") || strings.Contains(got, "fixture") || e.rejected != 0 || e.queueFull.Load() != 0 || e.lastFailure != "" {
+		t.Fatalf("unsafe or inaccurate delivery diagnostic %q", got)
+	}
+}
+
+func TestBlockedCollectorNeverBlocksProducers(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	var once sync.Once
+	var sent atomic.Int32
+	e := testReceiver(t, func(w http.ResponseWriter, r *http.Request) {
+		sent.Add(int32(len(receivedRecords(t, r))))
+		once.Do(func() { close(started) })
+		<-release
+		w.WriteHeader(http.StatusOK)
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	e.cancel = cancel
+	go e.run(ctx)
+	defer e.Close(nil)
+	defer unblock()
+	for range batchSize {
+		e.Emit(Event{Message: "request_completed", Component: "web"})
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no batch in flight")
+	}
+	filled := make(chan struct{})
+	go func() {
+		for range 257 {
+			e.Emit(Event{Message: "request_completed", Component: "web"})
+		}
+		close(filled)
+	}()
+	select {
+	case <-filled:
+	case <-time.After(time.Second):
+		t.Fatal("producer stalled behind the receiver")
+	}
+	if len(e.queue) != 256 || e.queueFull.Load() != 1 {
+		t.Fatal("incorrect queue bound during a stalled delivery")
+	}
+	unblock()
+	e.Close(nil)
+	if sent.Load() != batchSize+256 {
+		t.Fatalf("unexpected delivery count after recovery: %d", sent.Load())
 	}
 }
