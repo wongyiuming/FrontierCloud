@@ -273,6 +273,39 @@ const timers = new Map();
 let timerSequence = 0;
 windowObject.setTimeout = (callback, delay) => { timers.set(++timerSequence, {callback, delay}); return timerSequence; };
 windowObject.clearTimeout = id => timers.delete(id);
+// A buffered correction supersedes a queued distant seek. The decode
+// head may need several bounded windows to reach a low-bitrate target.
+{
+    const session = new windowObject.__ContinuousAudioSession();
+    const segment = {index: 0, start: 0, end: null, presentationDuration: 180, totalBytes: 500000};
+    session.activeSegment = segment;
+    windowObject.__setContinuousSessionForTest(session);
+    const original = context.art;
+    let resumes = 0, tail = 32;
+    const video = {currentTime: 0, buffered: {length: 1, start: () => 0, end: () => tail}};
+    context.art = {video, playRequested: true, play() { resumes++; }};
+    session.seekLocal(90);
+    assert.equal(timers.size, 1);
+    session.seekLocal(4);
+    assert.equal(video.currentTime, 4);
+    assert.equal(timers.size, 0, 'a new buffered seek cancels the delayed restart');
+    Object.assign(segment, {pendingSeekLocal: 150, pendingSeekGlobal: 65});
+    video.currentTime = 0;
+    session.applyPendingSeek(segment);
+    assert(video.currentTime > 31 && video.currentTime < 32);
+    assert.equal(resumes, 0);
+    tail = 64.99;
+    session.applyPendingSeek(segment);
+    assert.equal(segment.pendingSeekGlobal, 65, 'a partial read is not proof of end');
+    segment.end = tail;
+    session.applyPendingSeek(segment);
+    assert.equal(segment.pendingSeekGlobal, null);
+    assert.equal(segment.pendingSeekLocal, null);
+    assert.equal(resumes, 1);
+    assert(video.currentTime > 64.9 && video.currentTime < tail);
+    context.art = original;
+}
+
 const slow = transferCandidate(slowReader, slowChunks.reduce((sum, chunk) => sum + chunk.length, 0));
 const transferring = slow.candidate.appendTrack(0);
 await new Promise(setImmediate);
