@@ -165,6 +165,7 @@ func TestOperationalCountersStayOnTheirEvents(t *testing.T) {
 	}{
 		{"node control probe failed", "failed_attempts", 1, 1, 0},
 		{"node control probe recovered", "failed_attempts", 113, 113, 0},
+		{"peer revocation acknowledged", "failed_attempts", 8, 8, 0},
 		{"Host observation delivery failed", "count", 2, 0, 2},
 		{"Host observation receiver disconnected", "dropped", 5, 0, 5},
 		{"Host observation delivery recovered", "dropped", 6, 0, 6},

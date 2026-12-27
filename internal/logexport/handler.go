@@ -76,7 +76,7 @@ func (h handler) Handle(ctx context.Context, r slog.Record) error {
 		e.Route = h.fields.Route
 	case "Host observation delivery failed", "Host observation delivery recovered", "Host observation receiver disconnected":
 		e.Dropped = h.fields.Dropped
-	case "node control probe failed", "node control probe recovered":
+	case "node control probe failed", "node control probe recovered", "peer revocation acknowledged":
 		e.FailedAttempts = h.fields.FailedAttempts
 		fallthrough
 	case "node control state unavailable",

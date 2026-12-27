@@ -40,7 +40,7 @@ func TestControlFailureCategoriesDoNotRetainURLs(t *testing.T) {
 func TestControlProbeReportsTransitionsPerRelationship(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))
-	relations := []store.Relationship{{ID: "A", Direction: "downstream", Mode: "Relay"}, {ID: "B"}}
+	relations := []store.Relationship{{ID: "A", State: "active", Direction: "downstream", Mode: "Relay"}, {ID: "B", State: "active"}}
 	var previous map[string]probeFailure
 	for _, a := range []error{controlStatusFailure(503), controlStatusFailure(503), ErrRemoteConflict, nil, nil} {
 		previous = reportProbes(logger, previous, relations, []error{a, ErrCapability})
@@ -51,5 +51,37 @@ func TestControlProbeReportsTransitionsPerRelationship(t *testing.T) {
 	}
 	if len(reportProbes(logger, previous, nil, nil)) != 0 {
 		t.Fatal("removed relationship retained")
+	}
+}
+
+func TestProbeRecoveryRequiresAnActiveRelationship(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, nil))
+	var prior map[string]probeFailure
+	report := func(state string, err error) {
+		relations := []store.Relationship{{ID: "A", State: state, Direction: "downstream", Mode: "Direct"}}
+		prior = reportProbes(logger, prior, relations, []error{err})
+	}
+	// An expired pairing can be locally revoked before the peer answers.
+	report("pending", ErrCapability)
+	report("pending", nil)
+	report("revoked", ErrCapability)
+	report("revoked", nil)
+	if raw := buf.String(); strings.Contains(raw, "probe recovered") || strings.Count(raw, "probe failed") != 2 ||
+		strings.Count(raw, "peer revocation acknowledged") != 1 || strings.Contains(raw, `"failed_attempts":2`) || len(prior) != 0 {
+		t.Fatalf("pair timeout or revocation mistaken for a heartbeat: %s", raw)
+	}
+	// A successful pending transition only becomes unambiguous when the
+	// next active heartbeat succeeds.
+	buf.Reset()
+	report("pending", ErrCapability)
+	report("pending", nil)
+	if strings.Contains(buf.String(), "probe recovered") {
+		t.Fatal("reported recovery without an active heartbeat")
+	}
+	report("active", nil)
+	report("active", nil)
+	if strings.Count(buf.String(), "probe recovered") != 1 || len(prior) != 0 {
+		t.Fatal("active recovery not reported exactly once", buf.String())
 	}
 }

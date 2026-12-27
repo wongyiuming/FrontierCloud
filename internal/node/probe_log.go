@@ -55,8 +55,9 @@ func controlStatusFailure(status int) error {
 }
 
 type probeFailure struct {
-	reason   string
-	attempts int
+	reason     string
+	attempts   int
+	revocation bool
 }
 
 // Run calls this after joining the workers. Keep only currently failing
@@ -65,10 +66,25 @@ func reportProbes(logger *slog.Logger, prior map[string]probeFailure, relations 
 	next := make(map[string]probeFailure)
 	for i, r := range relations {
 		old := prior[r.ID]
+		revocation := r.State == "revoked"
+		if old.revocation != revocation {
+			// Revocation retries do not continue a failed heartbeat series.
+			old = probeFailure{}
+		}
 		err := results[i]
 		if err == nil {
-			if old.attempts > 0 {
+			if old.attempts == 0 {
+				continue
+			}
+			switch r.State {
+			case "pending":
+				// A nil result can mean activation, waiting for the peer or
+				// expiring a pairing locally. Await an active heartbeat.
+				next[r.ID] = old
+			case "active":
 				logger.Info("node control probe recovered", "relationship_id", r.ID, "direction", r.Direction, "mode", r.Mode, "failed_attempts", old.attempts)
+			case "revoked":
+				logger.Info("peer revocation acknowledged", "relationship_id", r.ID, "direction", r.Direction, "mode", r.Mode, "failed_attempts", old.attempts)
 			}
 			continue
 		}
@@ -76,7 +92,7 @@ func reportProbes(logger *slog.Logger, prior map[string]probeFailure, relations 
 		if errors.Is(err, ErrCapability) {
 			reason = "protocol"
 		}
-		next[r.ID] = probeFailure{reason, old.attempts + 1}
+		next[r.ID] = probeFailure{reason: reason, attempts: old.attempts + 1, revocation: revocation}
 		if old.reason != reason {
 			logger.Warn("node control probe failed", "relationship_id", r.ID, "direction", r.Direction, "mode", r.Mode, "error_type", reason, "failed_attempts", old.attempts+1)
 		}

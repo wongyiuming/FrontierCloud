@@ -20,8 +20,12 @@ fingerprint. The local certificate agent logs individual operator requests.
 
 A repeated node probe failure is logged on first occurrence or a change
 of cause. On failure or recovery, `frontiercloud.failed_attempts` reports the
-running total of failed probes. Host observation delivery failures, socket
-disconnects and subsequent delivery recovery report `frontiercloud.dropped`.
+running total of failed probes. Only a successful active heartbeat confirms
+recovery. Failed revocation retries have a separate count. When a retry
+succeeds after a logged failure, look for `peer revocation acknowledged`.
+
+Host observation delivery failures, socket disconnects and subsequent
+delivery recovery report `frontiercloud.dropped`.
 This running total spans socket reconnects until a delivery succeeds.
 Do not add the reports together. Collector drops are counted separately.
 Heartbeat scheduling and health updates continue during a log gap.
