@@ -359,6 +359,9 @@ func TestRedisCacheIntegration(t *testing.T) {
 	}
 	_, err = s.Authenticate(ctx, second.Cookie, second.CSRF, "", "GET", "")
 	expectStatus(t, err, 401)
+	t.Run("passive refresh during rotation", func(t *testing.T) {
+		checkPassiveRefreshDuringRotation(t, cache)
+	})
 	for _, reason := range []string{"logout", "expiry"} {
 		t.Run(reason+" before reconciliation", func(t *testing.T) {
 			var expire func(context.Context, string) error
@@ -504,4 +507,56 @@ func checkSessionEndDuringRotation(t *testing.T, cache Cache, expire func(contex
 	}
 	_, err = s.TemporaryKey(ctx, fresh, 15, info)
 	expectStatus(t, err, 401)
+}
+
+func TestPassiveRefreshDuringKeyRotation(t *testing.T) {
+	checkPassiveRefreshDuringRotation(t, newCache())
+}
+
+func checkPassiveRefreshDuringRotation(t *testing.T, cache Cache) {
+	t.Helper()
+	ctx := t.Context()
+	barrier := &rotationBarrier{Cache: cache}
+	s, _, key := fixture(t, barrier)
+	info := RequestInfo{IP: "192.0.2.79"}
+	user, err := s.Login(ctx, key, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cache.Delete(ctx, "admin:session:"+user.Hash)
+
+	// The admin page polls in the background. A 401 here navigates away
+	// before the browser can show the newly generated key.
+	var refresh Session
+	var refreshErr error
+	done := make(chan struct{})
+	barrier.afterPublication = func() {
+		started := make(chan struct{})
+		go func() {
+			close(started)
+			refresh, refreshErr = s.Authenticate(ctx, user.Cookie, user.CSRF, "", "GET", "passive")
+			close(done)
+		}()
+		<-started
+		select {
+		case <-done:
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	next, err := s.Rotate(ctx, user, "random", "", "", info)
+	if err != nil || next == "" || next == key {
+		t.Fatal("failed to publish the new random key", err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("passive refresh remained blocked after publication")
+	}
+	if refreshErr != nil || refresh.Hash != user.Hash || refresh.ownerHash != hash(next) || refresh.Refresh {
+		t.Errorf("passive refresh interrupted the admin page during key rotation: %v", refreshErr)
+	}
+	active, err := s.Authenticate(ctx, user.Cookie, user.CSRF, user.CSRF, "POST", "")
+	if err != nil || active.ownerHash != hash(next) {
+		t.Fatal("initiating session no longer valid under the new key", err)
+	}
 }

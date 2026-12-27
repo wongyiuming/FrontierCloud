@@ -35,6 +35,7 @@ type Service struct {
 	settings       config.Config
 	cache          Cache
 	repository     store.AdminRepository
+	publicationMu  sync.RWMutex
 	handoffMu      sync.Mutex
 	handoffFlows   map[string]handoffFlow
 	handoffGrants  map[string]handoffGrant
@@ -161,6 +162,12 @@ func (s *Service) Authenticate(ctx context.Context, cookie, csrfCookie, csrfHead
 	if cookie == "" || len(cookie) > 512 {
 		return Session{}, reject(401, "特权模式已失效，请重新登录")
 	}
+	// Read the session and key from the same publication. Otherwise a
+	// background poll can revoke the initiator between the file rename
+	// and the Redis update. Readers run concurrently. Logout never needs
+	// this lock and the handler runs after it has been released.
+	s.publicationMu.RLock()
+	defer s.publicationMu.RUnlock()
 	key := "admin:session:" + hash(cookie)
 	values, err := s.cache.Session(ctx, key)
 	if err != nil {
@@ -355,14 +362,23 @@ func (s *Service) Rotate(ctx context.Context, session Session, mode, custom, con
 	if err := s.Audit(ctx, session.Hash, "admin_key_rotate", mode, "pending", "", 1, info); err != nil {
 		return "", err
 	}
-	if err := replaceKey(s.settings.SecretsDirectory, key); err != nil {
+	if err := s.publishKey(ctx, session.Hash, current, key); err != nil {
 		return "", err
-	}
-	// The file is authoritative. Return a newly published random key even when
-	// Redis reconciliation fails; stale sessions fail key-hash verification.
-	if err := s.cache.ReplaceSessions(ctx, "admin:session:"+session.Hash, current, hash(key), s.settings.AdminSessionTTL); err != nil {
-		slog.Error("admin rotation session reconciliation failed", "error_type", logsafe.ErrorType(err))
 	}
 	s.auditBestEffort(ctx, session.Hash, "admin_key_rotate", mode, "success", "", 1, info)
 	return key, nil
+}
+
+func (s *Service) publishKey(ctx context.Context, sessionHash, current, key string) error {
+	s.publicationMu.Lock()
+	defer s.publicationMu.Unlock()
+	if err := replaceKey(s.settings.SecretsDirectory, key); err != nil {
+		return err
+	}
+	// The file is authoritative. Return a newly published random key even when
+	// Redis reconciliation fails; stale sessions fail key-hash verification.
+	if err := s.cache.ReplaceSessions(ctx, "admin:session:"+sessionHash, current, hash(key), s.settings.AdminSessionTTL); err != nil {
+		slog.Error("admin rotation session reconciliation failed", "error_type", logsafe.ErrorType(err))
+	}
+	return nil
 }
