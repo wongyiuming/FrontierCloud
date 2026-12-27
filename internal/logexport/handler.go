@@ -82,6 +82,7 @@ func (h handler) Handle(ctx context.Context, r slog.Record) error {
 		"public ingress signing failed", "verified media read interrupted", "native transport application not published",
 		"node control lease unavailable", "node control volume is not configured", "peer revocation pending",
 		"Host observation monitor reconnected", "Host observation receiver disconnected", "host observations not delivered",
+		"Host observation delivery failed", "Host observation delivery recovered",
 		"IP edge policy publication deferred", "IP edge policy refresh failed", "IP policy lookup failed", "invalid API accounting failed",
 		"admin audit write failed", "brand audit write failed", "download audit write failed",
 		"admin rotation lock release failed", "admin rotation session reconciliation failed", "Nginx log export unavailable",
