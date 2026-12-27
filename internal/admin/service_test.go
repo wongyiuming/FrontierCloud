@@ -54,9 +54,12 @@ func (c *memoryCache) TakeTemporary(_ context.Context, key string) (string, erro
 	delete(c.temporary, key)
 	return value, nil
 }
-func (c *memoryCache) PutTemporary(_ context.Context, key, value string, _ int) (bool, error) {
+func (c *memoryCache) PutTemporary(_ context.Context, sessionKey, ownerHash, key, value string, _ int) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if v := c.sessions[sessionKey]; v["credential_kind"] != "persistent" || v["key_hash"] != ownerHash {
+		return false, errIssuerEnded
+	}
 	if _, exists := c.temporary[key]; exists {
 		return false, nil
 	}
@@ -104,7 +107,7 @@ func (c *memoryCache) RotationUnlock(_ context.Context, token string) error {
 	}
 	return nil
 }
-func (c *memoryCache) ReplaceSessions(_ context.Context, current, keyHash string, _ int) error {
+func (c *memoryCache) ReplaceSessions(_ context.Context, current, oldHash, keyHash string, _ int) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for key := range c.sessions {
@@ -113,7 +116,9 @@ func (c *memoryCache) ReplaceSessions(_ context.Context, current, keyHash string
 		}
 	}
 	clear(c.temporary)
-	c.sessions[current]["key_hash"] = keyHash
+	if v := c.sessions[current]; v["credential_kind"] == "persistent" && v["key_hash"] == oldHash {
+		v["key_hash"] = keyHash
+	}
 	return nil
 }
 
@@ -354,6 +359,17 @@ func TestRedisCacheIntegration(t *testing.T) {
 	}
 	_, err = s.Authenticate(ctx, second.Cookie, second.CSRF, "", "GET", "")
 	expectStatus(t, err, 401)
+	for _, reason := range []string{"logout", "expiry"} {
+		t.Run(reason+" before reconciliation", func(t *testing.T) {
+			var expire func(context.Context, string) error
+			if reason == "expiry" {
+				expire = func(ctx context.Context, key string) error {
+					return client.Expire(ctx, key, 0).Err()
+				}
+			}
+			checkSessionEndDuringRotation(t, cache, expire)
+		})
+	}
 }
 
 type failedAudit struct{ event store.AdminAudit }
@@ -374,4 +390,118 @@ func TestAuditFailureDoesNotLogSessionHash(t *testing.T) {
 	if repo.event.SessionHash != "private hash" || strings.Contains(log.String(), "private") || !strings.Contains(log.String(), "request_id=request-1") {
 		t.Fatalf("lost audit identity or unsafe diagnostic %q", log.String())
 	}
+}
+
+func TestAdminGrantBoundToAuthenticatedSession(t *testing.T) {
+	cache := newCache()
+	s, _, key := fixture(t, cache)
+	ctx := t.Context()
+	info := RequestInfo{IP: "192.0.2.77"}
+	owner, err := s.Login(ctx, key, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.Login(ctx, key, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Rotate(ctx, owner, "random", "", "", info); err != nil {
+		t.Fatal(err)
+	}
+	for _, stale := range []Session{owner, other} {
+		_, err := s.TemporaryKey(ctx, stale, 15, info)
+		expectStatus(t, err, 401)
+	}
+	_, err = s.Rotate(ctx, owner, "random", "", "", info)
+	expectStatus(t, err, 401)
+	current, err := s.Authenticate(ctx, owner.Cookie, owner.CSRF, owner.CSRF, "POST", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.TemporaryKey(ctx, current, 15, info); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Logout(ctx, current, info); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.TemporaryKey(ctx, current, 15, info)
+	expectStatus(t, err, 401)
+}
+
+func TestAdminSessionRequiresExplicitCredentialKind(t *testing.T) {
+	cache := newCache()
+	s, _, key := fixture(t, cache)
+	ctx := t.Context()
+	user, err := s.Login(ctx, key, RequestInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"", "unknown"} {
+		cache.sessions["admin:session:"+user.Hash] = map[string]string{"key_hash": hash(key), "credential_kind": kind}
+		_, err := s.Authenticate(ctx, user.Cookie, user.CSRF, user.CSRF, "POST", "")
+		expectStatus(t, err, 401)
+	}
+}
+
+// End the initiating session between durable publication and cache
+// reconciliation, without timing sleeps or a second running application.
+type rotationBarrier struct {
+	Cache
+	afterPublication func()
+}
+
+func (cache *rotationBarrier) ReplaceSessions(ctx context.Context, current, oldHash, newHash string, ttl int) error {
+	cache.afterPublication()
+	return cache.Cache.ReplaceSessions(ctx, current, oldHash, newHash, ttl)
+}
+
+func TestLogoutDuringKeyRotation(t *testing.T) {
+	checkSessionEndDuringRotation(t, newCache(), nil)
+}
+
+func checkSessionEndDuringRotation(t *testing.T, cache Cache, expire func(context.Context, string) error) {
+	t.Helper()
+	ctx := t.Context()
+	barrier := &rotationBarrier{Cache: cache}
+	s, _, key := fixture(t, barrier)
+	info := RequestInfo{IP: "192.0.2.78"}
+	user, err := s.Login(ctx, key, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionKey := "admin:session:" + user.Hash
+	defer cache.Delete(ctx, sessionKey)
+	ended := false
+	barrier.afterPublication = func() {
+		if expire != nil {
+			if err := expire(ctx, sessionKey); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := s.Logout(ctx, user, info); err != nil {
+			t.Fatal(err)
+		}
+		if v, err := cache.Session(ctx, sessionKey); err != nil || len(v) != 0 {
+			t.Fatal("session still active before reconciliation", err)
+		}
+		ended = true
+	}
+	next, err := s.Rotate(ctx, user, "random", "", "", info)
+	if err != nil || !ended {
+		t.Fatal("rotation did not cross the session barrier", err)
+	}
+	if v, err := cache.Session(ctx, sessionKey); err != nil || len(v) != 0 {
+		t.Fatal("session recreated by key rotation", err)
+	}
+	_, err = s.Authenticate(ctx, user.Cookie, user.CSRF, user.CSRF, "POST", "")
+	expectStatus(t, err, 401)
+	fresh, err := s.Login(ctx, next, info)
+	if err != nil {
+		t.Fatal("new key was not retained", err)
+	}
+	defer cache.Delete(ctx, "admin:session:"+fresh.Hash)
+	if err := s.Logout(ctx, fresh, info); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.TemporaryKey(ctx, fresh, 15, info)
+	expectStatus(t, err, 401)
 }

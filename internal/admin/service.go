@@ -42,12 +42,14 @@ type Service struct {
 }
 type RequestInfo struct{ IP, UserAgent, RequestID, TraceID string }
 type Session struct {
-	Cookie  string
-	CSRF    string
-	Hash    string
-	Kind    string
-	IdleTTL int
-	Refresh bool
+	// Bind privileged issuance to the credential generation authenticated for this request.
+	ownerHash string
+	Cookie    string
+	CSRF      string
+	Hash      string
+	Kind      string
+	IdleTTL   int
+	Refresh   bool
 }
 
 func New(settings config.Config, cache Cache, repo store.AdminRepository) (*Service, error) {
@@ -147,7 +149,7 @@ func (s *Service) Login(ctx context.Context, key string, info RequestInfo) (Sess
 	if err != nil {
 		return Session{}, err
 	}
-	session := Session{Cookie: cookie, CSRF: csrf, Hash: hash(cookie), Kind: kind, IdleTTL: ttl, Refresh: true}
+	session := Session{ownerHash: persistent, Cookie: cookie, CSRF: csrf, Hash: hash(cookie), Kind: kind, IdleTTL: ttl, Refresh: true}
 	if err := s.cache.SaveSession(ctx, "admin:session:"+session.Hash, map[string]string{"key_hash": persistent, "created_at": time.Now().UTC().Format("2006-01-02T15:04:05.000000"), "idle_ttl": strconv.Itoa(ttl), "credential_kind": kind}, ttl); err != nil {
 		return Session{}, err
 	}
@@ -191,8 +193,8 @@ func (s *Service) Authenticate(ctx context.Context, cookie, csrfCookie, csrfHead
 			}
 			return Session{}, reject(401, "临时特权会话无效，请重新登录")
 		}
-	} else {
-		kind = "persistent"
+	} else if kind != "persistent" {
+		return Session{}, reject(401, "特权模式已失效，请重新登录")
 	}
 	refresh := strings.ToLower(strings.TrimSpace(activity)) != "passive"
 	if refresh {
@@ -204,7 +206,7 @@ func (s *Service) Authenticate(ctx context.Context, cookie, csrfCookie, csrfHead
 			return Session{}, reject(401, "特权模式已失效，请重新登录")
 		}
 	}
-	return Session{Cookie: cookie, CSRF: csrfCookie, Hash: hash(cookie), Kind: kind, IdleTTL: ttl, Refresh: refresh}, nil
+	return Session{ownerHash: persistent, Cookie: cookie, CSRF: csrfCookie, Hash: hash(cookie), Kind: kind, IdleTTL: ttl, Refresh: refresh}, nil
 }
 
 func (s *Service) TemporaryKey(ctx context.Context, session Session, minutes int, info RequestInfo) (string, error) {
@@ -218,6 +220,9 @@ func (s *Service) TemporaryKey(ctx context.Context, session Session, minutes int
 	if err != nil {
 		return "", err
 	}
+	if !equal(session.ownerHash, owner) {
+		return "", reject(401, "Admin Key 已变更，请重新登录")
+	}
 	payload, err := json.Marshal(map[string]any{"key_hash": owner, "idle_ttl": minutes * 60, "issued_by_session_hash": session.Hash, "created_at": time.Now().UTC().Format("2006-01-02T15:04:05.000000")})
 	if err != nil {
 		return "", err
@@ -227,7 +232,10 @@ func (s *Service) TemporaryKey(ctx context.Context, session Session, minutes int
 		if err != nil {
 			return "", err
 		}
-		stored, err := s.cache.PutTemporary(ctx, "admin:temporary-key:"+hash(token), string(payload), minutes*60)
+		stored, err := s.cache.PutTemporary(ctx, "admin:session:"+session.Hash, owner, "admin:temporary-key:"+hash(token), string(payload), minutes*60)
+		if errors.Is(err, errIssuerEnded) {
+			return "", reject(401, "特权模式已失效，请重新登录")
+		}
 		if err != nil {
 			return "", err
 		}
@@ -338,7 +346,7 @@ func (s *Service) Rotate(ctx context.Context, session Session, mode, custom, con
 	if err != nil {
 		return "", err
 	}
-	if !equal(values["key_hash"], current) {
+	if !equal(session.ownerHash, current) || !equal(values["key_hash"], current) {
 		return "", reject(401, "Admin Key 已变更，请重新登录")
 	}
 	if equal(hash(key), current) {
@@ -352,7 +360,7 @@ func (s *Service) Rotate(ctx context.Context, session Session, mode, custom, con
 	}
 	// The file is authoritative. Return a newly published random key even when
 	// Redis reconciliation fails; stale sessions fail key-hash verification.
-	if err := s.cache.ReplaceSessions(ctx, "admin:session:"+session.Hash, hash(key), s.settings.AdminSessionTTL); err != nil {
+	if err := s.cache.ReplaceSessions(ctx, "admin:session:"+session.Hash, current, hash(key), s.settings.AdminSessionTTL); err != nil {
 		slog.Error("admin rotation session reconciliation failed", "error_type", logsafe.ErrorType(err))
 	}
 	s.auditBestEffort(ctx, session.Hash, "admin_key_rotate", mode, "success", "", 1, info)

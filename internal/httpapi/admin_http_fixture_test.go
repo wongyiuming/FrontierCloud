@@ -40,7 +40,7 @@ func (c *adminHTTPTestCache) Delete(_ context.Context, key string) error {
 	return nil
 }
 func (c *adminHTTPTestCache) TakeTemporary(context.Context, string) (string, error) { return "", nil }
-func (c *adminHTTPTestCache) PutTemporary(context.Context, string, string, int) (bool, error) {
+func (c *adminHTTPTestCache) PutTemporary(context.Context, string, string, string, string, int) (bool, error) {
 	return false, errors.New("unsupported test operation")
 }
 func (c *adminHTTPTestCache) SaveSession(_ context.Context, key string, value map[string]string, _ int) error {
@@ -69,7 +69,7 @@ func (c *adminHTTPTestCache) RotationLock(context.Context, string, int) (bool, e
 func (c *adminHTTPTestCache) RotationUnlock(context.Context, string) error {
 	return errors.New("unsupported test operation")
 }
-func (c *adminHTTPTestCache) ReplaceSessions(context.Context, string, string, int) error {
+func (c *adminHTTPTestCache) ReplaceSessions(context.Context, string, string, string, int) error {
 	return errors.New("unsupported test operation")
 }
 
