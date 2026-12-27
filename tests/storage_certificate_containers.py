@@ -21,11 +21,15 @@ def refresh_test_status(case):
     """Provide the startup observation inside the fixture without host firewall access."""
     directory = case / 'monitor'
     directory.mkdir(exist_ok=True)
+    # A root checkout can inherit umask 077. Only the synthetic monitor
+    # report and public CA below need to be readable by the Web UID.
+    directory.chmod(0o755)
     temporary = directory / 'status.tmp'
     temporary.write_text(json.dumps({
         'checked_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
         'state': 'healthy', 'self_ips': ['192.0.2.35'],
     }))
+    temporary.chmod(0o644)
     temporary.replace(directory / 'status.json')
 
 
@@ -321,6 +325,7 @@ def run_ip(work, project, revision):
             case = work / name
             case.mkdir(mode=0o755)
             (case / 'ca.pem').touch()
+            (case / 'ca.pem').chmod(0o644)
             port = 8443 if profile == 'relay' else 443
             endpoint = 'https://' + ('[' + identity + ']' if family == 'ip6' else identity)
             if port != 443:
