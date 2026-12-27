@@ -3,6 +3,7 @@ package certmanager
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -172,4 +173,38 @@ func TestServingProbeStalledTLSHonorsCallerDeadline(t *testing.T) {
 		t.Fatal("stalled TLS did not fail closed as a timeout", served, err)
 	}
 	<-done
+}
+
+// A retained serving pair is not proof that its published files still exist.
+// Keep both the private cache and the publication empty so repair cannot hide
+// the failure. Use a real TLS handshake, including the original fingerprint.
+func TestLostGenerationRevokesServingProof(t *testing.T) {
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	defer server.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
+	m := &Manager{
+		ctx: t.Context(),
+		opt: options{enabled: true, profile: Direct, host: "127.0.0.1", roots: roots,
+			private: t.TempDir(), published: t.TempDir(), serving: server.Listener.Addr().String()},
+		issuer:  &certmagic.ACMEIssuer{CA: "https://ca.invalid/directory"},
+		cfg:     &certmagic.Config{Storage: &certmagic.FileStorage{Path: t.TempDir()}},
+		journal: journal{State: Pending},
+	}
+	m.refresh()
+	if v := m.Status(); v.State != Pending || v.LastError != "" || v.HTTPSReady || v.ServingFingerprint != "" {
+		t.Fatal("initial issuance treated a missing generation as damage", v)
+	}
+	old := fingerprint(&server.TLS.Certificates[0])
+	m.journal.State = Active
+	m.view = certificate.View{Fingerprint: old, ServingFingerprint: old, HTTPSReady: true, ServingMatches: true}
+	m.refresh()
+	if v := m.Status(); v.State == Active || v.LastError == "" || !v.HTTPSReady || v.ServingMatches || v.ServingFingerprint != old {
+		t.Fatal("unreadable generation retained proof or hid the working TLS endpoint", v)
+	}
+	server.Close()
+	m.refresh()
+	if v := m.Status(); v.State == Active || v.HTTPSReady || v.ServingMatches || v.ServingFingerprint != "" {
+		t.Fatal("unreadable generation retained obsolete HTTPS availability", v)
+	}
 }

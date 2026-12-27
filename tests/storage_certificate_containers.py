@@ -21,11 +21,15 @@ def refresh_test_status(case):
     """Provide the startup observation inside the fixture without host firewall access."""
     directory = case / 'monitor'
     directory.mkdir(exist_ok=True)
+    # A root checkout can inherit umask 077. Only the synthetic monitor
+    # report and public CA below need to be readable by the Web UID.
+    directory.chmod(0o755)
     temporary = directory / 'status.tmp'
     temporary.write_text(json.dumps({
         'checked_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
         'state': 'healthy', 'self_ips': ['192.0.2.35'],
     }))
+    temporary.chmod(0o644)
     temporary.replace(directory / 'status.json')
 
 
@@ -219,16 +223,48 @@ def run(work, project, revision):
         concurrent_status("issued")
         call(["docker", "exec", names["web"], "/app/frontiercloud", "healthcheck"])
         if profile != "business":
+            logs = call(["docker", "logs", names["web"]], stderr=subprocess.STDOUT)
+            if '"token":' in logs or '"payload":' in logs and '"nonce":' in logs:
+                raise AssertionError("storage startup emitted pairing material")
             pair = json.loads(call(["docker", "exec", names["web"], "/app/frontiercloud", "storage-pair"]))["payload"]
             assert pair["endpoint"] == environment["STORAGE_ENDPOINT"]
             # Do not print one-time credentials to the acceptance log.
             assert pair["storage_transport"] == profile
             assert time.time() + 280 < pair["expires_at"] <= time.time() + 301
         before = {name: inspect(names[name])["Id"] for name in targets}
+        if profile == "business":
+            # Retain the valid pair and controller while Docker has no edge.
+            # Span two observation intervals, as in a staged restoration.
+            compose("stop", "nginx")
+            def agent_view():
+                return json.loads(compose("exec", "-T", "certificate-agent",
+                                          "/app/frontiercloud", "certificate-status"))
+            deadline = time.monotonic() + 25
+            while time.monotonic() < deadline:
+                if agent_view().get("last_error") == "serving_edge_pending":
+                    break
+                time.sleep(1)
+            else:
+                raise AssertionError("controller kept probing after edge shutdown")
+            time.sleep(6)
+            pending = agent_view()
+            assert pending["controller_running"] and pending.get("last_error") == "serving_edge_pending"
+            assert not pending.get("https_ready") and not pending.get("serving_matches")
+            print("PASS: staged edge stop with cached certificate", flush=True)
         refresh_test_status(case)
         compose("up", "-d", "--no-build", "--pull", "never", "--force-recreate", "--no-deps", *targets)
         assert all(inspect(names[name])["Id"] != before[name] for name in targets)
         (case / "serving-recreated").write_text("ready")
+        wait_file("renew-ready")
+        denied = subprocess.run(["docker", "exec", names["web"], "/app/frontiercloud", "certificate-renew"],
+                                timeout=10, capture_output=True)
+        assert denied.returncode != 0, "Web allowed operator renewal"
+        original = json.loads(compose("exec", "-T", "certificate-agent", "/app/frontiercloud", "certificate-status"))
+        result = json.loads(compose("exec", "-T", "certificate-agent", "/app/frontiercloud", "certificate-renew"))
+        assert result["result"] == "verified" and result["state"] == "ACTIVE", result
+        assert result["https_ready"] and result["serving_matches"] and result["last_renewal"] == "success", result
+        assert result["fingerprint"] == result["serving_fingerprint"] != original["fingerprint"], result
+        print("PASS: operator certificate-renew and Web denial " + profile, flush=True)
         wait_file("renewed")
         concurrent_status("renewed-after-restart")
         call(["docker", "exec", names["web"], "/app/frontiercloud", "healthcheck"])
@@ -289,6 +325,7 @@ def run_ip(work, project, revision):
             case = work / name
             case.mkdir(mode=0o755)
             (case / 'ca.pem').touch()
+            (case / 'ca.pem').chmod(0o644)
             port = 8443 if profile == 'relay' else 443
             endpoint = 'https://' + ('[' + identity + ']' if family == 'ip6' else identity)
             if port != 443:

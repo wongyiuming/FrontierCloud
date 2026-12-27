@@ -159,6 +159,7 @@ func (h *Handler) serveRelay(w http.ResponseWriter, r *http.Request) {
 	if h.masterEdge {
 		out.URL.Path = EdgePrefix + out.URL.Path
 	}
+	started := time.Now()
 	response, err := h.relayTransport.RoundTrip(out)
 	if err != nil {
 		fail(w, http.StatusBadGateway)
@@ -191,7 +192,5 @@ func (h *Handler) serveRelay(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(response.StatusCode)
-	if _, err := io.CopyBuffer(flushWriter{w: w, controller: controller}, readerOnly{response.Body}, make([]byte, 32<<10)); err != nil {
-		panic(http.ErrAbortHandler)
-	}
+	copyProxyBody(w, controller, r, response.StatusCode, response.Body, started)
 }

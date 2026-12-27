@@ -110,3 +110,75 @@ func TestHandlerLeavesLazyValuesAndErrorsToLocal(t *testing.T) {
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, io.ErrShortWrite }
+
+func TestHandlerInterruption(t *testing.T) {
+	var got Event
+	logger := slog.New(Handler(slog.NewJSONHandler(io.Discard, nil), func(e Event) { got = e }))
+	for _, message := range []string{"request_interrupted", "public ingress response interrupted"} {
+		logger.Warn(message, "method", "GET", "path", "/internal/v1/media/:object", "status", 206, "response_bytes", 13, "range_requested", true, "error_type", "upstream_read", "range", "private")
+		want := Event{Time: got.Time, Component: "web", Level: slog.LevelWarn, Message: message, Method: "GET", Route: "/internal/v1/media/:object", Status: 206, ResponseBytes: 13, RangeRequested: true, ErrorType: "upstream_read"}
+		if got != want {
+			t.Fatalf("unexpected interruption %+v", got)
+		}
+	}
+}
+
+func TestHandlerOperationalDiagnostics(t *testing.T) {
+	var got Event
+	logger := slog.New(Handler(slog.NewJSONHandler(io.Discard, nil), func(e Event) { got = e }))
+	logger.Warn("automatic TLS status changed", "error_type", "serving_edge_pending", "stage", "DEGRADED", "hostname", "PRIVATE")
+	if got.Stage != "DEGRADED" || got.ErrorType != "serving_edge_pending" || strings.Contains(logRecord(got).String(), "PRIVATE") {
+		t.Fatal("missing or unsafe TLS diagnostic", got)
+	}
+	for _, reason := range []string{"connection", "dns", "tls", "protocol", "unavailable", "rate_limited", "conflict"} {
+		logger.Warn("node control probe failed", "error_type", reason, "direction", "downstream", "mode", "Direct", "relationship_id", "PRIVATE", "url", "PRIVATE")
+		record := logRecord(got)
+		attrs := wireAttrs(t, record.Attributes)
+		if record.Body.GetStringValue() != "node control probe failed" || attrs["frontiercloud.direction"].GetStringValue() != "downstream" || attrs["frontiercloud.mode"].GetStringValue() != "Direct" || attrs["error.type"].GetStringValue() != reason || strings.Contains(record.String(), "PRIVATE") {
+			t.Fatalf("unexpected control projection %+v", record)
+		}
+	}
+	for _, message := range []string{"Storage host IP policy sync recovered", "node control probe recovered", "admin audit write failed", "upload stage cleanup deferred", "recording expiry deferred", "IP edge policy publication deferred"} {
+		logger.Warn(message, "direction", "PRIVATE", "mode", "PRIVATE", "error_type", "PRIVATE", "stage", "PRIVATE", "cause", "PRIVATE", "action", "PRIVATE")
+		if got.Message != message || strings.Contains(logRecord(got).String(), "PRIVATE") {
+			t.Fatalf("lost or unsafe diagnostic %+v", got)
+		}
+	}
+	logger.Warn("public ingress upstream failed", "stage", "dial", "cause", "refused", "address", "PRIVATE")
+	if got.ErrorType != "refused" || wireAttrs(t, logRecord(got).Attributes)["frontiercloud.stage"].GetStringValue() != "dial" {
+		t.Fatalf("missing ingress failure category %+v", got)
+	}
+	for _, path := range []string{"/api/v1/media/catalog/media", "/api/v1/media/playback", "/internal/v1/heartbeat", "/internal/v1/host-ip-policy", "/internal/v1/host-port-observation", "/internal/v1/certificate"} {
+		if safeRoute(path) != path || strings.Contains(safeRoute(path+"?key=PRIVATE"), "PRIVATE") {
+			t.Fatal(path)
+		}
+	}
+}
+
+func TestOperationalCountersStayOnTheirEvents(t *testing.T) {
+	var got Event
+	logger := slog.New(Handler(slog.NewJSONHandler(io.Discard, nil), func(e Event) { got = e }))
+	for _, tc := range []struct {
+		message, key    string
+		value           any
+		probes, dropped int64
+	}{
+		{"node control probe failed", "failed_attempts", 1, 1, 0},
+		{"node control probe recovered", "failed_attempts", 113, 113, 0},
+		{"peer revocation acknowledged", "failed_attempts", 8, 8, 0},
+		{"Host observation delivery failed", "count", 2, 0, 2},
+		{"Host observation receiver disconnected", "dropped", 5, 0, 5},
+		{"Host observation delivery recovered", "dropped", 6, 0, 6},
+		{"Host observation delivery recovered", "failed_attempts", 31, 0, 0},
+		{"node control probe recovered", "failed_attempts", "PRIVATE", 0, 0},
+		{"request_completed", "count", 12345, 0, 0},
+		{"Host observation delivery failed", "count", -1, 0, 0},
+	} {
+		logger.Info(tc.message, tc.key, tc.value, "relationship_id", "PRIVATE")
+		record := logRecord(got)
+		attrs := wireAttrs(t, record.Attributes)
+		if record.Body.GetStringValue() != tc.message || attrs["frontiercloud.failed_attempts"].GetIntValue() != tc.probes || attrs["frontiercloud.dropped"].GetIntValue() != tc.dropped || strings.Contains(record.String(), "PRIVATE") {
+			t.Fatalf("unsafe control counters: %+v", record)
+		}
+	}
+}

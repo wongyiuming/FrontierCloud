@@ -36,8 +36,10 @@ func (s *Service) DeleteGlobal(ctx context.Context, paths []string, a store.Admi
 		if strings.HasPrefix(name, "lyrics") {
 			return result, ErrPath
 		}
-		directory := !managedObject(name, false)
-		if !managedObject(name, directory) {
+		// A category has one file depth. A permitted directory scope
+		// therefore matches either a leaf or its descendants, never both.
+		directory := managedObject(name, true)
+		if !directory && !managedObject(name, false) {
 			return result, ErrPath
 		}
 		items = append(items, store.DeleteItem{Path: name, Directory: directory})

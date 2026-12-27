@@ -154,6 +154,35 @@ for (const failure of ['network', 'status', 'truncated']) {
     assert.equal(list.textContent, 'Unable to load tracks. Reload the page to retry.');
 }
 
+{
+    const p = playerContext(async () => p.requests.length === 1
+        ? new Response(null, {status: 503, headers: {'Retry-After': '30'}})
+        : Response.json({play_score: 1}));
+    p.context.playbackSessionId = 'session';
+    p.run("resetPlaybackAccounting(currentMediaList[0]); art.duration = 10; art.video = {paused:false, currentTime:0, readyState:4}; accountPlaybackTime()");
+    const tick = async (seconds, expression) => {
+        p.advance(seconds * 1000);
+        await p.run(expression + '; reportValidPlayback()');
+    };
+    await tick(1, 'art.video.currentTime = 2');
+    for (let i = 0; i < 6; i++) await tick(1, 'art.video.readyState = 2');
+    await tick(1, 'art.video.readyState = 4');
+    await tick(1, 'art.video.currentTime = 2');
+    await tick(1, 'art.video.seeking = true; art.video.currentTime = 5');
+    await tick(1, 'art.video.seeking = false');
+    assert.equal(p.run('playbackState.accumulated'), 1,
+        'buffering, frozen frames and seeking cannot satisfy the listening threshold');
+    assert.equal(p.requests.length, 0);
+    for (let i = 0; i < 4; i++) await tick(1, 'art.video.currentTime += 1');
+    assert.equal(p.requests.length, 1);
+    assert.equal(JSON.parse(p.requests[0].options.body).played_seconds, 5);
+    for (let i = 0; i < 29; i++) await tick(1, 'art.video.currentTime = 9');
+    assert.equal(p.requests.length, 1, 'respect Retry-After during playback');
+    await tick(1, 'art.video.currentTime = 9');
+    assert.equal(p.requests.length, 2);
+    assert.equal(p.run('playbackState.reported'), true);
+}
+
 function nativePlayer() {
     const p = playerContext(async () => new Response('unused'));
     const notices = [];

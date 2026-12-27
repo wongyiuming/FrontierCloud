@@ -48,6 +48,8 @@ services:
     pids_limit: 32
     mem_limit: 64m
     restart: unless-stopped
+    logging: *service-logging
+
   secrets-init:
     build:
       context: .

@@ -36,7 +36,7 @@ const destinations = [
 const alerts = [], requests = [], transfers = [], results = [], links = [];
 const base = '/api/v1/media/admin';
 const uploadID = 'a'.repeat(32), mediaID = 'b'.repeat(64);
-let nextTicket = {}, fileNames = [], failedWrite = false, failedFinalize = false, pending;
+let nextTicket = {}, fileNames = [], failedWrite = false, failedFinalize = false, cancelReply = {status: 'ok'}, pending;
 const context = {
     document: {getElementById: node, querySelectorAll: () => [], createElement(tag) {
         const element = new Element();
@@ -76,7 +76,7 @@ const context = {
             if (failedFinalize) throw new Error('not published');
             return pending;
         }
-        if (url.endsWith('/cancel')) return {status: 'ok'};
+        if (url.endsWith('/cancel')) return cancelReply;
         throw new Error('unexpected endpoint ' + url);
     },
     async fetch(raw, options) {
@@ -157,6 +157,16 @@ failedFinalize = true;
 await context.runUploadTask([file]);
 assert.equal(results.at(-1)[1], 'error');
 assert.ok(requests.at(-1).url.endsWith('/cancel'));
+cancelReply = {status: 'complete', media_id: mediaID, path: pending.path};
+await context.runUploadTask([file]);
+assert.equal(results.at(-1)[1], 'ok', 'recover when both the write and finalize responses were lost');
+cancelReply.media_id = 'e'.repeat(64);
+await context.runUploadTask([file]);
+assert.equal(results.at(-1)[1], 'error', 'never accept a different object during cancellation');
+cancelReply.media_id = mediaID;
+cancelReply.path = 'music/other/other.mp3';
+await context.runUploadTask([file]);
+assert.equal(results.at(-1)[1], 'error', 'never accept a different path during cancellation');
 context.navigator.onLine = false;
 await context.runUploadTask([file]);
 assert.match(alerts.pop(), /离线/);

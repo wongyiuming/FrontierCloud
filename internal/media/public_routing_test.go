@@ -274,6 +274,12 @@ func TestNativeDeliveryFollowsAppliedRelationWithoutFallback(t *testing.T) {
 		}
 		peer, admission := network.WithPublicAdmission(peer)
 		defer admission.Abort()
+		if _, err := svc.Delivery(peer, name, resourceID, "", "", false, true); !errors.Is(err, node.ErrCapability) {
+			t.Fatal("ingress-only peer received a media capability", err)
+		}
+		if _, err := db.Database().Exec("UPDATE node_relationships SET summary=? WHERE relationship_id=?", `{"public_ingress_candidate_origin":"https://entry.test","capabilities":["public-ingress-proxy-v1","media-v2"]}`, relation.ID); err != nil {
+			t.Fatal(err)
+		}
 		result, err := svc.Delivery(peer, name, resourceID, "", "", false, true)
 		if err != nil || !strings.HasPrefix(result.Redirect, selected.PublicOrigin+"/internal/v1/media/"+objectID+"?token=") || result.Relay != "" || result.Stream != nil {
 			t.Fatal("peer-local route did not use the selected origin", err)

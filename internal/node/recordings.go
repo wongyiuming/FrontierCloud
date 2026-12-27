@@ -21,10 +21,7 @@ func (s *Service) RecordingCapability(ctx context.Context, v store.Recording, m 
 	if e != nil {
 		return "", e
 	}
-	if rel.State != "active" || rel.Direction != "downstream" || rel.PeerID != v.MemberID || rel.Protocol != protocol.Version {
-		return "", ErrCapability
-	}
-	credential, e := s.identity.vault.Unseal(rel.Credential)
+	credential, e := s.operationCredential(rel, v.MemberID, "recordings-v2")
 	if e != nil {
 		return "", ErrCapability
 	}

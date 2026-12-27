@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
@@ -26,9 +27,20 @@ func (r *Repository) legacySelectedIngress(ctx context.Context, q queryer, ident
 	return ingress, nil
 }
 
+// Use the same heartbeat for liveness and operation selection. Disabled
+// storage-v2 excludes media writes, not the peer's other operations.
+func uploadPeer(ctx context.Context, q queryer, id, lock string, now int64) (store.Relationship, bool, error) {
+	rel, err := scanRelation(q.QueryRowContext(ctx, "SELECT "+relationColumns+" FROM node_relationships WHERE relationship_id=?"+lock, id))
+	if err != nil || rel.State != "active" || rel.Status != "online" || rel.LastHeartbeat <= 0 || now < rel.LastHeartbeat || now-rel.LastHeartbeat >= 120 {
+		return rel, false, err
+	}
+	_, err = protocol.NegotiateCapabilities(rel.Summary, "storage-v2")
+	return rel, err == nil, nil
+}
+
 // Upload capabilities address the paired control origin. Reject mismatches
 // between the transport policy and the selected member.
-func (r *Repository) checkLegacySelectedTransport(ctx context.Context, q queryer, identity store.NodeIdentity, ingress store.PublicIngress, member store.StorageMember, lock string) error {
+func (r *Repository) checkLegacySelectedTransport(ctx context.Context, q queryer, identity store.NodeIdentity, ingress store.PublicIngress, member store.StorageMember, lock string, now int64) error {
 	policy, err := r.nativeTransport(ctx, q, identity, ingress, member.ID, lock)
 	if err != nil {
 		return err
@@ -42,12 +54,11 @@ func (r *Repository) checkLegacySelectedTransport(ctx context.Context, q queryer
 	if member.RelationshipID == nil {
 		return store.ErrNodeState
 	}
-	var endpoint string
-	var version, credentialBytes int
-	if err := q.QueryRowContext(ctx, "SELECT peer_endpoint,protocol,LENGTH(credential) FROM node_relationships WHERE relationship_id=?"+lock, *member.RelationshipID).Scan(&endpoint, &version, &credentialBytes); err != nil {
+	rel, ready, err := uploadPeer(ctx, q, *member.RelationshipID, lock, now)
+	if err != nil {
 		return err
 	}
-	if version != protocol.Version || credentialBytes == 0 {
+	if !ready || rel.Protocol != protocol.Version || len(rel.Credential) == 0 {
 		return store.ErrNodeState
 	}
 	if policy.Revision == 0 {
@@ -59,7 +70,7 @@ func (r *Repository) checkLegacySelectedTransport(ctx context.Context, q queryer
 	if policy.State != "applied" || policy.AppliedTransport != member.Transport || policy.ConfiguredTransport != member.Transport {
 		return nodeConflict("selected node transport requires the versioned upload protocol")
 	}
-	if member.Transport == "Direct" && policy.AppliedOrigin != endpoint {
+	if member.Transport == "Direct" && policy.AppliedOrigin != rel.Endpoint {
 		return nodeConflict("selected node resource origin requires the versioned upload protocol")
 	}
 	return nil
@@ -83,5 +94,5 @@ func (r *Repository) LegacySelectedUploadReady(ctx context.Context, memberID str
 	if err != nil {
 		return err
 	}
-	return r.checkLegacySelectedTransport(ctx, r.db, identity, ingress, member, "")
+	return r.checkLegacySelectedTransport(ctx, r.db, identity, ingress, member, "", time.Now().Unix())
 }

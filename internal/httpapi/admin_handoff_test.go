@@ -34,7 +34,7 @@ func (c *handoffCache) Delete(_ context.Context, key string) error {
 	return nil
 }
 func (c *handoffCache) TakeTemporary(context.Context, string) (string, error) { return "", nil }
-func (c *handoffCache) PutTemporary(context.Context, string, string, int) (bool, error) {
+func (c *handoffCache) PutTemporary(context.Context, string, string, string, string, int) (bool, error) {
 	return false, errors.New("unsupported")
 }
 func (c *handoffCache) SaveSession(_ context.Context, key string, value map[string]string, _ int) error {
@@ -51,7 +51,7 @@ func (c *handoffCache) Session(_ context.Context, key string) (map[string]string
 func (c *handoffCache) Refresh(context.Context, string, int) (bool, error)         { return true, nil }
 func (c *handoffCache) RotationLock(context.Context, string, int) (bool, error)    { return false, nil }
 func (c *handoffCache) RotationUnlock(context.Context, string) error               { return nil }
-func (c *handoffCache) ReplaceSessions(context.Context, string, string, int) error { return nil }
+func (c *handoffCache) ReplaceSessions(context.Context, string, string, string, int) error { return nil }
 
 func TestHandoffHTTPDirectManagementAndAuthenticatedIngress(t *testing.T) {
 	router, db, dir, public, _ := mediaLeaseFixture(t, true)

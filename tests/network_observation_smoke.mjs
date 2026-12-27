@@ -19,7 +19,7 @@ assert(!diagnosticsScript.includes(continuous));
 
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 const urls = Array.from({length: 6}, (_, i) => `stun:storage-${i}.fixture.test:${3478+i}`);
-function harness(embedded, sharedLocks, stallReport = false, hidden = false, configured = [...urls, urls[0]]) {
+function harness(embedded, sharedLocks, stallReport = false, hidden = false, configured = [...urls, urls[0]], shared = null) {
     const peers = [], reports = [], timers = new Map(), events = new Map();
     let timerId = 0, live = 0, maximumLive = 0;
     const window = {dispatchEvent() {}, addEventListener(name, fn) {events.set(name, fn);}};
@@ -48,6 +48,10 @@ function harness(embedded, sharedLocks, stallReport = false, hidden = false, con
         setTimeout(fn, ms) {const id = ++timerId; timers.set(id, {fn, ms}); return id;},
         clearTimeout(id) {timers.delete(id);},
     };
+    if (shared) {
+        window.localStorage = shared.storage;
+        context.Date = class extends Date { static now() { return shared.now; } };
+    }
     function fire(ms) {const item = [...timers].find(([,value]) => value.ms === ms); assert.ok(item, `missing ${ms} timer`); timers.delete(item[0]); item[1].fn();}
     vm.runInNewContext(script, context);
     return {context, peers, reports, timers, events, fire, maximum: () => maximumLive};
@@ -140,6 +144,51 @@ assert.equal(first.peers.length, 1); assert.equal(second.peers.length, 0);
 second.fire(45000); await flush(); assert.equal(second.peers.length, 0, 'repeat tick cannot bypass origin lease');
 first.events.get('pagehide')(); await flush(); second.fire(45000); await flush();
 assert.equal(second.peers.length, 1, 'lease releases after navigation'); second.events.get('pagehide')(); await flush();
+
+// Refreshes and new tabs can acquire an already released lock. They must
+// still honor the last complete sweep's cooldown without sharing identities.
+for (const lock of [locks, undefined]) {
+    const store = new Map();
+    const shared = {now: 1700000000000, storage: {
+        setItem: (key, value) => store.set(key, value), getItem: key => store.get(key),
+    }};
+    const open = () => harness(true, lock, false, false, [urls[0]], shared);
+    const original = open();
+    await flush();
+    original.peers[0].candidate('198.51.100.1');
+    original.peers[0].complete(); await flush();
+    original.fire(250); await flush();
+    shared.now += 5000;
+    original.fire(3000); await flush();
+    assert.equal(original.reports.length, 1);
+    assert.deepEqual([...store], [['frontiercloud-stun-next-check', '1700000050']]);
+    assert.equal(held, false);
+    original.events.get('pagehide')();
+    shared.now += 6000;
+    const refreshed = open(), another = open();
+    await flush();
+    assert.equal(refreshed.peers.length + another.peers.length, 0);
+    assert.equal(refreshed.reports.length + another.reports.length, 0);
+    shared.now += 39000;
+    refreshed.fire(39000); await flush();
+    assert.equal(refreshed.peers.length, 1);
+    refreshed.events.get('pagehide')(); await flush();
+    another.events.get('pagehide')();
+    const interrupted = open();
+    await flush();
+    assert.equal(interrupted.peers.length, 0, 'navigation during an active round keeps the cooldown');
+    interrupted.events.get('pagehide')();
+}
+{
+    const unavailable = () => { throw new Error('storage denied'); };
+    const h = harness(true, locks, false, false, [], {now: 1700000000000,
+        storage: {getItem: unavailable, setItem: unavailable}});
+    await flush();
+    assert.equal(h.reports.length, 1);
+    h.fire(45000); await flush();
+    assert.equal(h.reports.length, 2, 'storage denial retains per-page scheduling');
+    h.events.get('pagehide')();
+}
 
 // A persisted page restores serial probing without duplicating timers or origin leases.
 const restored = harness(true, locks);

@@ -33,8 +33,8 @@ var nodeIdentifier = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var resourceIdentifier = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 // Preserve the sanitized HTTP-status diagnostic while allowing typed recovery.
-var ErrRemoteNotFound = errors.New("node control HTTP 404")
-var ErrRemoteConflict = errors.New("node control HTTP 409")
+var ErrRemoteNotFound = &controlFailure{"node control HTTP 404", "not_found"}
+var ErrRemoteConflict = &controlFailure{"node control HTTP 409", "conflict"}
 
 // ErrMediaRangeUnavailable permits bounded metadata retries without disclosing
 // the peer address or capability from an underlying transport error.
@@ -384,7 +384,7 @@ func (t *Transport) Request(ctx context.Context, origin, route, method string, v
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, errors.New("node control HTTPS request failed")
+		return nil, classifyControlFailure(err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
@@ -394,7 +394,7 @@ func (t *Transport) Request(ctx context.Context, origin, route, method string, v
 		if response.StatusCode == http.StatusConflict {
 			return nil, ErrRemoteConflict
 		}
-		return nil, fmt.Errorf("node control HTTP %d", response.StatusCode)
+		return nil, controlStatusFailure(response.StatusCode)
 	}
 	limit := int64(MaxControlBytes)
 	if u.Path == HostPolicyPath && method == http.MethodPost {
@@ -408,7 +408,7 @@ func (t *Transport) Request(ctx context.Context, origin, route, method string, v
 func readNodeResponse(body io.Reader, limit int64) (map[string]any, error) {
 	raw, err := io.ReadAll(io.LimitReader(body, limit+1))
 	if err != nil {
-		return nil, errors.New("node control response interrupted")
+		return nil, &controlFailure{"node control response interrupted", networkCause(err)}
 	}
 	if int64(len(raw)) > limit {
 		return nil, errors.New("node control response too large")

@@ -13,6 +13,18 @@ import (
 
 var ErrCapability = errors.New("resource capability invalid or expired")
 
+// Select from the authenticated relationship snapshot. Reachability is not
+// required for an operation that the peer has already advertised.
+func (s *Service) operationCredential(relation store.Relationship, owner, operation string) (string, error) {
+	if relation.Direction != "downstream" || relation.State != "active" || relation.Protocol != protocol.Version || relation.PeerID != owner {
+		return "", ErrCapability
+	}
+	if _, err := protocol.NegotiateCapabilities(relation.Summary, operation); err != nil {
+		return "", ErrCapability
+	}
+	return s.identity.vault.Unseal(relation.Credential)
+}
+
 func (s *Service) MediaCapability(ctx context.Context, id, owner, objectID, resourceID, requestID, traceID string, publicPlayback bool) (string, error) {
 	node, err := s.repo.ReadIdentity(ctx)
 	if err != nil {
@@ -22,10 +34,10 @@ func (s *Service) MediaCapability(ctx context.Context, id, owner, objectID, reso
 	if err != nil {
 		return "", err
 	}
-	if node.Role != "Master" || relation.Direction != "downstream" || relation.State != "active" || relation.Protocol != protocol.Version || relation.PeerID != owner {
+	if node.Role != "Master" {
 		return "", ErrCapability
 	}
-	credential, err := s.identity.vault.Unseal(relation.Credential)
+	credential, err := s.operationCredential(relation, owner, "media-v2")
 	if err != nil {
 		return "", ErrCapability
 	}
@@ -102,10 +114,10 @@ func (s *Service) StorageCapability(ctx context.Context, v store.UploadReservati
 	if err != nil {
 		return "", err
 	}
-	if row.Role != "Master" || relation.State != "active" || relation.Direction != "downstream" || relation.PeerID != v.MemberID || relation.Protocol != protocol.Version {
+	if row.Role != "Master" {
 		return "", ErrCapability
 	}
-	credential, err := s.identity.vault.Unseal(relation.Credential)
+	credential, err := s.operationCredential(relation, v.MemberID, "storage-v2")
 	if err != nil {
 		return "", ErrCapability
 	}

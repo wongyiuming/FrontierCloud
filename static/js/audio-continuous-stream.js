@@ -65,28 +65,12 @@
         return entries;
     }
 
-    function compatibleIndices() {
-        const result = [];
-        for (let index = 0; index < (currentMediaList?.length || 0); index += 1) {
-            if (streamCompatible(currentMediaList[index])) result.push(index);
-        }
-        return result;
-    }
-
-    function cyclicOrder(startIndex) {
-        const indices = compatibleIndices();
-        if (!indices.length) return [];
-        const startAt = indices.indexOf(startIndex);
-        if (startAt < 0) return indices;
-        return [...indices.slice(startAt), ...indices.slice(0, startAt)];
-    }
-
-    function nextCompatibleIndex(fromIndex, direction) {
-        const length = currentMediaList?.length || 0;
+    function nextCompatibleIndex(fromIndex, direction, entries = currentMediaList) {
+        const length = entries?.length || 0;
         if (!length) return null;
         for (let offset = 1; offset <= length; offset += 1) {
             const index = (fromIndex + direction * offset + length * 2) % length;
-            if (streamCompatible(currentMediaList[index])) return index;
+            if (streamCompatible(entries[index])) return index;
         }
         return null;
     }
@@ -96,20 +80,18 @@
     // Larger or unknown-length files keep the normal rolling MSE reader.
     const preloads = new Map();
 
-    function forgetPreload(media) {
-        const item = preloads.get(media);
+    function forgetPreload(key) {
+        const item = preloads.get(key);
         if (!item) return;
         window.clearTimeout(item.timer);
-        preloads.delete(media);
+        preloads.delete(key);
         if (item.pending && !item.pending.locked) void item.pending.cancel().catch(() => {});
     }
 
     function keepPreloads(current, next) {
-        for (const [media, item] of preloads) {
-            if ((media !== current && media !== next) || item.expires <= Date.now()
-                || media.url !== item.url || mediaIdentity(media) !== item.identity || media.size_bytes !== item.bytes.length) {
-                forgetPreload(media);
-            }
+        const active = mediaSourceKey(current), upcoming = mediaSourceKey(next);
+        for (const [key, item] of preloads) {
+            if ((key !== active && key !== upcoming) || item.expires <= Date.now()) forgetPreload(key);
         }
     }
 
@@ -117,7 +99,7 @@
 
     function canPreload(media) {
         const size = media?.size_bytes;
-        if (!Number.isSafeInteger(size) || size <= 0 || preloads.has(media)) return false;
+        if (!Number.isSafeInteger(size) || size <= 0 || preloads.has(mediaSourceKey(media))) return false;
         let available = PRELOAD_MAX_BYTES;
         for (const item of preloads.values()) available -= item.bytes.length;
         return size <= available;
@@ -129,10 +111,10 @@
         const lifetime = audioPreloadLifetime(response.headers);
         if (!lifetime) return null;
         const bytes = new Uint8Array(media.size_bytes);
-        const item = {bytes, headers: response.headers, url: media.url, identity: mediaIdentity(media),
-            expires: Date.now() + lifetime, ready: false};
-        preloads.set(media, item);
-        const discard = () => { if (preloads.get(media) === item) forgetPreload(media); };
+        const key = mediaSourceKey(media);
+        const item = {bytes, headers: response.headers, expires: Date.now() + lifetime, ready: false};
+        preloads.set(key, item);
+        const discard = () => { if (preloads.get(key) === item) forgetPreload(key); };
         item.timer = window.setTimeout(discard, lifetime);
         const reader = response.body.getReader();
         let offset = 0;
@@ -170,11 +152,17 @@
         return item;
     }
 
-    function bufferedResponse(item) {
+    function bufferedResponse(item, offset = 0) {
         const body = item.pending || new ReadableStream({
-            start(controller) { controller.enqueue(item.bytes); controller.close(); },
+            start(controller) { controller.enqueue(item.bytes.subarray(offset)); controller.close(); },
         });
-        return {ok: true, headers: item.headers, body};
+        if (!offset) return {ok: true, headers: item.headers, body};
+        // An open Range over a complete page buffer is a view of the same
+        // bytes. Leave the full response headers and expiry untouched.
+        const headers = new Headers(item.headers);
+        headers.set('Content-Length', String(item.bytes.length - offset));
+        headers.set('Content-Range', `bytes ${offset}-${item.bytes.length - 1}/${item.bytes.length}`);
+        return {ok: true, headers, body};
     }
 
     function skippedBetween(fromIndex, toIndex) {
@@ -230,8 +218,6 @@
         const media = currentMediaList?.[index];
         if (!media || !art) return;
 
-        accountPlaybackTime();
-        void reportValidPlayback();
         currentIndex = index;
         resetPlaybackAccounting(media);
         setPlaylistActive(index);
@@ -432,10 +418,8 @@
     }
 
     class ContinuousAudioSession {
-        constructor(startIndex, options = {}) {
+        constructor(options = {}) {
             this.generation = ++sessionGeneration;
-            this.order = cyclicOrder(startIndex);
-            this.orderPosition = 0;
             this.mediaSource = new MediaSource();
             this.objectUrl = URL.createObjectURL(this.mediaSource);
             this.sourceBuffer = null;
@@ -445,7 +429,6 @@
             this.appendPromise = null;
             this.closed = false;
             this.fetchController = new AbortController();
-            this.startIndex = startIndex;
             this.lastPrunedBefore = 0;
             this.quotaWaitCount = 0;
             this.seekTimer = null;
@@ -458,7 +441,6 @@
                 ? {seekSeconds: Math.min(seekSeconds, duration), totalBytes, duration}
                 : null;
             this.initialSeekConsumed = false;
-            this.resumeAfterSeek = Boolean(options.resumeAfterSeek);
         }
 
         owns(player) {
@@ -501,6 +483,8 @@
             if (!art?.video || !this.activeSegment) return;
             const next = Number(value);
             if (!Number.isFinite(next)) return;
+            window.clearTimeout(this.seekTimer);
+            const segment = this.activeSegment;
             const duration = this.localDuration();
             const local = duration > 0 ? Math.min(duration, Math.max(0, next)) : Math.max(0, next);
             const origin = Number(this.activeSegment.localOffset) || 0;
@@ -511,7 +495,10 @@
                     const low = ranges.start(index);
                     const high = ranges.end(index);
                     if (target >= low && target < high) {
-                        art.video.currentTime = Math.min(high - 0.01, Math.max(low, target));
+                        const pending = Number.isFinite(segment.pendingSeekGlobal);
+                        segment.pendingSeekLocal = segment.pendingSeekGlobal = null;
+                        art.video.currentTime = Math.max(low, Math.min(high - 0.01, target));
+                        if (pending && art.playRequested) void art.play();
                         return;
                     }
                 }
@@ -525,30 +512,30 @@
                 seekSeconds: local,
                 totalBytes,
                 duration,
-                resumeAfterSeek: Boolean(art.playing),
                 preserveBusinessState: true,
             };
-            window.clearTimeout(this.seekTimer);
             this.seekTimer = window.setTimeout(() => {
-                if (this.closed || session !== this) return;
+                if (this.closed || session !== this || this.activeSegment !== segment) return;
                 void startContinuous(this.activeSegment.index, restart);
             }, SEEK_RESTART_DELAY_MS);
         }
 
         preloadNext() {
-            if (this.closed || session !== this || !this.activeSegment || this.prefetch) return;
+            if (this.closed || session !== this || !this.activeSegment) return;
             const index = this.activeSegment.index;
             const media = currentMediaList[index], next = currentMediaList[nextCompatibleIndex(index, 1)];
             keepPreloads(media, next);
-            if (!preloads.has(media) || !next || !canPreload(next)) return;
-            const signal = this.fetchController.signal;
+            const key = mediaSourceKey(next);
+            if (this.prefetch?.key === key) return;
+            this.prefetch?.controller.abort();
+            if (!preloads.has(mediaSourceKey(media)) || !next || !canPreload(next)) return;
             // Speculation has lower network priority and never reports an
             // error over the currently playing song.
-            const task = {media: next};
+            const task = {key, controller: new AbortController()};
             this.prefetch = task;
-            task.done = fetch(next.url, {credentials: 'same-origin', priority: 'low', signal})
+            task.done = fetch(next.url, {credentials: 'same-origin', priority: 'low', signal: task.controller.signal})
                 .then(response => {
-                    if (this.closed || session !== this || !bufferTrack(next, response)) {
+                    if (this.closed || session !== this || task.controller.signal.aborted || !bufferTrack(next, response)) {
                         return response.body?.cancel();
                     }
                 }).catch(() => {}).finally(() => {
@@ -563,8 +550,8 @@
             // Reuse only a retained beginning of this exact catalog item.
             // A pruned or partial track must restart through its authorized URL.
             for (const segment of this.segments) {
-                if (segment.index !== index || segment.source !== media.url || segment.rangeStart
-                    || segment.identity !== mediaIdentity(media) || Number.isFinite(segment.pendingSeekGlobal)) continue;
+                if (segment.index !== index || segment.rangeStart || segment.sourceKey !== mediaSourceKey(media)
+                    || Number.isFinite(segment.pendingSeekGlobal)) continue;
                 for (let i = 0; i < video.buffered.length; i++) {
                     if (segment.start < video.buffered.start(i) || segment.start >= video.buffered.end(i)) continue;
                     window.clearTimeout(this.seekTimer);
@@ -578,6 +565,34 @@
                 }
             }
             return false;
+        }
+
+        applyPendingSeek(segment) {
+            if (!Number.isFinite(segment.pendingSeekGlobal) || segment !== this.activeSegment
+                || this.closed || session !== this) return;
+            const video = art?.video;
+            const ranges = video?.buffered;
+            if (!ranges?.length) return;
+            // The byte-to-time estimate can exceed the final decoded frame.
+            // Only a complete response proves that no later frames can arrive.
+            const target = segment.end === null ? segment.pendingSeekGlobal
+                : Math.min(segment.pendingSeekGlobal, segment.end - 0.01);
+            for (let i = 0; i < ranges.length; i++) {
+                const low = ranges.start(i), high = ranges.end(i);
+                if (target < low || target >= high) continue;
+                segment.pendingSeekLocal = segment.pendingSeekGlobal = null;
+                video.currentTime = Math.max(low, Math.min(high - 0.01, target));
+                art._syncTime?.();
+                art._syncBuffered?.();
+                if (art.playRequested) void art.play();
+                return;
+            }
+            // A low bitrate can place the aligned decode start more than one
+            // MSE window before the target. Advance silently to free capacity.
+            const tail = ranges.end(ranges.length - 1);
+            if (target >= tail && tail - video.currentTime >= MAX_BUFFER_AHEAD_SECONDS) {
+                video.currentTime = tail - 0.01;
+            }
         }
 
         syncBufferedUi(player) {
@@ -611,6 +626,7 @@
             if (this.closed || session !== this || this.generation !== sessionGeneration) throw new Error('stale session');
             const video = art?.video;
             if (!video) return;
+            const signal = this.reading?.controller.signal || this.fetchController.signal;
             await new Promise(resolve => {
                 let settled = false;
                 const finish = () => {
@@ -618,12 +634,12 @@
                     settled = true;
                     window.clearTimeout(timer);
                     video.removeEventListener('timeupdate', finish);
-                    this.fetchController.signal.removeEventListener('abort', finish);
+                    signal.removeEventListener('abort', finish);
                     resolve();
                 };
                 const timer = window.setTimeout(finish, 500);
                 video.addEventListener('timeupdate', finish, {once: true});
-                this.fetchController.signal.addEventListener('abort', finish, {once: true});
+                signal.addEventListener('abort', finish, {once: true});
             });
         }
 
@@ -631,6 +647,7 @@
             const initialTime = Number(art?.video?.currentTime) || 0;
             let waitForAdvance = quotaExceeded;
             while (!this.closed && session === this && this.generation === sessionGeneration) {
+                this.reading?.controller.signal.throwIfAborted();
                 await this.pruneBeforeActive();
                 const currentTime = Number(art?.video?.currentTime) || 0;
                 if (waitForAdvance && currentTime > initialTime + BOUNDARY_EPSILON) waitForAdvance = false;
@@ -655,7 +672,8 @@
 
         appendBufferOnce(chunk) {
             return this.serializeSourceBuffer(() => waitForEvent(this.sourceBuffer, 'updateend',
-                ['error', 'abort'], this.fetchController.signal, () => this.sourceBuffer.appendBuffer(chunk)));
+                ['error', 'abort'], this.reading?.controller.signal || this.fetchController.signal,
+                () => this.sourceBuffer.appendBuffer(chunk)));
         }
 
         async appendBytes(value) {
@@ -678,19 +696,84 @@
             throw new Error('stale session');
         }
 
+        reconcileCatalog(previous) {
+            // Segment offsets belong to MSE. Only their catalog positions
+            // change when the fresh listing replaces the session snapshot.
+            const positions = new Map();
+            currentMediaList.forEach((media, i) => positions.set(mediaIdentity(media), i));
+            const rebind = track => {
+                const media = previous[track.index];
+                const index = positions.get(mediaIdentity(media));
+                track.index = mediaSourceKey(media) === mediaSourceKey(currentMediaList[index]) ? index : -1;
+            };
+            const upcoming = this.activeSegment && previous[nextCompatibleIndex(this.activeSegment.index, 1, previous)];
+            this.segments.forEach(rebind);
+            if (this.reading) rebind(this.reading);
+            if (!this.activeSegment) return;
+
+            // Only a contiguous run around the active track can be reused
+            // for both forward playback and a manual jump to a previous track.
+            let tail = this.segments.indexOf(this.activeSegment);
+            let head = tail;
+            while (head > 0 && this.segments[head - 1].index === nextCompatibleIndex(this.segments[head].index, -1)) head--;
+            while (tail + 1 < this.segments.length
+                && this.segments[tail + 1].index === nextCompatibleIndex(this.segments[tail].index, 1)) tail++;
+            const stale = this.segments[tail + 1];
+            this.segments = this.segments.slice(head, tail + 1);
+            if (stale || (this.reading && !this.reading.segment
+                && this.reading.index !== this.nextAppendIndex())) this.cancelRead();
+            if (stale) this.trimLookahead(stale.start);
+            const next = currentMediaList[nextCompatibleIndex(this.activeSegment.index, 1)];
+            if (mediaSourceKey(upcoming) !== mediaSourceKey(next)) this.preloadNext();
+        }
+
+        trimLookahead(start) {
+            // Replace only the obsolete suffix. In sequence mode the next
+            // append must start at the retained tail, not the old group end.
+            this.trimming = this.serializeSourceBuffer(async () => {
+                const buffer = this.sourceBuffer;
+                buffer.abort();
+                const end = this.bufferedEnd();
+                if (end > start) {
+                    await waitForEvent(buffer, 'updateend', ['error', 'abort'],
+                        this.fetchController.signal, () => buffer.remove(start, end));
+                }
+                buffer.timestampOffset = start;
+            });
+            void this.trimming.then(() => {
+                this.trimming = null;
+                return this.ensureLookahead();
+            }).catch(error => this.fail(error));
+        }
+
         nextAppendIndex() {
-            if (!this.order.length) return null;
-            const index = this.order[this.orderPosition % this.order.length];
-            this.orderPosition = (this.orderPosition + 1) % this.order.length;
-            return index;
+            const tail = this.segments[this.segments.length - 1];
+            return tail ? nextCompatibleIndex(tail.index, 1) : currentIndex;
+        }
+
+        cancelRead() {
+            this.reading?.controller.abort();
+            void this.reading?.reader?.cancel().catch(() => {});
         }
 
         async appendTrack(index) {
-            const media = currentMediaList?.[index];
-            if (!media || !streamCompatible(media)) return false;
+            const request = {index, controller: new AbortController()};
+            this.reading = request;
+            try {
+                return await this.readTrack(request);
+            } catch (error) {
+                if (!request.controller.signal.aborted) throw error;
+                return false;
+            } finally {
+                this.reading = null;
+            }
+        }
+
+        async readTrack(request) {
+            const media = currentMediaList[request.index];
 
             let seek = null;
-            if (index === this.startIndex && this.initialSeek && !this.initialSeekConsumed) {
+            if (this.initialSeek && !this.initialSeekConsumed) {
                 this.initialSeekConsumed = true;
                 seek = seekRangePlan(
                     this.initialSeek.seekSeconds,
@@ -700,26 +783,26 @@
             }
 
             let response;
-            try {
-                const headers = seek?.rangeStart > 0 ? {Range: `bytes=${seek.rangeStart}-`} : undefined;
-                if (this.prefetch?.media === media && !headers) await this.prefetch.done;
-                if (this.closed || session !== this) return false;
-                keepPreloads(currentMediaList[currentIndex], currentMediaList[nextCompatibleIndex(currentIndex, 1)]);
-                const cached = !headers && preloads.get(media);
-                if (cached && (cached.ready || !cached.pending?.locked)) {
-                    response = bufferedResponse(cached);
-                } else {
-                    response = await fetch(media.url, {
-                        credentials: 'same-origin', headers, signal: this.fetchController.signal,
-                    });
-                    if (!headers && !this.closed && session === this) {
-                        const item = bufferTrack(media, response);
-                        if (item) response = bufferedResponse(item);
-                    }
+            const headers = seek?.rangeStart > 0 ? {Range: `bytes=${seek.rangeStart}-`} : undefined;
+            const key = mediaSourceKey(media);
+            if (this.prefetch?.key === key && !headers) await this.prefetch.done;
+            if (request.controller.signal.aborted) return false;
+            keepPreloads(currentMediaList[currentIndex], currentMediaList[nextCompatibleIndex(currentIndex, 1)]);
+            const cached = preloads.get(key);
+            if (cached && (cached.ready || (!headers && !cached.pending?.locked))) {
+                response = bufferedResponse(cached, seek?.rangeStart);
+            } else {
+                response = await fetch(media.url, {
+                    credentials: 'same-origin', headers, signal: request.controller.signal,
+                });
+                if (!headers && !request.controller.signal.aborted) {
+                    const item = bufferTrack(media, response);
+                    if (item) response = bufferedResponse(item);
                 }
-            } catch (error) {
-                if (this.closed || session !== this) return false;
-                throw error;
+            }
+            if (request.controller.signal.aborted) {
+                void response.body?.cancel().catch(() => {});
+                return false;
             }
             if (!response.ok || !response.body) {
                 throw new Error('audio response unavailable');
@@ -736,7 +819,7 @@
 
             const start = this.bufferedEnd();
             const segment = {
-                index,
+                index: request.index,
                 source: media.url,
                 identity: mediaIdentity(media),
                 start,
@@ -755,9 +838,12 @@
                 segment.durationHint = seek.duration;
                 latchPresentationDuration(segment, seek.duration);
             }
+            Object.defineProperty(segment, 'sourceKey', {value:key});
+            request.segment = segment;
             this.segments.push(segment);
             if (!this.activeSegment) this.activeSegment = segment;
             const reader = response.body.getReader();
+            request.reader = reader;
             let bytes = 0;
             let pending = [];
             let pendingBytes = 0;
@@ -791,21 +877,7 @@
                 if (undecodedBytes >= MAX_UNDECODED_BYTES) {
                     throw new Error('audio decoder made no progress within bounded input window');
                 }
-                if (Number.isFinite(segment.pendingSeekGlobal) && art?.video?.buffered?.length) {
-                    const target = segment.pendingSeekGlobal;
-                    for (let index = 0; index < art.video.buffered.length; index += 1) {
-                        const low = art.video.buffered.start(index);
-                        const high = art.video.buffered.end(index);
-                        if (target < low || target >= high) continue;
-                        art.video.currentTime = Math.min(high - 0.01, Math.max(low, target));
-                        segment.pendingSeekGlobal = null;
-                        segment.pendingSeekLocal = null;
-                        art._syncTime?.();
-                        art._syncBuffered?.();
-                        if (this.resumeAfterSeek) void art.play();
-                        break;
-                    }
-                }
+                this.applyPendingSeek(segment);
                 firstAppend = false;
             };
 
@@ -840,7 +912,7 @@
                     }
                     if (pendingBytes && Date.now() - pendingSince >= APPEND_MAX_WAIT_MS) await flush();
                 }
-                if (this.closed || session !== this) return false;
+                if (request.controller.signal.aborted) return false;
                 await flush();
                 if (responseLength && bytes !== responseLength) throw new Error('audio response length mismatch');
             } finally {
@@ -854,6 +926,7 @@
                 throw new Error('audio response produced no decodable frames');
             }
             segment.end = end;
+            this.applyPendingSeek(segment);
             segment.duration = Math.max(0, end - start);
             latchPresentationDuration(segment, segment.duration);
             art?._syncTime?.();
@@ -869,19 +942,12 @@
         async ensureLookahead() {
             if (this.appendPromise || this.closed || this.blockedError || session !== this) return this.appendPromise;
             this.appendPromise = (async () => {
-                let failures = 0;
-                while (!this.closed && session === this && this.futureSegmentCount() < LOOKAHEAD_TRACKS) {
+                while (!this.closed && session === this && !this.trimming && this.futureSegmentCount() < LOOKAHEAD_TRACKS) {
                     const index = this.nextAppendIndex();
                     if (index === null) break;
-                    const appended = await this.appendTrack(index);
-                    if (!appended) {
-                        failures += 1;
-                        if (failures >= Math.max(1, this.order.length)) break;
-                    } else {
-                        failures = 0;
-                    }
+                    await this.appendTrack(index);
                 }
-                if (!this.segments.length) throw new Error('no continuous audio track could be appended');
+                if (!this.closed && !this.segments.length) throw new Error('no continuous audio track could be appended');
             })();
             try {
                 await this.appendPromise;
@@ -929,6 +995,9 @@
             }
             if (candidate && candidate !== this.activeSegment) {
                 const previousIndex = this.activeSegment?.index ?? currentIndex;
+                // The player's duration refers to the active segment. Settle
+                // the outgoing track before handing that clock to its successor.
+                void reportValidPlayback();
                 this.activeSegment = candidate;
                 activateBusinessTrack(candidate.index, skippedBetween(previousIndex, candidate.index));
                 this.preloadNext();
@@ -990,9 +1059,11 @@
         stop() {
             if (this.closed) return;
             this.closed = true;
+            this.cancelRead();
             this.fetchController.abort();
-            for (const [media, item] of preloads) {
-                if (!item.ready) forgetPreload(media);
+            this.prefetch?.controller.abort();
+            for (const [key, item] of preloads) {
+                if (!item.ready) forgetPreload(key);
             }
             window.clearTimeout(this.seekTimer);
             if (session === this) {
@@ -1041,7 +1112,7 @@
             activeObjectUrl = null;
         }
 
-        const next = new ContinuousAudioSession(index, options);
+        const next = new ContinuousAudioSession(options);
         session = next;
         const media = currentMediaList[index];
         ++playerSwitchSequence;
@@ -1071,8 +1142,17 @@
     }
 
     applyMediaCatalog = function applyContinuousAudioCatalog(entries) {
+        const previous = currentMediaList;
+        const active = session;
         annotateCatalog(entries);
+        if (Array.isArray(entries) && !entries.length) {
+            active?.stop();
+            keepPreloads(null, null);
+        }
         legacy.applyMediaCatalog(entries);
+        if (active && active === session && entries === currentMediaList && previous !== entries) {
+            active.reconcileCatalog(previous);
+        }
         decoratePlaylist();
     };
 

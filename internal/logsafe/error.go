@@ -8,6 +8,10 @@ import (
 	"os"
 )
 
+// A transport may discard sensitive error detail before returning to
+// callers. Keep only the closed set of safe diagnostics across that boundary.
+type classified interface{ LogClass() string }
+
 func ErrorType(err error) string {
 	switch {
 	case err == nil:
@@ -22,7 +26,13 @@ func ErrorType(err error) string {
 		return "permission"
 	case errors.Is(err, os.ErrExist):
 		return "already_exists"
-	default:
-		return "internal"
 	}
+	var safe classified
+	if errors.As(err, &safe) {
+		switch reason := safe.LogClass(); reason {
+		case "connection", "dns", "tls", "protocol", "unavailable", "rate_limited", "conflict", "timeout", "cancelled", "not_found", "permission":
+			return reason
+		}
+	}
+	return "internal"
 }

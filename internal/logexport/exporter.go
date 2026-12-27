@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,10 +28,14 @@ type Exporter struct {
 	client                   *http.Client
 	local                    *slog.Logger
 	queue                    chan Event
-	dropped                  atomic.Uint64
+	queueFull                atomic.Uint64
 	stop, done               chan struct{}
 	cancel                   context.CancelFunc
 	closeOnce                sync.Once
+
+	// Only the delivery worker touches these counters.
+	rejected    uint64
+	lastFailure string
 }
 
 func Start(endpoint, dir, inline, role, instance string, local *slog.Logger) (*Exporter, error) {
@@ -60,7 +65,7 @@ func (e *Exporter) Emit(event Event) {
 	select {
 	case e.queue <- event:
 	default:
-		e.dropped.Add(1)
+		e.queueFull.Add(1)
 	}
 }
 
@@ -115,60 +120,75 @@ func (e *Exporter) run(ctx context.Context) {
 			e.flush(ctx, batch, true)
 			batch = batch[:0]
 		}
-		if e.dropped.Load() > 0 && time.Now().After(nextReport) {
-			e.local.Warn("OTLP log records dropped", "count", e.dropped.Swap(0))
+		if (e.queueFull.Load() > 0 || e.rejected > 0) && time.Now().After(nextReport) {
+			e.reportDrops()
 			nextReport = time.Now().Add(time.Minute)
 		}
 	}
 }
 
+// Never send collector errors back to that collector. Keep only the final
+// failed delivery category and aggregate counts, even during long outages.
+func (e *Exporter) reportDrops() {
+	overflow := e.queueFull.Swap(0)
+	e.local.Warn("OTLP log records dropped", "count", overflow+e.rejected, "queue_full", overflow, "last_delivery_failure", e.lastFailure)
+	e.rejected, e.lastFailure = 0, ""
+}
+
 func (e *Exporter) flush(ctx context.Context, batch []Event, retry bool) {
 	data, err := marshalBatch(batch, e.role, e.instance)
 	if err != nil {
-		e.dropped.Add(uint64(len(batch)))
+		e.rejected += uint64(len(batch))
+		e.lastFailure = "encoding"
 		return
 	}
-	rejected, again := e.post(ctx, data, len(batch))
+	rejected, again, reason := e.post(ctx, data, len(batch))
 	if retry && again {
 		select {
 		case <-time.After(time.Second):
-			rejected, _ = e.post(ctx, data, len(batch))
+			rejected, _, reason = e.post(ctx, data, len(batch))
 		case <-ctx.Done():
 		case <-e.stop:
 		}
 	}
-	e.dropped.Add(uint64(rejected))
+	if rejected > 0 {
+		e.rejected += uint64(rejected)
+		e.lastFailure = reason
+	}
 }
 
 // Only a transport failure or an OTLP retryable status can replay a batch.
 // A partial success has already committed records and must never be replayed.
-func (e *Exporter) post(ctx context.Context, data []byte, size int) (int, bool) {
+func (e *Exporter) post(ctx context.Context, data []byte, size int) (int, bool, string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.endpoint, bytes.NewReader(data))
 	if err != nil {
-		return size, false
+		return size, false, "request"
 	}
 	req.Header = e.headers.Clone()
 	req.Header.Set("Content-Type", "application/x-protobuf")
 	res, err := e.client.Do(req)
 	if err != nil {
-		return size, true
+		return size, true, "transport"
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
 	case 429, 502, 503, 504:
-		return size, true
+		return size, true, "http_" + strconv.Itoa(res.StatusCode)
 	case http.StatusOK:
 		const limit = 64 << 10
 		response, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 		if err != nil || len(response) > limit {
-			return size, false
+			return size, false, "invalid_response"
 		}
 		n, err := partialRejected(response)
 		if err != nil || n > int64(size) {
-			return size, false
+			return size, false, "invalid_response"
 		}
-		return int(n), false
+		if n > 0 {
+			return int(n), false, "partial_success"
+		}
+		return 0, false, ""
 	default:
-		return size, false
+		return size, false, "http_" + strconv.Itoa(res.StatusCode)
 	}
 }

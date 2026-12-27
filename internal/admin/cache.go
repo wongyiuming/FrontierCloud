@@ -14,13 +14,13 @@ type Cache interface {
 	ReserveAttempt(context.Context, string, int) (int64, error)
 	Delete(context.Context, string) error
 	TakeTemporary(context.Context, string) (string, error)
-	PutTemporary(context.Context, string, string, int) (bool, error)
+	PutTemporary(ctx context.Context, sessionKey, ownerHash, key, value string, ttl int) (bool, error)
 	SaveSession(context.Context, string, map[string]string, int) error
 	Session(context.Context, string) (map[string]string, error)
 	Refresh(context.Context, string, int) (bool, error)
 	RotationLock(context.Context, string, int) (bool, error)
 	RotationUnlock(context.Context, string) error
-	ReplaceSessions(context.Context, string, string, int) error
+	ReplaceSessions(ctx context.Context, current, oldHash, newHash string, ttl int) error
 }
 
 type RedisCache struct{ client *redis.Client }
@@ -30,6 +30,26 @@ func NewRedisCache(client *redis.Client) *RedisCache { return &RedisCache{client
 var attemptScript = redis.NewScript(`local count=redis.call('INCR',KEYS[1]); if redis.call('TTL',KEYS[1])<0 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return count`)
 var takeScript = redis.NewScript(`local value=redis.call('GET',KEYS[1]); if value then redis.call('DEL',KEYS[1]) end; return value`)
 var unlockScript = redis.NewScript(`if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end; return 0`)
+
+// A rotation publishes the key file before Redis reconciliation. A logout
+// or expiry in that interval must win. Never recreate the session hash.
+const requireIssuer = `
+if redis.call("HGET", KEYS[1], "credential_kind") ~= "persistent"
+    or redis.call("HGET", KEYS[1], "key_hash") ~= ARGV[1] then
+    return -1
+end
+`
+
+const retainInitiator = requireIssuer + `
+redis.call("HSET", KEYS[1], "key_hash", ARGV[2])
+return redis.call("EXPIRE", KEYS[1], ARGV[3])
+`
+
+var errIssuerEnded = errors.New("admin session is no longer current")
+var issueScript = redis.NewScript(requireIssuer + `
+if redis.call("SET", KEYS[2], ARGV[2], "EX", ARGV[3], "NX") then return 1 end
+return 0
+`)
 
 func (c *RedisCache) ReserveAttempt(ctx context.Context, key string, window int) (int64, error) {
 	return attemptScript.Run(ctx, c.client, []string{key}, window).Int64()
@@ -44,8 +64,15 @@ func (c *RedisCache) TakeTemporary(ctx context.Context, key string) (string, err
 	}
 	return value, err
 }
-func (c *RedisCache) PutTemporary(ctx context.Context, key, value string, ttl int) (bool, error) {
-	return c.client.SetNX(ctx, key, value, time.Duration(ttl)*time.Second).Result()
+func (c *RedisCache) PutTemporary(ctx context.Context, sessionKey, ownerHash, key, value string, ttl int) (bool, error) {
+	result, err := issueScript.Run(ctx, c.client, []string{sessionKey, key}, ownerHash, value, ttl).Int()
+	if err != nil {
+		return false, err
+	}
+	if result == -1 {
+		return false, errIssuerEnded
+	}
+	return result == 1, nil
 }
 func (c *RedisCache) SaveSession(ctx context.Context, key string, values map[string]string, ttl int) error {
 	pipe := c.client.TxPipeline()
@@ -72,7 +99,7 @@ func (c *RedisCache) RotationLock(ctx context.Context, token string, ttl int) (b
 func (c *RedisCache) RotationUnlock(ctx context.Context, token string) error {
 	return unlockScript.Run(ctx, c.client, []string{"admin:key:rotation-lock"}, token).Err()
 }
-func (c *RedisCache) ReplaceSessions(ctx context.Context, current, keyHash string, ttl int) error {
+func (c *RedisCache) ReplaceSessions(ctx context.Context, current, oldHash, newHash string, ttl int) error {
 	pipe := c.client.TxPipeline()
 	for _, pattern := range []string{"admin:session:*", "admin:temporary-key:*"} {
 		iter := c.client.Scan(ctx, 0, pattern, 200).Iterator()
@@ -85,13 +112,12 @@ func (c *RedisCache) ReplaceSessions(ctx context.Context, current, keyHash strin
 			return err
 		}
 	}
-	pipe.HSet(ctx, current, "key_hash", keyHash)
-	expires := pipe.Expire(ctx, current, time.Duration(ttl)*time.Second)
+	retained := pipe.Eval(ctx, retainInitiator, []string{current}, oldHash, newHash, ttl)
 	_, err := pipe.Exec(ctx)
 	if err != nil {
 		return err
 	}
-	if !expires.Val() {
+	if retained.Val() == int64(0) {
 		return errors.New("current session TTL not persisted")
 	}
 	return nil

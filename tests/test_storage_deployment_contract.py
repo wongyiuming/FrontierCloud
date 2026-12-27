@@ -1,12 +1,53 @@
 """Lightweight architecture guards; real Compose/network proof is external."""
+import json
+import os
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class StorageDeploymentContract(unittest.TestCase):
+    def test_log_rotation_is_explicit_for_every_service(self):
+        for filename in ("docker-compose.yaml", "docker-compose.storage.yaml"):
+            text = (ROOT / filename).read_text(encoding="utf-8")
+            services = re.split(r"^\S", text.split("\nservices:\n", 1)[1], maxsplit=1, flags=re.M)[0]
+            sections = re.split(r"^  ([a-z0-9-]+):\n", services, flags=re.M)
+            self.assertIn("host-port-monitor", sections)
+            for name, block in zip(sections[1::2], sections[2::2]):
+                with self.subTest(filename=filename, service=name):
+                    self.assertRegex(block, r"(?m)^    logging:")
+
+    @unittest.skipUnless(os.environ.get("FRONTIERCLOUD_TEST_COMPOSE_LOGGING") == "1",
+                         "real Compose parser runs on the development host")
+    def test_rendered_log_rotation(self):
+        with tempfile.TemporaryDirectory() as work:
+            for profile in ("site", "direct", "relay"):
+                site = profile == "site"
+                filename = "docker-compose.yaml" if site else "docker-compose.storage.yaml"
+                (Path(work) / filename).write_bytes((ROOT / filename).read_bytes())
+                host = "site.example.org" if site else "storage.example.org"
+                env = dict(os.environ, SERVER_NAME=host, TLS_ENABLED="true")
+                if not site:
+                    env.update(STORAGE_TRANSPORT=profile, STORAGE_PORT="443" if profile == "direct" else "8443",
+                               STORAGE_ENDPOINT="https://" + host + ("" if profile == "direct" else ":8443"))
+                output = subprocess.check_output(
+                    ["docker", "compose", "-p", "fc-log-check", "-f", filename, "config", "--format", "json"],
+                    cwd=work, env=env, timeout=20)
+                services = json.loads(output)["services"]
+                self.assertIn("host-port-monitor", services)
+                self.assertIn("web", services)
+                for name, config in services.items():
+                    with self.subTest(profile=profile, service=name):
+                        size, count = ("10m", "3") if site or name == "web" else ("5m", "2")
+                        self.assertEqual(config.get("logging"), {
+                            "driver": "json-file",
+                            "options": {"max-file": count, "max-size": size},
+                        })
+
     def test_builtin_http_edge_is_private_and_initialized_by_either_image(self):
         root = '/run/frontiercloud-edge'
         for name in ('Dockerfile', 'Dockerfile.gin', 'nginx/Dockerfile'):

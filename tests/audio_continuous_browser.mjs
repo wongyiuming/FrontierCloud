@@ -32,6 +32,17 @@ let outageUntil = 0;
 const expiry = process.argv.includes('--expiry');
 const tracks = (manual ? ['08','07'] : ['07','08']).map(id => ({type:'audio',title:id,media_id:id,resource_id:id,media_path:`music/test/${id}.mp3`,url:`/api/v1/media/stream?file_path=music%2Ftest%2F${id}.mp3&resource_id=${id}`,cover:'',has_lyrics:false}));
 const warmSwitch = process.argv.includes('--warm-switch');
+const seekEnd = process.argv.includes('--seek-end');
+if (seekEnd) {
+    assert(silent && !manual && !warmSwitch && !rapid && !disconnect && !stall, 'Use --silent --seek-end');
+    silence['07'] = silentFrames(7000);
+}
+const catalogRefresh = process.argv.includes('--catalog-refresh');
+if (catalogRefresh && !warmSwitch) {
+    assert(silent && !manual && !rapid && !disconnect && !stall, 'Use --silent --catalog-refresh');
+    silence['07'] = silentFrames(250);
+    silence['08'] = silentFrames(625);
+}
 if (warmSwitch) {
     assert(silent && !rapid, 'Use --silent --warm-switch');
     silence['07'] = silentFrames(7000);
@@ -234,7 +245,63 @@ try {
         await page.waitForFunction(() => currentIndex === 0 && art.video.currentTime > 0.05 && !art.video.paused);
     }
     await page.evaluate(() => { window.initialVideo = art.video; window.initialSource = art.video.currentSrc; });
-    if (lookaheadFailure) {
+    async function refresh(entries) {
+        await page.evaluate(list => {
+            window.previousList = currentMediaList;
+            applyMediaCatalog(list);
+        }, entries);
+        await page.waitForFunction(() => previousList !== currentMediaList);
+    }
+    if (seekEnd) {
+        await page.evaluate(() => {
+            art.pause();
+            art.currentTime = 130;
+            art.currentTime = 2;
+        });
+        await page.waitForTimeout(350);
+        assert(await page.evaluate(() => art.video.paused && art.video.currentSrc === initialSource
+            && Math.abs(art.currentTime - 2) < 0.05), 'the last pointer position must win');
+        await page.evaluate(() => { art.currentTime = 97; });
+        await page.waitForFunction(() => art.video.currentSrc !== initialSource && !art.video.seeking
+            && frontierCloudContinuousAudio.status().active_segment?.pendingSeekGlobal === null
+            && Math.abs(art.currentTime - 97) < 0.05, null, {timeout: 5000});
+        assert(await page.evaluate(() => art.video.paused), 'a paused seek must stay paused');
+        await page.evaluate(async () => { await art.play(); art.currentTime = art.duration; });
+        await page.waitForFunction(() => currentIndex === 1 && art.currentTime > 0.1
+            && !art.video.paused && !art.video.error, null, {timeout: 5000});
+        assert.deepEqual(errors, []);
+        console.log(JSON.stringify({seekEnd, requests, notices: await checkNotices()}));
+    } else if (catalogRefresh && !warmSwitch) {
+        const waitEnd = end => page.waitForFunction(expected => {
+            const state = frontierCloudContinuousAudio.status();
+            return state.buffered_tracks === 2 && Math.abs(art.video.buffered.end(0) - expected) < 0.01;
+        }, end, {timeout:5000});
+        await page.evaluate(() => art.pause());
+        await waitEnd(21);
+        const [a, b] = tracks;
+        await refresh([b, a]);
+        assert.equal(await page.evaluate(() => currentIndex), 1);
+        // Remove the future segment, then insert it again ahead of the loop.
+        // A correct sequence-mode trim preserves the current track and clock.
+        await refresh([a]);
+        await waitEnd(12);
+        await refresh([b, a]);
+        await waitEnd(21);
+        await page.evaluate(() => { art.video.currentTime = 5.85; return art.play(); });
+        await page.waitForFunction(() => art.video.currentTime > 6.2
+            && frontierCloudContinuousAudio.status().active_segment.start > 5.8);
+        const result = await page.evaluate(() => ({
+            bytes:frontierCloudContinuousAudio.status().active_segment.totalBytes,
+            selected:currentMediaList[currentIndex].media_id, displayed:art.title,
+            counted:playbackState.mediaId, sameSource:art.video === initialVideo && art.video.currentSrc === initialSource,
+        }));
+        assert.deepEqual(result, {bytes:silence['08'].length, selected:'08', displayed:'08', counted:'08', sameSource:true});
+        await refresh([]);
+        assert(await page.evaluate(() => art.video.paused && !art.video.hasAttribute('src')
+            && !frontierCloudContinuousAudio.status().active && !playbackState));
+        assert.deepEqual(errors, []);
+        console.log(JSON.stringify({catalogRefresh, result, notices:await checkNotices()}));
+    } else if (lookaheadFailure) {
         await page.waitForFunction(() => art.video.buffered.length && art.video.buffered.end(0) > 20);
         await page.evaluate(() => { art.currentTime = 18; });
         await page.waitForFunction(() => window.frontierCloudContinuousAudio.status().pipeline_error);
@@ -299,6 +366,7 @@ try {
     } else if (warmSwitch) {
         await page.waitForFunction(() => frontierCloudContinuousAudio.status().prefetched_tracks === 2);
         assert.deepEqual(requests, [{id:'07', start:0}, {id:'08', start:0}]);
+        if (catalogRefresh) await refresh(tracks);
         const unexpectedStreams = [];
         // Block all further media reads while allowing unrelated page requests
         // such as observation and static assets to complete normally.
@@ -349,6 +417,16 @@ try {
                 && !art.video.paused && !art.video.error, expected);
             switches.push({action, ...timing});
         }
+        // The new track is entirely resident but its decoder window is
+        // intentionally short. A distant seek must work without a network.
+        await page.evaluate(() => { art.currentTime = 130; });
+        await page.waitForFunction(() => {
+            const state = frontierCloudContinuousAudio.status();
+            return currentIndex === 1 && state.active_segment?.rangeStart > 0
+                && state.active_segment.pendingSeekGlobal === null
+                && art.currentTime > 130.1 && !art.video.paused && !art.video.error;
+        }, null, {timeout: 5000});
+        assert.equal(await page.evaluate(() => frontierCloudContinuousAudio.status().prefetched_tracks), 2);
         console.log(JSON.stringify({switches, requests, notices:await checkNotices()}));
         assert.deepEqual(unexpectedStreams, [], 'a hot switch must not contact the media endpoint');
         assert.equal(requests.length, 2, 'switching between two warm tracks must not fetch them again');
@@ -435,12 +513,12 @@ try {
                 const video = art.video;
                 const status = window.frontierCloudContinuousAudio.status();
                 if (video.buffered.length && video.buffered.end(video.buffered.length-1) > video.currentTime+4) video.currentTime = video.buffered.end(video.buffered.length-1)-2;
-                return {index:currentIndex,time:video.currentTime,state:status,ready:video.readyState,
+                return {index:currentIndex,time:video.currentTime,state:status,ready:video.readyState,played:playbackState.accumulated,
                     sameSource: video === window.initialVideo && video.currentSrc === window.initialSource,
                     error:video.error?.message,warnings:currentMediaList.map(v=>v.continuous_stream_skip_reason),retry:window.frontierCloudContinuousFetchRetry?.status()};
             });
             if ((disconnect || stall) && interrupted && Date.now() < outageUntil && state.index === 1) {
-                hold.push({index:state.index,end:state.state.active_segment?.end,warnings:state.warnings,ready:state.ready});
+                hold.push({index:state.index,end:state.state.active_segment?.end,warnings:state.warnings,ready:state.ready,played:state.played,time:state.time});
             }
             if (state.index === (manual ? 0 : 1) && (state.warnings.some(Boolean) || state.state.active_segment?.end !== null)) break;
         }
@@ -462,7 +540,13 @@ try {
                 result.preflights = preflights;
             }
             assert(hold.length>0, 'Observe the active track during the outage');
-            if (stall) assert(hold.some(v => v.ready <= 2), 'the browser must run out of buffered audio');
+            if (stall) {
+                const stopped = hold.filter(v => v.ready <= 2);
+                assert(stopped.length > 0, 'the browser must run out of buffered audio');
+                const frozen = stopped.filter(v => v.time === stopped.at(-1).time);
+                assert(frozen.length > 4, 'observe the same stalled position for more than one reporting interval');
+                assert.equal(frozen[0].played, frozen.at(-1).played, 'stalling cannot earn playback credit');
+            }
             assert(hold.every(v=>v.index===1 && v.end===null && v.warnings.every(x=>!x)), 'Outage must hold the unfinished track');
             assert(requests.some(v=>v.id==='08' && v.start===131072), 'Resume at the exact delivered offset');
             assert(state.retry.resume_count>0, 'The network failure must actually be recovered');

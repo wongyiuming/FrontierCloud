@@ -59,8 +59,14 @@ class NginxAccessLogContract(unittest.TestCase):
         self.assertIn("error_log /dev/stderr warn;", self.source)
 
     def test_edge_export_contains_only_fixed_access_categories(self):
-        self.assertIn("log_format edge_export '$edge_method $logged_path $status $request_time';",
+        self.assertIn("log_format edge_export '$edge_method $logged_path $status $request_time $body_bytes_sent $edge_range $edge_complete';",
                       self.source)
+        self.assertIn('map $http_range $edge_range {', self.source)
+        self.assertIn('map $request_completion $edge_complete {', self.source)
+        self.assertIn('"level":"$request_log_level"', self.format)
+        self.assertIn('~^5 ERROR;', self.source)
+        for category in ("/api/v1/media/stream", "/api/v1/media/playback", "/internal/v1/heartbeat"):
+            self.assertIn('"~^' + category + r'(?:\?|$)" ' + category + ';', self.source)
         methods = self.source.split("map $request_method $edge_method {", 1)[1].split("}", 1)[0]
         self.assertIn("default OTHER;", methods)
         allowed = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT", "OTHER"}
@@ -148,6 +154,16 @@ class NginxAccessLogRuntime(unittest.TestCase):
                         if entry.get("path") == "/api/v1/media/*"
                         and entry.get("status") in (403, 502)]
         self.assertCountEqual([entry["status"] for entry in local_errors], [403, 502])
+        self.assertEqual({entry["status"]: entry["level"] for entry in local_errors},
+                         {403: "INFO", 502: "ERROR"})
+        edge_file = Path(os.environ["FRONTIERCLOUD_NGINX_LOG_CAPTURE"]).with_name("edge.log")
+        edge = edge_file.read_text(encoding="utf-8").splitlines()
+        self.assertTrue(edge)
+        for record in edge:
+            self.assertRegex(record, r"^[A-Z]+ /[a-z0-9/*-]+ [1-5][0-9]{2} [0-9]+\.[0-9]{3} [0-9]+ [01] [01]$")
+        streams = [record for record in edge if record.startswith("GET /api/v1/media/stream ")]
+        self.assertEqual(len(streams), 1)
+        self.assertRegex(streams[0], r" (200|206) [0-9]+\.[0-9]{3} [1-9][0-9]* 1 1$")
         for agent, status in (("fc-observation-exact", 200),
                               ("fc-observation-over", 413),
                               ("fc-other-over", 413)):

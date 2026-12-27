@@ -192,6 +192,32 @@ func TestPublishedDiskDamageRecoversFromVerifiedPrivateCache(t *testing.T) {
 	}
 }
 
+func TestLostGenerationRecoversWithVerifiedPrivateCache(t *testing.T) {
+	opt, _, _ := fixture(t, Relay)
+	live, err := open(t.Context(), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(live.Close)
+	initial := waitView(t, live, func(v certificate.View) bool { return v.State == Active })
+	live.Close()
+	// Keep the listener's last good pair and stop the background writer.
+	cfg := &certmagic.Config{Storage: &certmagic.FileStorage{Path: t.TempDir()}, RenewalWindowRatio: live.cfg.RenewalWindowRatio}
+	m := &Manager{ctx: t.Context(), opt: opt, cfg: cfg, issuer: live.issuer, journal: live.journal, view: initial}
+	if err := os.Remove(filepath.Join(opt.published, "current.json")); err != nil {
+		t.Fatal(err)
+	}
+	m.refresh()
+	if v := m.Status(); v.State != Degraded || v.LastError != "certificate_invalid" || !v.HTTPSReady || v.ServingMatches {
+		t.Fatal("lost publication did not preserve only verified availability", v)
+	}
+	cfg.Storage = live.storage.backend
+	m.refresh()
+	if v := m.Status(); v.State != Active || v.LastError != "" || !v.ServingMatches || v.Fingerprint != initial.Fingerprint {
+		t.Fatal("restored publication failed to clear the obsolete error", v)
+	}
+}
+
 func TestCorruptLifecycleJournalKeepsControllerDiagnosticAndDisabledModeIntact(t *testing.T) {
 	opt, _, _ := fixture(t, Relay)
 	path := filepath.Join(opt.private, "lifecycle.json")
