@@ -4,6 +4,10 @@ Export is off by default. Each site or storage project can send selected
 events to its own collector. Web sends OTLP/HTTP binary protobuf over HTTPS
 with `Content-Type: application/x-protobuf`. It opens no inbound port and
 provides no log search API. Docker still collects and rotates local logs.
+Each site service uses the Docker `json-file` driver with up to three 10 MiB
+files. Storage Web keeps the same settings. Other storage containers use
+up to two 5 MiB files each, including the host port monitor and initializers.
+Rotation settings apply when Docker creates the container.
 
 ## Configure a running project
 
