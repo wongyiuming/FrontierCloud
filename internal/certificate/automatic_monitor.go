@@ -3,6 +3,7 @@ package certificate
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -45,6 +46,7 @@ func (m *AutomaticMonitor) Control(ctx context.Context, r Request) (View, error)
 		m.view.ControllerRunning = false
 		m.view.LastError = "controller_unavailable"
 		m.view.HTTPSReady = false
+		m.view.ServingMatches = false
 		if m.view.Enabled {
 			m.view.State = "DEGRADED"
 		}
@@ -54,14 +56,40 @@ func (m *AutomaticMonitor) Control(ctx context.Context, r Request) (View, error)
 func (m *AutomaticMonitor) Run(ctx context.Context) {
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
+	var prior View
 	for {
 		c, cancel := context.WithTimeout(ctx, 2*time.Second)
-		_, _ = m.Control(c, Request{Action: "status"})
+		view, _ := m.Control(c, Request{Action: "status"})
 		cancel()
+		if ctx.Err() == nil {
+			reportTransition(slog.Default(), prior, view)
+			prior = view
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 		}
 	}
+}
+
+// Report changes, including rotations that finish between two polls. Never
+// attach the certificate, subject, fingerprint, path or raw controller error.
+func reportTransition(logger *slog.Logger, old, current View) {
+	if !current.Enabled || old.State == current.State && old.LastError == current.LastError &&
+		old.HTTPSReady == current.HTTPSReady && old.ServingMatches == current.ServingMatches &&
+		old.Fingerprint == current.Fingerprint && old.ControllerRunning == current.ControllerRunning {
+		return
+	}
+	level := slog.LevelInfo
+	switch current.State {
+	case "FAILED":
+		level = slog.LevelError
+	case "DEGRADED":
+		level = slog.LevelWarn
+	}
+	logger.Log(context.Background(), level, "automatic TLS status changed",
+		"stage", current.State, "error_type", current.LastError,
+		"https_ready", current.HTTPSReady, "serving_matches", current.ServingMatches,
+		"controller_running", current.ControllerRunning)
 }

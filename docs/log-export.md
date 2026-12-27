@@ -9,6 +9,19 @@ files. Storage Web keeps the same settings. Other storage containers use
 up to two 5 MiB files each, including the host port monitor and initializers.
 Rotation settings apply when Docker creates the container.
 
+## Certificate and control events
+
+Web emits `automatic TLS status changed` when the controller state, serving
+proof, error or certificate changes. Look for `serving_edge_pending` while the
+Master edge is absent, then `ACTIVE` after the public handshake succeeds.
+A failed controller poll clears both readiness and certificate agreement.
+The exporter sends a bounded stage and error type without a subject or
+fingerprint. The local certificate agent logs individual operator requests.
+
+A repeated node probe failure is logged on first occurrence or a change
+of cause. A recovery includes the number of failed attempts in the local
+log. Heartbeat scheduling and health updates continue during a log gap.
+
 ## Configure a running project
 
 Work in the installed project directory with its original `.env`, Compose

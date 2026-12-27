@@ -126,6 +126,10 @@ func TestHandlerInterruption(t *testing.T) {
 func TestHandlerOperationalDiagnostics(t *testing.T) {
 	var got Event
 	logger := slog.New(Handler(slog.NewJSONHandler(io.Discard, nil), func(e Event) { got = e }))
+	logger.Warn("automatic TLS status changed", "error_type", "serving_edge_pending", "stage", "DEGRADED", "hostname", "PRIVATE")
+	if got.Stage != "DEGRADED" || got.ErrorType != "serving_edge_pending" || strings.Contains(logRecord(got).String(), "PRIVATE") {
+		t.Fatal("missing or unsafe TLS diagnostic", got)
+	}
 	for _, reason := range []string{"connection", "dns", "tls", "protocol", "unavailable", "rate_limited", "conflict"} {
 		logger.Warn("node control probe failed", "error_type", reason, "direction", "downstream", "mode", "Direct", "relationship_id", "PRIVATE", "url", "PRIVATE")
 		record := logRecord(got)

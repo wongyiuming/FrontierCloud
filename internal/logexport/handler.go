@@ -75,7 +75,7 @@ func (h handler) Handle(ctx context.Context, r slog.Record) error {
 	case "node control probe failed", "node control probe recovered", "node control state unavailable",
 		"Storage host IP policy sync unavailable", "Storage host IP policy sync recovered":
 		e.Direction, e.Mode = h.fields.Direction, h.fields.Mode
-	case "Master public ingress rejected", "public ingress upstream failed", "public media authorization failed":
+	case "automatic TLS status changed", "Master public ingress rejected", "public ingress upstream failed", "public media authorization failed":
 		e.Stage = h.fields.Stage
 	case "FrontierCloud Go runtime started", "FrontierCloud stopped", "FrontierCloud ingress recovery only",
 		"automatic TLS operation failed", "automatic Nginx TLS deployment pending",
@@ -124,7 +124,8 @@ func (e *Event) read(a slog.Attr) bool {
 		case "stage":
 			switch v.String() {
 			case "dial", "tls", "round_trip", "edge_boundary", "proof_headers", "proof_origin", "proof_format",
-				"active_lease", "stale_tuple", "node_authentication", "listing", "source":
+				"active_lease", "stale_tuple", "node_authentication", "listing", "source",
+				"PENDING", "VALIDATING", "ISSUING", "RENEWING", "ACTIVE", "DEGRADED", "FAILED":
 				e.Stage = v.String()
 			}
 		case "cause":
@@ -136,7 +137,14 @@ func (e *Event) read(a slog.Attr) bool {
 			switch v.String() {
 			case "none", "cancelled", "timeout", "not_found", "permission", "already_exists", "internal",
 				"connection", "dns", "tls", "protocol", "unavailable", "rate_limited", "conflict",
-				"connection_closed", "aborted", "short_body", "upstream_read", "downstream_write":
+				"connection_closed", "aborted", "short_body", "upstream_read", "downstream_write",
+				"controller_unavailable", "serving_edge_pending", "serving_certificate_mismatch", "serving_probe_timeout",
+				"serving_dns", "serving_connection", "serving_tls_verification", "serving_tls_handshake",
+				"certificate_validation", "certificate_invalid", "certificate_expired", "certificate_not_yet_valid",
+				"certificate_cache_unreadable", "certificate_cache_unwritable", "certificate_issuance_invalid",
+				"interrupted", "journal_recovered", "journal_unwritable", "system_clock", "challenge_listener",
+				"port80_busy", "http01_ingress", "http01_unreachable", "caa", "authorization",
+				"domain_rejected", "ca_unavailable", "ca_timeout", "ca_error":
 				e.ErrorType = v.String()
 			}
 		}
