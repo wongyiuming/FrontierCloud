@@ -41,6 +41,7 @@ type clusterHTTP struct {
 	mediaReadHook    func(string)
 	controlHook      func(string, http.Header, []byte)
 	dropControlReply func(string) bool
+	observePolicy    func([]byte)
 }
 
 func (t *clusterHTTP) MediaReadRange(ctx context.Context, origin, objectID, resourceID, owner, token string, size, start, end int64) ([]byte, error) {
@@ -167,6 +168,9 @@ func (t *clusterHTTP) Request(ctx context.Context, origin, route, method string,
 			return nil, node.ErrRemoteNotFound
 		}
 		return nil, fmt.Errorf("control status %d: %s", w.Code, w.Body.String())
+	}
+	if t.observePolicy != nil && route == node.HostPolicyPath {
+		t.observePolicy(w.Body.Bytes())
 	}
 	if t.dropControlReply != nil && t.dropControlReply(route) {
 		return nil, errors.New("fixture lost control reply")
@@ -777,7 +781,7 @@ func TestHostPolicyPairedRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, remoteGeneration, err := follower.FetchHostPolicy(ctx)
+			got, remoteGeneration, err := follower.FetchHostPolicy(ctx, "")
 			if err != nil || got != want || got == "" || remoteGeneration != generation {
 				t.Fatalf("signed policy got %q generation %d, want %q generation %d: %v", got, remoteGeneration, want, generation, err)
 			}
@@ -798,14 +802,31 @@ func TestHostPolicyPairedRoundTrip(t *testing.T) {
 			if _, _, err := policy.Policy(ctx, address, "permanent_ban", "test", store.AdminAudit{}); err != nil {
 				t.Fatal(err)
 			}
-			blocked, blockGeneration, err := follower.FetchHostPolicy(ctx)
+			blocked, blockGeneration, err := follower.FetchHostPolicy(ctx, got)
 			if err != nil || blockGeneration <= generation || !strings.Contains(blocked, address+"\t0\n") {
 				t.Fatalf("ban publication generation %d, snapshot %q: %v", blockGeneration, blocked, err)
+			}
+			// Exercise conditional and stale clients separately, within the
+			// four-request burst budget of the normal policy endpoint.
+			prior := blocked
+			if releaseAction == "whitelist" {
+				prior += "stale"
+			}
+			wire.observePolicy = func(body []byte) {
+				same := bytes.Contains(body, []byte(`"unchanged_sha256"`))
+				if same != (prior == blocked) || bytes.Contains(body, []byte(`"snapshot"`)) == same {
+					t.Fatal("expected exactly one signed policy representation")
+				}
+			}
+			restored, restoredGeneration, err := follower.FetchHostPolicy(ctx, prior)
+			wire.observePolicy = nil
+			if err != nil || restored != blocked || restoredGeneration != blockGeneration {
+				t.Fatalf("conditional policy generation %d: %v", restoredGeneration, err)
 			}
 			if _, _, err := policy.Policy(ctx, address, releaseAction, "", store.AdminAudit{}); err != nil {
 				t.Fatal(err)
 			}
-			released, releaseGeneration, err := follower.FetchHostPolicy(ctx)
+			released, releaseGeneration, err := follower.FetchHostPolicy(ctx, blocked)
 			if err != nil || releaseGeneration <= blockGeneration || released != want {
 				t.Fatalf("unban publication generation %d, snapshot %q: %v", releaseGeneration, released, err)
 			}

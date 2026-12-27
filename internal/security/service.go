@@ -382,12 +382,12 @@ func writePolicyFile(root *os.Root,dest,snapshot string) error {
 
 // RunPolicyReplica publishes only snapshots authenticated by the paired Master.
 // A failed fetch leaves the previous complete file available to local consumers.
-func RunPolicyReplica(ctx context.Context, directory string, fetch func(context.Context) (string, int64, error)) {
+func RunPolicyReplica(ctx context.Context, directory string, fetch func(context.Context, string) (string, int64, error)) {
 	// Spread periodic requests from nodes started together across the Master's bounded receiver.
 	var previous string
 	var degraded bool
 	for ctx.Err() == nil {
-		snapshot, _, err := fetch(ctx)
+		snapshot, _, err := fetch(ctx, previous)
 		if err == nil && snapshot != previous {
 			var root *os.Root
 			root, err = openPolicyRoot(directory)
@@ -397,6 +397,10 @@ func RunPolicyReplica(ctx context.Context, directory string, fetch func(context.
 			}
 			if err == nil {
 				previous = snapshot
+			} else {
+				// A partial two-file install cannot authorize a conditional
+				// fetch, even if the master reverts to the earlier rules.
+				previous = ""
 			}
 		}
 		if err != nil && !degraded && ctx.Err() == nil {

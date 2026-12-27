@@ -54,3 +54,12 @@ state, last successful outbound heartbeat, transport mode and available space.
 A running process alone does not prove that an upload reached its owner.
 For an interrupted deployment, check [local maintenance](native-maintenance.md)
 before restarting. Keep the database, data tree and secret volumes intact.
+
+## Host policy synchronization
+
+Storage sends the digest of its last successfully installed complete policy
+with the next authenticated challenge. An unchanged response carries a signed
+`unchanged_sha256` bound to the fresh nonce, master, relationship, node and
+generation. The digest covers the ban list and port rules together. A first
+fetch, restart, failed local install or changed policy requires the full signed
+snapshot. A failed request leaves the last complete policy in effect.

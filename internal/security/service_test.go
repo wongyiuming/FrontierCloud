@@ -153,7 +153,10 @@ func TestHostPolicyReplicaSurvivesDisconnect(t *testing.T) {
 				t.Fatalf("snapshot on fetch %d: %q, %v", calls, got, err)
 			}
 		}
-		RunPolicyReplica(ctx, dir, func(context.Context) (string, int64, error) {
+		RunPolicyReplica(ctx, dir, func(_ context.Context, previous string) (string, int64, error) {
+			if calls == 0 && previous != "" || calls > 0 && calls < 3 && previous != blocked || calls == 3 && previous != clear {
+				t.Fatal("conditional fetch did not use last installed snapshot")
+			}
 			calls++
 			switch calls {
 			case 1:
