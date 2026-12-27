@@ -140,8 +140,13 @@ func (a *Admin) cancelUpload(c *gin.Context) {
 	if !a.plainMediaAccess(c) {
 		return
 	}
-	if err := a.public.media.CancelMasterUpload(c.Request.Context(), c.Param("upload"), a.mutationAudit(c, "upload-cancelled", nil)); err != nil {
+	completed, err := a.public.media.CancelOrResolveMasterUpload(c.Request.Context(), c.Param("upload"), a.mutationAudit(c, "upload-cancelled", nil))
+	if err != nil {
 		uploadError(c, err)
+		return
+	}
+	if completed != nil {
+		c.JSON(200, gin.H{"status": "complete", "path": completed.Path, "media_id": completed.MediaID})
 		return
 	}
 	c.JSON(200, gin.H{"status": "ok"})

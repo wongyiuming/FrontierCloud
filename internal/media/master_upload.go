@@ -397,21 +397,38 @@ func (s *Service) FinalizeMasterUpload(ctx context.Context, id string, a store.A
 	return completedResult(v), nil
 }
 func (s *Service) CancelMasterUpload(ctx context.Context, id string, a store.AdminAudit) error {
+	_, err := s.CancelOrResolveMasterUpload(ctx, id, a)
+	return err
+}
+
+// CancelOrResolveMasterUpload reports the original result if the owner's
+// response or the Master's finalize response was lost after publication.
+func (s *Service) CancelOrResolveMasterUpload(ctx context.Context, id string, a store.AdminAudit) (*UploadResult, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	release, err := s.uploadSessionLease(id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer release()
 	v, err := s.masterUpload(ctx, id)
+	// Releasing a reservation removes the session in the same transaction
+	// as the refund. Its absence is a settled no-op only for cancellation.
+	if errors.Is(err, store.ErrUploadSessionMissing) {
+		return nil, nil
+	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if v.State == "complete" {
-		return nil
+		completed := completedResult(v)
+		return &completed, nil
 	}
+	return nil, s.releaseMasterReservation(ctx, v, a)
+}
+
+func (s *Service) releaseMasterReservation(ctx context.Context, v store.UploadReservation, a store.AdminAudit) error {
 	if v.State != "reserved" {
 		return store.ErrNodeState
 	}
@@ -445,9 +462,9 @@ func (s *Service) CancelMasterUpload(ctx context.Context, id string, a store.Adm
 		if s.control == nil {
 			return ErrUnavailable
 		}
-		if err = s.control.AbortAbsentStorage(ctx, v); err != nil {
+		if err := s.control.AbortAbsentStorage(ctx, v); err != nil {
 			return err
 		}
 	}
-	return s.pool.ReleaseCleanedUpload(ctx, id, a)
+	return s.pool.ReleaseCleanedUpload(ctx, v.ID, a)
 }

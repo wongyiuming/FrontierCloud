@@ -230,11 +230,11 @@ async function publishUpload(file, folder, destination, lyric, onProgress, onSta
     const ticket = await uploadPost(`${uploadBase}/session`, {...metadata, size_bytes: file.size});
     const url = checkedUploadURL(ticket, destination);
     const session = `${uploadBase}/session/${ticket.upload_id}`;
-    const finalize = async () => {
-        const result = await uploadPost(`${session}/finalize`);
+    const confirm = result => {
         if (result.media_id !== ticket.media_id || result.path !== ticket.path) throw new Error('上传结果与原文件不符');
         return result;
     };
+    const finalize = async () => confirm(await uploadPost(`${session}/finalize`));
     try {
         check();
         onStage('正在上传');
@@ -256,7 +256,8 @@ async function publishUpload(file, folder, destination, lyric, onProgress, onSta
             return await finalize();
         } catch (_) {
             try {
-                await uploadPost(`${session}/cancel`);
+                const outcome = await uploadPost(`${session}/cancel`);
+                if (outcome.status === 'complete') return confirm(outcome);
             } catch (_) {
                 throw new Error('上传结果未确认，主站将自动核对，请稍后刷新目录');
             }
