@@ -695,7 +695,7 @@ func (m *Manager) refresh() {
 	defer clear(key)
 	pair, e := Validate(m.opt.host, cert, key, m.opt.roots, time.Now())
 	if e != nil {
-		served, probeErr := probe(m.ctx, m.opt.serving, m.opt.host, m.opt.roots)
+		served, probeErr := m.probeServing()
 		if m.ctx.Err() != nil {
 			return
 		}
@@ -739,7 +739,7 @@ func (m *Manager) refresh() {
 	}
 	// Local cache/metadata work must not consume the serving handshake budget.
 	// The independent bound also covers DNS, connect and TLS under CPU quotas.
-	served, e := probe(m.ctx, m.opt.serving, m.opt.host, m.opt.roots)
+	served, e := m.probeServing()
 	if m.ctx.Err() != nil {
 		return
 	}
@@ -779,6 +779,30 @@ func (m *Manager) refresh() {
 		}
 	}
 }
+var errEdgePending = errors.New("business TLS edge is not running")
+
+// Only the business controller shares its published volume with a separate
+// Nginx container. A cached pair may exist long before Docker publishes 443.
+// A live edge lease permits the existing public handshake, never substitutes
+// for it. No additional requests, source-IP exemptions or startup timers.
+func (m *Manager) probeServing() (string, error) {
+	if m.opt.ingress != "" {
+		volume, err := os.Open(m.opt.published)
+		if err != nil {
+			return "", errEdgePending
+		}
+		release, err := filelease.Try(volume, false)
+		if err == nil {
+			release()
+			return "", errEdgePending
+		}
+		if !errors.Is(err, filelease.ErrBusy) {
+			return "", errEdgePending
+		}
+	}
+	return probe(m.ctx, m.opt.serving, m.opt.host, m.opt.roots)
+}
+
 func probe(ctx context.Context, address, host string, roots *x509.CertPool) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -796,7 +820,7 @@ func probe(ctx context.Context, address, host string, roots *x509.CertPool) (str
 
 func servingProbeError(code string) bool {
 	switch code {
-	case "serving_certificate_mismatch", "serving_probe_timeout", "serving_dns", "serving_connection", "serving_tls_verification", "serving_tls_handshake":
+	case "serving_edge_pending", "serving_certificate_mismatch", "serving_probe_timeout", "serving_dns", "serving_connection", "serving_tls_verification", "serving_tls_handshake":
 		return true
 	}
 	return false
@@ -805,6 +829,9 @@ func servingProbeError(code string) bool {
 // Return only bounded diagnostic codes; raw network errors may contain node
 // addresses and must not become public Admin/heartbeat error strings.
 func classifyServingProbe(err error) string {
+	if errors.Is(err, errEdgePending) {
+		return "serving_edge_pending"
+	}
 	if err == nil {
 		return "serving_certificate_mismatch"
 	}

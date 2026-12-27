@@ -377,6 +377,22 @@ func (e *Edge) Watch(ctx context.Context) {
 	if !e.Enabled {
 		return
 	}
+	// The kernel drops this lease even on SIGKILL. The directory is the
+	// stable inode across atomic certificate switches and is mounted read-only
+	// here. Docker publishes the edge ports before starting this process.
+	volume, err := os.Open(e.published)
+	if err != nil {
+		slog.Error("TLS edge publication signal unavailable", "code", "volume_open")
+		return
+	}
+	release, err := filelease.Acquire(ctx, volume, true)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Error("TLS edge publication signal unavailable", "code", "volume_lease")
+		}
+		return
+	}
+	defer release()
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	var previous string
