@@ -87,17 +87,46 @@ filter on `service.name=frontiercloud`, `frontiercloud.role` (`master`,
 `standalone`, `direct` or `relay`) and, if set, `service.instance.id`.
 Look for `request_completed` with `component=web` or `component=nginx`.
 One site request can produce both records. Successful health checks may be
-quiet. Web honors `LOG_LEVEL` and emits request completions at `INFO`.
+quiet. Web honors `LOG_LEVEL`. The optional Nginx feed is independent of
+Web's level filter.
 
-## Scope and delivery
+## Reading a transfer
 
-Web exports selected Go runtime messages and safe error categories. Other
-messages use a fixed label. The built-in site Nginx sends access events to
-Web over a private Unix datagram socket. Request fields include a bounded
-method, route template or category, HTTP status and duration in milliseconds.
-Raw paths, queries, headers, client IPs and request IDs stay out of exports.
-The exporter never reads Docker logs, CLI output, storage pairing packages,
-certificate or host monitor output, or SQLite business audits.
+Filter by `http.route`, method, status and `duration_ms`. Named routes distinguish
+catalog reads, streaming, playback accounting, heartbeats, certificate
+control and host policy synchronization. Other routes use fixed categories.
+Group Web and Nginx separately. `http.response.body.size` counts body bytes written
+by that component. With Nginx offload Web can send zero bytes to the edge
+while Nginx serves the file. `frontiercloud.range_requested` only indicates that
+the request had a Range header. No raw byte range is exported.
+
+- A 5xx response is recorded at `ERROR`. Routine 4xx responses remain
+  `INFO`. A successful status alone does not establish a complete transfer.
+- `request_interrupted` keeps the HTTP status even if headers were already
+  committed. For Web, `error.type` distinguishes `short_body`, `aborted` and
+  `timeout` from `cancelled` and `connection_closed`. The latter two remain
+  informational because a track change or seek can cancel an earlier read.
+- For a proxied body outside Gin, `public ingress response interrupted`
+  distinguishes `upstream_read`, `downstream_write`, `timeout` and `cancelled`.
+- Nginx reports 499 as `cancelled`. A 2xx response missing its completion
+  marker is `incomplete`. Neither event identifies the root cause. Server
+  writes cannot establish whether a browser buffered, decoded or played audio.
+
+For `node control probe failed` and `Storage host IP policy sync unavailable`, inspect `error.type` and,
+when present, `frontiercloud.direction` and `frontiercloud.mode`. Look for the corresponding
+recovery event. Some ingress diagnostics include `frontiercloud.stage`.
+Other selected messages cover audit writes, upload recovery and recording
+cleanup failures. Unknown message text becomes `runtime diagnostic`.
+
+## Privacy and delivery
+
+The built-in site Nginx sends bounded access events to Web over a private
+Unix datagram socket. Raw paths, queries, headers, client IPs, user agents,
+request IDs and relationship IDs stay out of exports. Detailed local access
+logs can include client IPs and user agents. Keep them private. The exporter
+never reads Docker logs, CLI output, certificate or host monitor output,
+or SQLite business audits. Generate pairing packages only on demand with
+`storage-pair` in a private terminal. The running service does not print them.
 
 Delivery is best effort. Web queues up to 256 events in memory and flushes
 up to 64 per batch every two seconds or when full. One retry on a transport
@@ -106,8 +135,13 @@ is never replayed. Overload, rejection or shutdown can lose events. There is
 no disk backlog. Collector outages leave requests and local logging running.
 
 Check private Web logs for `OTLP log export disabled`, `Nginx log export unavailable`
-or `OTLP log records dropped`. Verify the URL, receiver trust chain and header
-source. Generate pairing packages only on demand with `storage-pair` in a private terminal. The running service does not print them.
+or `OTLP log records dropped`. Drop warnings are local and limited to one per
+minute. `count` includes `queue_full`. `last_delivery_failure` describes
+the most recent failed batch in that report and is empty for queue overflow
+alone. For `http_401` or `http_403` verify the write credential. For `transport`
+verify endpoint reachability and certificate trust. `http_429` indicates
+receiver throttling. `partial_success` and `invalid_response` require checking
+the collector's ingest diagnostics. Web never repeats its response text.
 
 To rotate credentials, rerun the script and run `docker compose restart web`.
 To disable export, remove the endpoint from `.env` and recreate the same
