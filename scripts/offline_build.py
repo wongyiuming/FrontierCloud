@@ -21,7 +21,7 @@ SOURCE = (".dockerignore", "Dockerfile", "Dockerfile.gin", "go.mod", "go.sum", "
 DRIVERS = ("offline_build.py", "offline_recipes.py", "__init__.py")
 SOURCES = {
     "cmd": {".go"}, "internal": {".go"},
-    "migrations": {".go", ".json"}, "protocol": {".json"},
+    "migrations": {".go", ".json"}, "protocol": {".go", ".json"},
     "static": {".js", ".html", ".css", ".webp"},
     "nginx": {".conf", ".html", ".sh", ".awk", ".patch"},
 }
