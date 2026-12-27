@@ -15,6 +15,10 @@ const File = "port-whitelist.json"
 const Limit = 256
 const separator = "# host-ports-v1 "
 
+// PublicHTTPS is a normal client destination even while the edge restarts.
+// It is excluded from strike accounting, never from enforcement of a ban.
+const PublicHTTPS = 443
+
 var ErrInvalid = errors.New("invalid host port whitelist")
 
 type Rule struct {

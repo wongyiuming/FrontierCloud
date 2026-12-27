@@ -173,11 +173,23 @@ func (s *Service) Block(ctx context.Context, ip string) (*store.IPBan, error) {
 	}
 	return s.repository.IPBlock(ctx, ip)
 }
+
+// InvalidAPILimit returns zero when route misses cannot trigger a ban.
+// Only the business router installs this middleware. Its HTTPS edge serves
+// port 443 and terminates TLS before Web, independent of request headers.
+func (s *Service) InvalidAPILimit() int {
+	if s.settings.TLSEnabled {
+		return 0
+	}
+	return s.settings.SecurityInvalidLimit
+}
+
 func (s *Service) Invalid(ctx context.Context, ip, method, path, ua string, audit store.AdminAudit) error {
-	if s.Exempt(ip) {
+	limit := s.InvalidAPILimit()
+	if limit == 0 || s.Exempt(ip) {
 		return nil
 	}
-	_, err := s.repository.RecordInvalidAPI(ctx, ip, method, path, ua, s.settings.SecurityInvalidLimit, s.settings.SecurityInvalidWindow, audit)
+	_, err := s.repository.RecordInvalidAPI(ctx, ip, method, path, ua, limit, s.settings.SecurityInvalidWindow, audit)
 	return err
 }
 

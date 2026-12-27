@@ -831,6 +831,12 @@ func TestHostPolicyPairedRoundTrip(t *testing.T) {
 				t.Fatalf("unban publication generation %d, snapshot %q: %v", releaseGeneration, released, err)
 			}
 			tcpIP := netip.MustParseAddr("198.51.100.27")
+			// Older peers can still report a temporarily unavailable HTTPS listener.
+			for range 2 {
+				if err := follower.ReportHostObservation(ctx, "tcp", tcpIP, 443); err != nil {
+					t.Fatal(err)
+				}
+			}
 			for attempt := 1; attempt <= 2; attempt++ {
 				if err := follower.ReportHostObservation(ctx, "tcp", tcpIP, 22); err != nil {
 					t.Fatalf("report TCP observation %d: %v", attempt, err)
