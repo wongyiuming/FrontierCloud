@@ -228,6 +228,25 @@ def run(work, project, revision):
             assert pair["storage_transport"] == profile
             assert time.time() + 280 < pair["expires_at"] <= time.time() + 301
         before = {name: inspect(names[name])["Id"] for name in targets}
+        if profile == "business":
+            # Retain the valid pair and controller while Docker has no edge.
+            # Span two observation intervals, as in a staged restoration.
+            compose("stop", "nginx")
+            def agent_view():
+                return json.loads(compose("exec", "-T", "certificate-agent",
+                                          "/app/frontiercloud", "certificate-status"))
+            deadline = time.monotonic() + 25
+            while time.monotonic() < deadline:
+                if agent_view().get("last_error") == "serving_edge_pending":
+                    break
+                time.sleep(1)
+            else:
+                raise AssertionError("controller kept probing after edge shutdown")
+            time.sleep(6)
+            pending = agent_view()
+            assert pending["controller_running"] and pending.get("last_error") == "serving_edge_pending"
+            assert not pending.get("https_ready") and not pending.get("serving_matches")
+            print("PASS: staged edge stop with cached certificate", flush=True)
         refresh_test_status(case)
         compose("up", "-d", "--no-build", "--pull", "never", "--force-recreate", "--no-deps", *targets)
         assert all(inspect(names[name])["Id"] != before[name] for name in targets)

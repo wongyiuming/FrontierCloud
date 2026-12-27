@@ -114,6 +114,24 @@ through a real handshake.
 Certificate paths are managed by the agent. Business ports
 are fixed at 80/443.
 
+## Staged starts and edge restarts
+
+An existing certificate can be present while the Master waits for Nginx.
+The edge watcher holds a process lease on the existing read-only published
+volume directory for its lifetime. The controller waits for this signal before
+connecting to the advertised HTTPS origin. The kernel releases the lease on
+exit. While the edge is absent, `serving_edge_pending` is expected. The
+controller requires a verified public handshake before reporting agreement.
+Storage terminates its own TLS and needs no Nginx signal. This does not exempt
+Docker networks or private addresses from IP policy.
+
+When this state persists, inspect the edge watcher and confirm both containers
+use the same local certificate volume. If the agent was already blocked, use
+the security audit to identify the exact event and release only that ban.
+Do not whitelist the bridge or disable monitoring. Concurrent IP changes and
+certificate switches share one reload lock. `nginx_reload_busy` means the
+previous operation has not released the lock in time.
+
 ## Operator renewal
 
 Run these commands on the affected Master, Direct or Relay host from its

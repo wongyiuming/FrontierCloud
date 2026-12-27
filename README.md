@@ -93,7 +93,7 @@ cd "$HOME/plain-install"
 
 ## 运维
 
-- 使用 `docker compose ps -a` 和 `docker compose logs --tail 80 certificate-agent host-port-monitor web` 排查问题。配对包只通过私密终端按需获取，服务启动时不会向日志写入配对包。证书错误先核对 DNS、回访、防火墙和主机时间。上传空间不足时核对配额、文件系统剩余空间和未完成预留。
+- 使用 `docker compose ps -a` 和 `docker compose logs --tail 80 certificate-agent host-port-monitor web` 排查问题。配对包只通过私密终端按需获取，服务启动时不会向日志写入配对包。证书错误先核对 DNS、回访、防火墙和主机时间。确需手动续期时，在故障节点运行 `docker compose exec -T certificate-agent /app/frontiercloud certificate-renew`。请先看[续期与结果核对](docs/storage-certificate-control.md#operator-renewal)，强制签发会消耗 CA 配额。上传空间不足时核对配额、文件系统剩余空间和未完成预留。
 - 同版本重建使用 `docker compose up -d --no-build --force-recreate`，保留项目名、配置、数据目录、密钥与证书卷。不要使用 `down -v`。每份数据只能由一个 Web 进程写入。
 - 更新前停止写入，停机备份 .env、整个数据目录、所有命名卷、对应提交和镜像。恢复时先停止服务，在相同项目名下恢复同一时间点的完整快照与对应版本，核对身份、目录、原文件和权限后再开放流量。不要直接用旧二进制打开另一版本数据库。
 - 参阅[架构](ARCHITECTURE.md)、[开发验证](CONTRIBUTING.md)、[日志导出](docs/log-export.md)、[存储退出](docs/node-safe-retirement.md)和[节点协议](protocol/v2/specification.md)。
