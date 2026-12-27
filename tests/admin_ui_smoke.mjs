@@ -167,6 +167,37 @@ await vm.runInContext(`api('/active-probe')`, context);
 const activeProbe = fetchCalls.find(call => call.url === '/active-probe');
 assert.equal(activeProbe.options.headers['X-Admin-Activity'], 'active');
 
+// Leaving the console must mean the server invalidated the admin session.
+{
+    const previous = {fetch: context.fetch, alert: context.alert, location: context.location};
+    const destinations = [], warnings = [];
+    const cookie = context.document.cookie;
+    context.document.cookie = '__Host-admin-csrf=test-csrf';
+    context.location = {origin: 'https://example.test', href: '', replace: url => destinations.push(url)};
+    context.alert = message => warnings.push(message);
+    for (const outcome of [403, 503, 'offline', 'html', 'success']) {
+        const count = warnings.length;
+        context.fetch = async (url, options) => {
+            if (url.endsWith('/nodes')) return Response.json({role: 'Standalone'});
+            assert.equal(url, '/api/v1/media/admin/logout');
+            assert.equal(options.method, 'POST');
+            assert.equal(options.headers['X-CSRF-Token'], 'test-csrf');
+            if (outcome === 'offline') throw new TypeError('network failure');
+            if (outcome === 'html') return new Response('<html></html>');
+            return outcome === 'success' ? Response.json({status: 'logged_out'}) : new Response(null, {status: outcome});
+        };
+        await element('logout').onclick();
+        if (outcome === 'success') break;
+        assert.equal(context.location.href, '', 'failed logout must not navigate');
+        assert.deepEqual(destinations, []);
+        assert.equal(warnings.length, count + 1, 'a failed logout should allow retry');
+        assert.equal(element('logout').disabled, false);
+    }
+    assert.deepEqual(destinations, ['https://example.test/api/v1/media/']);
+    context.document.cookie = cookie;
+    Object.assign(context, previous);
+}
+
 const formatted = vm.runInContext(
     `formatErrorDetail([{loc: ['body', 'files'], msg: 'Field required'}])`,
     context,

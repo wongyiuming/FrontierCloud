@@ -1651,14 +1651,23 @@ async function openPublicSite(event) {
 $('backPublic').onclick = openPublicSite;
 document.querySelectorAll('a[data-public-site], a.admin-navigation-brand').forEach(link => { link.onclick = openPublicSite; });
 $('logout').onclick = async () => {
-    if (storagePoolTimer) clearInterval(storagePoolTimer);
+    const button = $('logout');
+    button.disabled = true;
     let destination = '/api/v1/media/admin/login';
     try { destination = await publicSiteURL(); } catch (_) { /* Logout still proceeds if routing is unavailable. */ }
     try {
-        await fetch('/api/v1/media/admin/logout', {method: 'POST', headers: requestHeaders(false)});
-    } finally {
-        location.href = destination;
+        const response = await fetch('/api/v1/media/admin/logout', {
+            method: 'POST', headers: requestHeaders(false), redirect: 'error',
+        });
+        if (!response.ok || (await response.json()).status !== 'logged_out') throw new Error();
+    } catch {
+        button.disabled = false;
+        alert('未能确认退出，管理员会话可能仍然有效，请重试。');
+        return;
     }
+    if (securityTimer) clearInterval(securityTimer);
+    if (storagePoolTimer) clearInterval(storagePoolTimer);
+    location.replace(destination);
 };
 
 document.addEventListener('DOMContentLoaded', async () => {
