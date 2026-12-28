@@ -49,6 +49,16 @@ func (r *Repository) accountMaster(ctx context.Context, q queryer) error {
 	}
 	return nil
 }
+func (r *Repository) identityAuthority(ctx context.Context, q queryer) error {
+	n, err := readNode(ctx, q, r.lock())
+	if err != nil {
+		return err
+	}
+	if n.Role != "Master" && n.Role != "Standalone" {
+		return nodeConflict("public accounts require an identity authority")
+	}
+	return nil
+}
 func (r *Repository) karaokeAudit(ctx context.Context, q queryer, a store.KaraokeAudit) error {
 	if len(a.Action) > 48 || len(a.Result) > 24 || len(a.IP) > 45 || len(a.RequestID) > 128 || len(a.TraceID) > 32 {
 		return errors.New("invalid account audit context")
@@ -79,7 +89,7 @@ func (r *Repository) karaokeAudit(ctx context.Context, q queryer, a store.Karaok
 }
 func (r *Repository) AccountAudit(ctx context.Context, a store.KaraokeAudit) error {
 	return r.write(ctx, func(q queryer) error {
-		if err := r.accountMaster(ctx, q); err != nil {
+		if err := r.identityAuthority(ctx, q); err != nil {
 			return err
 		}
 		return r.karaokeAudit(ctx, q, a)
@@ -108,7 +118,7 @@ func (r *Repository) initializeDaily(ctx context.Context, q queryer, ip, day str
 }
 func (r *Repository) RegistrationFailure(ctx context.Context, ip, day string, a store.KaraokeAudit) error {
 	return r.write(ctx, func(q queryer) error {
-		if err := r.accountMaster(ctx, q); err != nil {
+		if err := r.identityAuthority(ctx, q); err != nil {
 			return err
 		}
 		if err := r.initializeDaily(ctx, q, ip, day); err != nil {
@@ -132,7 +142,7 @@ func (r *Repository) RegisterUser(ctx context.Context, v store.KaraokeUser, ip, 
 		return store.ErrAccountConflict
 	}
 	return r.write(ctx, func(q queryer) error {
-		if err := r.accountMaster(ctx, q); err != nil {
+		if err := r.identityAuthority(ctx, q); err != nil {
 			return err
 		}
 		if err := r.initializeDaily(ctx, q, ip, day); err != nil {
@@ -156,6 +166,9 @@ func (r *Repository) RegisterUser(ctx context.Context, v store.KaraokeUser, ip, 
 		if _, err := q.ExecContext(ctx, "INSERT INTO karaoke_users("+userColumns+") VALUES (?,?,?,?,'active',?,0,?,?)", v.ID, v.Username, v.NameKey, v.PasswordHash, v.Quota, now, now); err != nil {
 			return err
 		}
+		if _, err := q.ExecContext(ctx, "INSERT INTO public_auth(user_id,password_changed) VALUES (?,?)", v.ID, now); err != nil {
+			return err
+		}
 		if _, err := q.ExecContext(ctx, "UPDATE karaoke_registration_daily SET success_count=success_count+1,updated_at=? WHERE client_ip=? AND day_key=?", now, ip, day); err != nil {
 			return err
 		}
@@ -163,57 +176,11 @@ func (r *Repository) RegisterUser(ctx context.Context, v store.KaraokeUser, ip, 
 		return r.karaokeAudit(ctx, q, a)
 	})
 }
-func (r *Repository) ConfirmLogin(ctx context.Context, id, expectedHash string, a store.KaraokeAudit) error {
-	return r.write(ctx, func(q queryer) error {
-		if err := r.accountMaster(ctx, q); err != nil {
-			return err
-		}
-		v, err := scanUser(q.QueryRowContext(ctx, "SELECT "+userColumns+" FROM karaoke_users WHERE user_id=?"+r.lock(), id))
-		if errors.Is(err, sql.ErrNoRows) {
-			return store.ErrUserMissing
-		}
-		if err != nil {
-			return err
-		}
-		if v.Status != "active" {
-			return store.ErrUserBlocked
-		}
-		if v.PasswordHash != expectedHash {
-			return store.ErrAccountConflict
-		}
-		a.UserID, a.Action, a.Result = id, "login", "success"
-		return r.karaokeAudit(ctx, q, a)
-	})
+func (r *Repository) ListUsers(ctx context.Context, query string, page, size int) (store.UserPage, error) {
+	return r.FilterUsers(ctx, query, "", page, size)
 }
-func (r *Repository) ChangePassword(ctx context.Context, id, expectedHash, newHash string, a store.KaraokeAudit) error {
-	if newHash == "" {
-		return store.ErrAccountConflict
-	}
-	return r.write(ctx, func(q queryer) error {
-		if err := r.accountMaster(ctx, q); err != nil {
-			return err
-		}
-		v, err := scanUser(q.QueryRowContext(ctx, "SELECT "+userColumns+" FROM karaoke_users WHERE user_id=?"+r.lock(), id))
-		if errors.Is(err, sql.ErrNoRows) {
-			return store.ErrUserMissing
-		}
-		if err != nil {
-			return err
-		}
-		if v.Status != "active" {
-			return store.ErrUserBlocked
-		}
-		if v.PasswordHash != expectedHash {
-			return store.ErrAccountConflict
-		}
-		if _, err := q.ExecContext(ctx, "UPDATE karaoke_users SET password_hash=?,updated_at=? WHERE user_id=?", newHash, time.Now().Unix(), id); err != nil {
-			return err
-		}
-		a.UserID, a.Action, a.Result = id, "password-change", "success"
-		return r.karaokeAudit(ctx, q, a)
-	})
-}
-func (r *Repository) ListUsers(ctx context.Context, query string, page, size int) (result store.UserPage, err error) {
+
+func (r *Repository) FilterUsers(ctx context.Context, query, status string, page, size int) (result store.UserPage, err error) {
 	n, err := r.ReadIdentity(ctx)
 	if err != nil {
 		return result, err
@@ -226,6 +193,17 @@ func (r *Repository) ListUsers(ctx context.Context, query string, page, size int
 	}
 	size = min(100, max(1, size))
 	where, args := " WHERE status<>'deleted'", []any{}
+	switch status {
+	case "":
+	case "locked":
+		where += " AND user_id IN (SELECT user_id FROM public_auth WHERE locked_until>?)"
+		args = append(args, time.Now().Unix())
+	case "active", "banned", "deleting":
+		where += " AND status=?"
+		args = append(args, status)
+	default:
+		return result, store.ErrAccountConflict
+	}
 	query = strings.TrimSpace(query)
 	if query != "" {
 		where += " AND username LIKE ? ESCAPE '!'"
@@ -283,6 +261,9 @@ func (r *Repository) MutateUser(ctx context.Context, id, action string, quota in
 				status = "banned"
 			}
 			_, err = q.ExecContext(ctx, "UPDATE karaoke_users SET status=?,updated_at=? WHERE user_id=?", status, now, id)
+			if err == nil {
+				_, err = q.ExecContext(ctx, "UPDATE public_auth SET revision=revision+1,epoch=epoch+1,grant_digest='',grant_until=0 WHERE user_id=?", id)
+			}
 		}
 		if err != nil {
 			return err

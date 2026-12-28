@@ -1,0 +1,223 @@
+# Public account authentication
+
+Music, video and karaoke share the existing karaoke account ID, normalized
+username, password verifier, quota and recording ownership. A public session
+requires a password and a verified authenticator. AdminGUI, node credentials
+and public sessions have independent authority. AdminGUI cannot sign in as a
+user, retrieve a password or reveal an enrolled authenticator.
+
+## HTTP contract
+
+The portal and personal account pages use `/api/v1/karaoke/account` as the
+base path. Master and Standalone are identity authorities. A selected public
+ingress uses the authenticated Master path. A storage node cannot issue an
+independent identity. Authentication responses use `Cache-Control: no-store`.
+Send secrets in JSON request bodies over HTTPS. Never place them in URLs,
+telemetry or client-side persistent storage.
+
+| Method and suffix | Required context and body | Success |
+| --- | --- | --- |
+| GET `/status` | Anonymous or full session | `available`, `authenticated`, and an opaque `scope` for an authenticated browser |
+| GET `/flow` | Anonymous, or the existing flow cookie | New or resumed `step`, flow `csrf` and `expires_at`. Only a live enrollment includes a new `secret` and local PNG `qr` |
+| GET `/captcha?purpose=register` | Flow. Other purposes are `login` and `recover` | `challenge`, `image_url`, `audio_url` |
+| GET `/captcha/:challenge` | Same flow and current challenge | PNG, or WAV with `?audio=1` |
+| POST `/register` | Flow, `username`, `password`, `confirm_password`, `challenge`, `captcha` | Creates the account and returns the login step |
+| POST `/login` | Flow, `username` and `password`, plus `challenge` and `captcha` when requested | `bind` or `verify`, without a session |
+| POST `/verify` | Active bind, verify or rebind flow and `code`. A voluntary rebind also needs the original public session | New login session on bind or verify. A replacement returns to login. New enrollments show `recovery_codes` once |
+| POST `/cancel` | Flow | Consumes that flow. GET `/flow` to start again |
+| POST `/recover` | Flow, `mode`, `username`, `challenge`, `captcha`, `recovery_code` and the additional proof below | Restricted `rebind` or `reset` step |
+| POST `/reset` | Reset flow, `new_password` and `confirm_password` | Returns to login |
+| GET `/profile` | Full public session, no query parameter | Session scope, own account and `storage_available` upload hint. An unavailable storage pool leaves the profile accessible |
+| POST `/logout` or `/logout-all` | Full public session | Revokes this session or all sessions for this account |
+| POST `/password` | Full session, `current_password`, `code`, `new_password`, `confirm_password` | Changes the password and requires a new login |
+| POST `/rebind` | Full session, `current_password` and `code` | Provisional new factor. Old factor remains usable until confirmation |
+| POST `/recovery-codes` | Full session, `current_password` and `code` | Replaces all codes and shows the new set once |
+| DELETE base path | Full session, `current_password` and `code` | Starts the existing durable deletion of the account and recordings. Returns `deleting` or `deleted` |
+
+Writes require the matching origin and a single `X-Karaoke-CSRF` header.
+Use the value from the flow for pre-session writes. For full-session writes
+use the paired `__Host-karaoke_csrf` cookie. HTTPS session and flow cookies
+are `__Host-karaoke_session` and `__Host-karaoke_flow`. They are host-only,
+Secure, HttpOnly and SameSite=Lax at `/`. Explicit local HTTP mode omits
+the host prefix and Secure flag. It is unsuitable for real credentials.
+
+Invalid input or proofs can return 400 or a validation error. Missing,
+expired or revoked authentication returns 401 on protected APIs. A bad
+origin, duplicate credential or CSRF mismatch returns 403. A stale human
+challenge image returns 404. A concurrent change or incompatible flow can
+return 409. HTTPS enforcement returns 426. Limits return 429 with
+`Retry-After` in seconds. Unavailable verification fails closed with a
+server error. On `X-Captcha-Required: 1` fetch a fresh challenge before
+retrying. An unauthenticated status check returns `authenticated: false`.
+A network failure is insufficient evidence to infer logout.
+
+## Credential policy and limits
+
+- The existing NFKC, trimming and case-folding rules use a canonical
+  uniqueness key. Names have 3 to 32 characters and permit letters,
+  numbers, Chinese characters and underscore. New passwords require
+  10 to 128 characters, uppercase and lowercase ASCII, a number and a
+  special character under the existing validator. A malformed verifier
+  cannot authenticate. The server stores only the existing salted scrypt
+  format with N=16384, r=8 and p=1. This preserves old hashes and resource
+  use. The parameters are below the current
+  [OWASP scrypt profiles](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+  There is no reversible password field or administrative password export.
+  See [CWE-256](https://cwe.mitre.org/data/definitions/256.html).
+- [dchest/captcha](https://pkg.go.dev/github.com/dchest/captcha) renders
+  six-digit image and audio challenges on the server. Each lasts five
+  minutes at most and belongs to one purpose and browser pre-session.
+  Refresh supersedes the prior challenge. Consumption is atomic even for
+  an incorrect answer. Redis holds temporary rendering data. Keep it
+  private and exclude it from diagnostic dumps.
+- Registration and recovery always require the human challenge. For a
+  source IP and normalized login name, the fourth and subsequent attempts
+  require one until successful two-factor login or 24 hours of inactivity.
+  Per IP, at most three successful registrations and twenty failures are
+  counted per Beijing calendar day. Shared gateways share these limits.
+- One-minute request windows enforce 20 per source IP per action, 10
+  per account for credential operations and six per account for each
+  factor, recovery and reset operation. Credential operations share a
+  global budget of 60. Each factor or recovery action has a global budget
+  of 60. The flow and human challenge endpoints share 200 globally.
+  Password work is bounded to one concurrent scrypt operation per process.
+  Five failed account proofs start a 15-second cooldown. Further failures
+  after a cooldown double the delay to at most 240 seconds. The recent
+  count ages out after 15 minutes. A fresh flow cannot remove these limits.
+- A 30-minute pre-session has no business authority. A password challenge
+  lasts five minutes with at most five guesses. The
+  [pquerna TOTP implementation](https://pkg.go.dev/github.com/pquerna/otp/totp)
+  uses RFC 6238, six digits, SHA-1 and 30-second periods. Only the current
+  and adjacent periods are eligible. A stored monotonic counter and
+  conditional SQL update reject replay across flows and simultaneous
+  first enrollments. Keep the authority clock synchronized. TOTP is
+  susceptible to phishing. See the
+  [NIST authenticator guidance](https://pages.nist.gov/800-63-4/sp800-63b.html).
+- A new random session and paired CSRF value are issued only after both
+  factors. The absolute Redis and cookie lifetime is seven days without
+  refresh on use. Every check requires the two-factor marker, active
+  account and matching password and credential epoch. Password changes,
+  completed factor replacement, recovery, bans, deletion and forced
+  sign-out invalidate earlier sessions and pending challenges. Unbanning
+  never restores an old session. Session scope is a non-authorizing value
+  for browser isolation. A previous single-factor cookie grants nothing.
+
+## Recovery and key custody
+
+Initial enrollment creates eight independent, one-use, 160-bit recovery
+codes. Keep them offline. Only account-specific digests persist. New sets
+invalidate old codes. No recovery route creates a logged-in session.
+
+| Mode | Evidence beyond the human challenge | Permitted next step |
+| --- | --- | --- |
+| `lost` | Password and one unused recovery code | Confirm a new authenticator and sign in again |
+| `forgot` | Fresh authenticator code and one unused recovery code | Set a new password, then sign in with both factors |
+| `assisted` | Password and an administrator's one-use grant in `recovery_code` | Confirm a new authenticator and sign in again |
+
+A consumed proof stays consumed if the client disconnects. Resume the
+same unexpired flow or use another eligible proof. An account in forced
+recovery stays blocked from normal login after expiry. An authorized
+administrator can issue a new grant only after verifying ownership and a
+safe delivery channel. Anonymous accounts can lack sufficient evidence.
+Without independent proof and safe delivery, decline recovery. There is
+no password-only fallback or bypass for a lost authenticator.
+
+The service seals each TOTP seed with AES-GCM, a random nonce and the
+account ID as associated data. The 32-byte `auth.key` is created exclusively
+on first enrollment in the private runtime secrets volume, mode 0600.
+Back up that volume separately from SQLite and media, including the matching
+node identity and `auth.key`. Never copy keys into source, logs, support
+bundles or browser configuration. If the key is missing for existing bound
+accounts, inaccessible or mismatched, factor operations fail closed.
+Restore the original key with the matching data. Deleting factor rows or
+generating a replacement key cannot repair the binding.
+
+## AdminGUI
+
+The existing authenticated administrator session, transport and CSRF
+middleware apply. These operations require Master authority. Public
+sessions do not authorize them.
+
+| Method and route | Contract |
+| --- | --- |
+| GET `/api/v1/media/admin/users` | Optional `q` of at least two characters, `page`, `page_size` up to 100, and `status` of active, banned, deleting or locked. Each account includes ID, name, status, quota and usage, factor status, password presence, recent failures and relevant timestamps |
+| GET `/api/v1/media/admin/users/:user/audit` | Latest 50 events with action, result, UTC time, request ID and available reason and pseudonymous operator identifier |
+| POST `/api/v1/media/admin/users/:user` | `action` of ban, unban, delete, unlock, revoke, rebind or quota. Quota uses `quota_mib` and cannot drop below current usage. Other actions require `confirmed: true` and a nonempty `reason` of at most 200 characters |
+
+Timestamps use UTC RFC 3339. Empty historical times mean unknown. Factor
+state is `unbound`, `bound` or `recovering` independent of the account status.
+Unlock removes temporary cooldown only. Revoke invalidates all devices.
+Rebind also requires `verified: true`, records the operator decision and
+displays a single five-minute grant for personal delivery. The server
+cannot verify the operator's offline identification process. Keep reasons
+free of credentials. Invalid targets, stale state and unauthenticated
+requests are refused. The mutation API never accepts a new user password.
+
+## Verification appendix
+
+### Reproduce the account checks
+
+From a clean checkout with the [development prerequisites](../CONTRIBUTING.md),
+use an isolated Redis. The Redis-dependent cases skip without the test URL.
+The following command uses synthetic SQLite databases and disposable Redis.
+Inspect each named result for a pass, failure or skip.
+
+```bash
+(
+  set -euo pipefail
+  cid=$(docker run -d --rm -p 127.0.0.1::6379 redis:7.4.11-alpine)
+  trap 'docker stop "$cid" >/dev/null' EXIT
+  port=$(docker port "$cid" 6379/tcp | cut -d: -f2)
+  export FRONTIERCLOUD_TEST_REDIS_URL="redis://127.0.0.1:$port/14"
+  go test -p 1 -count=1 -v ./cmd/plain-auth-copy ./internal/karaoke ./internal/store/business ./internal/httpapi \
+    -run '^(TestPlain16ExistingUser|TestStoppedCopy|TestPublic(Flow|Recovery|Assisted|Human|Expiry)|TestAuthenticatorStep|TestRedisAdmission|TestPythonScrypt|TestKaraoke|TestRecordingAccountHTTP|TestRecordingPlainLyricsHTTP)'
+)
+```
+
+### Scoped results
+
+The named tests passed on the development fixture. Each row identifies
+the portions exercised and the limits of **this run**. The HTTP account
+test below is `TestKaraokeAccountHTTPRealRedisCaptchaSessionCSRFRevocationAndAdmin`.
+The store concurrency test is `TestKaraokeRegistrationQuotaConcurrencyPasswordAndDurableDeletion`.
+
+| Case | Tests and observed behavior | Outside this run |
+| --- | --- | --- |
+| A04 | HTTP account test and `TestKaraokeAccountThroughAuthenticatedPublicIngress` denied access after registration and password alone. First enrollment issued a session. Subsequent login omitted the seed. | Real user data. The separate `TestPlain16ExistingUserEnrollmentAndOfflineRollbackRealRedis` and browser fixtures exercise a synthetic migration and enrollment reload |
+| A05 | `TestPublicFlowConcurrentBindingVerificationAndRevocation` admitted one winner for each competing enrollment and same-step verification. `TestPublicExpiryMissingProofAndCacheOutage` rejected expired challenges. The HTTP account test invalidated a pending challenge on ban. `TestPublicFlowResetRacesOldPassword` rejected an in-flight login without adding a success audit. | A live browser race with a password change and exhaustive negative audit counts |
+| A06 | `TestPublicHumanChallengeScopeRefreshAndSingleConsumption` rejected stale, foreign and replayed answers. `TestRedisAdmissionAtomicHardLimitsAndBoundedKeys` and the store concurrency test enforced request and daily IP limits. The HTTP account test required a challenge on attempt four. | Real shared gateways, usability and calendar rollover |
+| A07 | `TestRecordingPlainLyricsHTTPAuthorizationAndPersistence`, `TestRecordingPlainLyricsHTTPAuthenticatedPeer` and `TestRecordingPlainLyricsHTTPRealRedis` tested two owners, mismatched CSRF pairs, unauthorized writes and reads, and unchanged recording bytes. `TestKaraokeOpaqueContextLyricsStreamAndInvalidHandles` denied invalid handles and hidden songs. | Exhaustive path and visibility combinations on every storage transport |
+| A10 | `TestPublicRecoveryRequiresTwoProofsRotatesAndNeverSignsIn` covered lost device, stale codes, password reset and forced re-login. `TestPublicAssistedRecoveryBanLockAndLostKey` covered grant replay, cooldown and missing key. The HTTP account test denied an unverified grant. | Real identification, delivery and expiry of an unused grant |
+| A12 | `TestPublicExpiryMissingProofAndCacheOutage` distinguished cache errors from logout. `TestStoppedCopyPreservesAccountsAndRecordings` checked a cancelled copy, retry, unchanged source, owner and quota preservation, and invalid inputs. `TestPublicFlowRestartAndMismatchedKey` reopened SQLite, reconstructed the service, rejected a different key and verified the restored binding. | Live storage-pool outage, a real pre-release dataset, full maintenance and rollback rehearsal |
+| P01 | `TestPythonScryptCompatibilityAndUnicodePolicies` accepted a legacy verifier and rejected a wrong password and malformed hashes. The HTTP account test required the second factor and enforced change policy. | The distribution of hashes in any deployed database |
+| P02 | `TestPublicFlowConcurrentNormalizedRegistration` committed one account and quota for two equivalent names. `TestPublicFlowConcurrentBindingVerificationAndRevocation` allowed one winning factor. `TestPublicFlowResetRacesOldPassword` invalidated the old and mid-reset challenges. | Uncontrolled network timing and multi-process contention |
+| P03 | The HTTP account test invalidated sessions on password change and ban. `TestRecordingAccountHTTPRealRedisPrivateCSRFSizeFinalizeAndUserDeletion` and the store concurrency test checked deletion authorization, retry and quota release. | Process termination at every transaction boundary |
+| P04 | The HTTP account test checked user and admin responses. The assisted recovery test checked selected secrets against serialized audit events. `TestAuthenticatorStepWindowAndSingleUseCodes` checked account-bound one-use digests. Password status is exposed. Original-password viewing is deliberately unavailable. | Comprehensive log, backup, browser storage, diagnostic bundle, renderer and screenshot inspection |
+
+### Offline switch and rollback checklist
+
+Follow the [generation 17 copy procedure](../migrations/README.md). The following
+steps require a separate rehearsal before any deployment.
+
+- [ ] Block public traffic at every ingress and owner, drain streams and
+      stop writers. Retain matching binaries, configuration, keys, original
+      generation 16 databases and media separately. Verify restore access.
+- [ ] Convert only cleanly stopped copies with `plain-auth-copy` into
+      unused paths. Check schema, account counts and ownership, usage,
+      media inventories and recording checksums before accepting a copy.
+- [ ] Start matching generation 17 nodes in isolation with fresh caches.
+      Test a known synthetic account across enrollment, restart and fresh
+      login. Confirm anonymous requests, legacy cookies and tickets fail.
+- [ ] Preserve the private `runtime_secrets` volume and its original
+      `auth.key` across restarts. Preserve mode 0600 and the application
+      owner (Compose UID 10001). The initializer does not rotate it.
+      There is no in-place rotation or seed rewrapping command. If a key
+      is replaced, stop enrollment and restore the matching database and
+      key together. The fixture verified missing and mismatched key
+      rejection for an existing binding. It retained Redis during service
+      reconstruction. It did not rehearse a host reboot or key rotation.
+- [ ] For rollback, keep all public routes closed, stop changed nodes,
+      preserve and reconcile later writes, then restore the matching
+      snapshot across the cluster with fresh caches. Keep the older
+      anonymous application isolated. Reopen only after authentication
+      and owner-side denial tests pass.

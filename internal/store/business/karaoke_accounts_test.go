@@ -72,19 +72,36 @@ func TestKaraokeRegistrationQuotaConcurrencyPasswordAndDurableDeletion(t *testin
 		t.Fatal("failure limit raced", counts, err)
 	}
 	u := <-users
-	if err := repo.ChangePassword(ctx, u.ID, "wrong-old-hash", "new-hash", store.KaraokeAudit{IP: ip}); !errors.Is(err, store.ErrAccountConflict) {
+	u.Status = "active"
+	v, err := repo.AuthState(ctx, u.ID)
+	if err != nil || v.Factor != "unbound" || v.LastLogin != 0 {
+		t.Fatal("initial auth state", err)
+	}
+	wrong := u
+	wrong.PasswordHash = "wrong-old-hash"
+	proof := store.KaraokeAudit{IP: ip, Action: "password-change", Result: "success"}
+	v.Epoch++
+	if err := repo.UpdateAuth(ctx, wrong, v, "new-hash", proof); !errors.Is(err, store.ErrAccountConflict) {
 		t.Fatal("password compare-and-swap bypass", err)
 	}
-	if err := repo.ChangePassword(ctx, u.ID, u.PasswordHash, "new-hash", store.KaraokeAudit{IP: ip}); err != nil {
+	if err := repo.UpdateAuth(ctx, u, v, "new-hash", proof); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.ConfirmLogin(ctx, u.ID, u.PasswordHash, store.KaraokeAudit{IP: ip}); !errors.Is(err, store.ErrAccountConflict) {
+	if err := repo.UpdateAuth(ctx, u, v, "", proof); !errors.Is(err, store.ErrAccountConflict) {
 		t.Fatal("stale login after password change", err)
 	}
 	if err := repo.MutateUser(ctx, u.ID, "ban", 0, store.KaraokeAudit{IP: ip}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.ConfirmLogin(ctx, u.ID, "new-hash", store.KaraokeAudit{IP: ip}); !errors.Is(err, store.ErrUserBlocked) {
+	banned, err := repo.UserByID(ctx, u.ID)
+	if err != nil || banned == nil {
+		t.Fatal("read banned user", err)
+	}
+	v, err = repo.AuthState(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpdateAuth(ctx, *banned, v, "", proof); !errors.Is(err, store.ErrAccountConflict) {
 		t.Fatal("banned login", err)
 	}
 	if err := repo.MutateUser(ctx, u.ID, "unban", 0, store.KaraokeAudit{IP: ip}); err != nil {

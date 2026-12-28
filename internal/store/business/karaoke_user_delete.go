@@ -14,7 +14,7 @@ func (r *Repository) StageUserDeletion(ctx context.Context, id string, expected 
 		return false, store.ErrUserMissing
 	}
 	err = r.write(ctx, func(q queryer) error {
-		if err := r.accountMaster(ctx, q); err != nil {
+		if err := r.identityAuthority(ctx, q); err != nil {
 			return err
 		}
 		v, err := scanUser(q.QueryRowContext(ctx, "SELECT "+userColumns+" FROM karaoke_users WHERE user_id=?"+r.lock(), id))
@@ -43,6 +43,9 @@ func (r *Repository) StageUserDeletion(ctx context.Context, id string, expected 
 		if _, err := q.ExecContext(ctx, "UPDATE karaoke_users SET status='deleting',updated_at=? WHERE user_id=?", now, id); err != nil {
 			return err
 		}
+		if _, err := q.ExecContext(ctx, "UPDATE public_auth SET revision=revision+1,epoch=epoch+1,grant_digest='',grant_until=0 WHERE user_id=?", id); err != nil {
+			return err
+		}
 		if _, err := q.ExecContext(ctx, "UPDATE karaoke_recordings SET state='deleting',updated_at=? WHERE user_id=? AND state IN ('pending','ready')", now, id); err != nil {
 			return err
 		}
@@ -54,7 +57,7 @@ func (r *Repository) StageUserDeletion(ctx context.Context, id string, expected 
 func (r *Repository) FinishUserDeletion(ctx context.Context, id string, a store.KaraokeAudit) (complete bool, err error) {
 	err = r.write(ctx, func(q queryer) error {
 		complete = false
-		if err := r.accountMaster(ctx, q); err != nil {
+		if err := r.identityAuthority(ctx, q); err != nil {
 			return err
 		}
 		v, err := scanUser(q.QueryRowContext(ctx, "SELECT "+userColumns+" FROM karaoke_users WHERE user_id=?"+r.lock(), id))
@@ -81,6 +84,9 @@ func (r *Repository) FinishUserDeletion(ctx context.Context, id string, a store.
 		}
 		a.UserID, a.Result = id, "success"
 		if err := r.karaokeAudit(ctx, q, a); err != nil {
+			return err
+		}
+		if _, err := q.ExecContext(ctx, "DELETE FROM public_auth WHERE user_id=?", id); err != nil {
 			return err
 		}
 		if _, err := q.ExecContext(ctx, "DELETE FROM karaoke_users WHERE user_id=?", id); err != nil {
