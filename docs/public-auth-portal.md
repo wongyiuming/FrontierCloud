@@ -5,7 +5,8 @@
 Start from Plain pre-release `3d483a7270564f594ba474aaf0f400430a8a7bcb`.
 The only workflow runs source and Go checks on pushes, pull requests,
 merge groups and manual dispatch. Development uses a review branch off this
-commit. This work does not deploy a site or change the stable branch.
+commit. A separate preview uses an isolated database and an explicitly
+selected build. The stable branch is unchanged.
 
 The baseline exposes catalog and media reads anonymously. Karaoke registration
 and login issue a single-factor session. Public ingress filters credentials

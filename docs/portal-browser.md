@@ -161,6 +161,16 @@ not appear in another operation's dialog.
 | --- | --- |
 | ![Christmas login](evidence/portal/christmas-login.jpg) | ![Spring Festival login](evidence/portal/spring-login.jpg) |
 
+The following captures use the public ingress and synthetic identities.
+The test masks the name, human challenge, enrollment QR and manual key
+before writing screenshots. QR decoding occurs independently in memory.
+
+| Step | Christmas | Spring Festival |
+| --- | --- | --- |
+| Registration | [Form](evidence/portal/christmas-register.png) | [Form](evidence/portal/spring-register.png) |
+| Authenticator binding | [Masked challenge](evidence/portal/christmas-bind.png) | [Masked challenge](evidence/portal/spring-bind.png) |
+| Profile | [Personal center](evidence/portal/christmas-account.png) | [Personal center](evidence/portal/spring-account.png) |
+
 ## Layout comparison
 
 [The visual fixture](../tests/portal_visual_compare.mjs) loads the templates,

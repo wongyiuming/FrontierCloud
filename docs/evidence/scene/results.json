@@ -1,0 +1,901 @@
+{
+  "scope": "pre-60fps",
+  "platform": "Windows, Intel Core i9-13900H, 12 logical processors available, 16 GiB RAM",
+  "browser": "Edge 159.0.4402.78, headless, ANGLE Vulkan SwiftShader",
+  "manifestSHA256": "ad95d1027efb62ebf98cf252847c2b489f12de14150969ac5494ea90846a4740",
+  "bytes": {
+    "portal.js": 15449,
+    "worker.js": 807,
+    "render.js": 15052,
+    "festival.css": 8228,
+    "christmas.wasm": 64971,
+    "spring.wasm": 152530,
+    "christmas.webp": 1064048,
+    "spring.webp": 1546576
+  },
+  "sustained": {
+    "christmas": {
+      "status": "interrupted",
+      "passed": false,
+      "lastSample": "2026-12-28T08:08:49.757Z",
+      "reason": "Stopped manually to release software rendering resources before frame pacing review.",
+      "samples": 63,
+      "startupMs": 1291,
+      "seconds": 1901.4,
+      "displayCycles": 3,
+      "fullscreenObservations": 63,
+      "drawSizes": [
+        "1920x1080"
+      ],
+      "viewportSizes": [
+        "1920x1080"
+      ],
+      "workerWasmBytes": [
+        22544384
+      ],
+      "triangles": [
+        123731
+      ],
+      "sampledFramePeriodMs": {
+        "n": 18,
+        "min": 666.1,
+        "median": 884.8,
+        "p95": 1911,
+        "max": 1911
+      },
+      "keyboardRoundTripMs": {
+        "n": 63,
+        "min": 5,
+        "median": 16,
+        "p95": 291,
+        "max": 375
+      },
+      "timerMs": {
+        "n": 63,
+        "min": 0,
+        "median": 0.2,
+        "p95": 0.3,
+        "max": 5.7
+      },
+      "documentHeapBytes": {
+        "n": 63,
+        "min": 1873936,
+        "median": 2573000,
+        "p95": 3119380,
+        "max": 3221272,
+        "first": 2368228,
+        "last": 2995444
+      },
+      "nodes": {
+        "n": 63,
+        "min": 29,
+        "median": 67,
+        "p95": 99,
+        "max": 131,
+        "first": 55,
+        "last": 131
+      }
+    },
+    "spring": {
+      "status": "interrupted",
+      "passed": false,
+      "lastSample": "2026-12-28T08:08:32.711Z",
+      "reason": "Stopped manually to release software rendering resources before frame pacing review.",
+      "samples": 62,
+      "startupMs": 1495,
+      "seconds": 1883.4,
+      "displayCycles": 3,
+      "fullscreenObservations": 62,
+      "drawSizes": [
+        "1920x1080"
+      ],
+      "viewportSizes": [
+        "1920x1080"
+      ],
+      "workerWasmBytes": [
+        42139648
+      ],
+      "triangles": [
+        456656
+      ],
+      "sampledFramePeriodMs": {
+        "n": 22,
+        "min": 633.9,
+        "median": 790.3,
+        "p95": 1122.2,
+        "max": 1137
+      },
+      "keyboardRoundTripMs": {
+        "n": 62,
+        "min": 3,
+        "median": 10,
+        "p95": 98,
+        "max": 875
+      },
+      "timerMs": {
+        "n": 62,
+        "min": 0,
+        "median": 0.2,
+        "p95": 1.8,
+        "max": 21
+      },
+      "documentHeapBytes": {
+        "n": 62,
+        "min": 1874144,
+        "median": 2559152,
+        "p95": 3095004,
+        "max": 3197284,
+        "first": 2368308,
+        "last": 2974456
+      },
+      "nodes": {
+        "n": 62,
+        "min": 29,
+        "median": 67,
+        "p95": 99,
+        "max": 131,
+        "first": 51,
+        "last": 131
+      }
+    }
+  },
+  "browserProcesses": {
+    "christmas": {
+      "count": {
+        "n": 63,
+        "min": 7,
+        "median": 7,
+        "p95": 7,
+        "max": 9,
+        "first": 9,
+        "last": 7
+      },
+      "privateBytes": {
+        "n": 63,
+        "min": 345346048,
+        "median": 360669184,
+        "p95": 367427584,
+        "max": 383725568,
+        "first": 369520640,
+        "last": 367292416
+      },
+      "aggregateWorkingSetBytes": {
+        "n": 63,
+        "min": 674394112,
+        "median": 770109440,
+        "p95": 837066752,
+        "max": 865165312,
+        "first": 824569856,
+        "last": 864808960
+      }
+    },
+    "spring": {
+      "count": {
+        "n": 63,
+        "min": 7,
+        "median": 7,
+        "p95": 7,
+        "max": 9,
+        "first": 9,
+        "last": 7
+      },
+      "privateBytes": {
+        "n": 63,
+        "min": 380325888,
+        "median": 394072064,
+        "p95": 402640896,
+        "max": 410644480,
+        "first": 410644480,
+        "last": 401997824
+      },
+      "aggregateWorkingSetBytes": {
+        "n": 63,
+        "min": 712171520,
+        "median": 772325376,
+        "p95": 866197504,
+        "max": 897597440,
+        "first": 826322944,
+        "last": 897597440
+      }
+    }
+  },
+  "chromium": [
+    {
+      "test": "environment",
+      "engine": "chromium",
+      "browser": "159.0.4402.78",
+      "inputs": "synthetic",
+      "manifest": "ad95d1027efb62eb"
+    },
+    {
+      "test": "disabled-cold",
+      "requests": [
+        "/static/css/portal.css",
+        "/static/js/portal.js",
+        "/api/v1/media/brand/logo/entertainment",
+        "/api/v1/karaoke/account/status",
+        "/favicon.ico",
+        "/api/v1/karaoke/account/flow"
+      ],
+      "probes": {
+        "workers": 0,
+        "webgl": 0,
+        "keys": 0
+      }
+    },
+    {
+      "test": "christmas-loading-and-retry",
+      "loginRecovered": true
+    },
+    {
+      "test": "christmas-login",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "123731",
+      "resolution": "1920x1080",
+      "average": "0.0",
+      "heap": "22544384"
+    },
+    {
+      "test": "christmas-register",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "123731",
+      "resolution": "1920x1080",
+      "average": "0.0",
+      "heap": "22544384"
+    },
+    {
+      "test": "christmas-verify",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "123731",
+      "resolution": "1920x1080",
+      "average": "0.0",
+      "heap": "22544384"
+    },
+    {
+      "test": "christmas-account",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "123731",
+      "resolution": "1920x1080",
+      "average": "0.0",
+      "heap": "22544384"
+    },
+    {
+      "test": "christmas-recover",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "123731",
+      "resolution": "1920x1080",
+      "average": "0.0",
+      "heap": "22544384"
+    },
+    {
+      "test": "christmas-portrait-resolution",
+      "engine": "worker",
+      "frames": "32",
+      "triangles": "123731",
+      "resolution": "390x844",
+      "average": "0.0",
+      "heap": "22544384"
+    },
+    {
+      "test": "christmas-wide-resolution",
+      "engine": "worker",
+      "frames": "56",
+      "triangles": "123731",
+      "resolution": "2560x1080",
+      "average": "0.0",
+      "heap": "22544384"
+    },
+    {
+      "test": "christmas-screen-resolution",
+      "engine": "worker",
+      "frames": "67",
+      "triangles": "123731",
+      "resolution": "3840x2160",
+      "average": "0.0",
+      "heap": "22544384"
+    },
+    {
+      "test": "christmas-screen",
+      "width": 3840,
+      "height": 2160,
+      "visibleTools": "0",
+      "resolution": "3840x2160"
+    },
+    {
+      "test": "spring-loading-and-retry",
+      "loginRecovered": true
+    },
+    {
+      "test": "spring-login",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "456656",
+      "resolution": "1920x1080",
+      "average": "0.0",
+      "heap": "42139648"
+    },
+    {
+      "test": "spring-register",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "456656",
+      "resolution": "1920x1080",
+      "average": "0.0",
+      "heap": "42139648"
+    },
+    {
+      "test": "spring-verify",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "456656",
+      "resolution": "1920x1080",
+      "average": "0.0",
+      "heap": "42139648"
+    },
+    {
+      "test": "spring-account",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "456656",
+      "resolution": "1920x1080",
+      "average": "0.0",
+      "heap": "42139648"
+    },
+    {
+      "test": "spring-recover",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "456656",
+      "resolution": "1920x1080",
+      "average": "0.0",
+      "heap": "42139648"
+    },
+    {
+      "test": "spring-portrait-resolution",
+      "engine": "worker",
+      "frames": "35",
+      "triangles": "456656",
+      "resolution": "390x844",
+      "average": "0.0",
+      "heap": "42139648"
+    },
+    {
+      "test": "spring-wide-resolution",
+      "engine": "worker",
+      "frames": "62",
+      "triangles": "456656",
+      "resolution": "2560x1080",
+      "average": "0.0",
+      "heap": "42139648"
+    },
+    {
+      "test": "spring-screen-resolution",
+      "engine": "worker",
+      "frames": "73",
+      "triangles": "456656",
+      "resolution": "3840x2160",
+      "average": "0.0",
+      "heap": "42139648"
+    },
+    {
+      "test": "spring-screen",
+      "width": 3840,
+      "height": 2160,
+      "visibleTools": "0",
+      "resolution": "3840x2160"
+    },
+    {
+      "test": "persisted-page-events",
+      "canvas": false
+    },
+    {
+      "test": "disabled-hot",
+      "requests": [
+        "/static/css/portal.css",
+        "/static/js/portal.js",
+        "/api/v1/media/brand/logo/entertainment",
+        "/api/v1/karaoke/account/status",
+        "/api/v1/karaoke/account/flow"
+      ],
+      "probes": {
+        "workers": 0,
+        "webgl": 0,
+        "keys": 0
+      }
+    },
+    {
+      "test": "switch-preserves-focus",
+      "shutdownMs": 3029
+    },
+    {
+      "test": "reduced-motion",
+      "requests": [
+        "/static/festival/portal.js",
+        "/api/v1/media/festival-renderer",
+        "/static/festival/manifest.json",
+        "/static/festival/festival.css",
+        "/static/festival/spring.webp"
+      ]
+    },
+    {
+      "test": "worker-unavailable-and-context-loss",
+      "engine": "still",
+      "frames": "1",
+      "triangles": "456656",
+      "resolution": "1920x1080",
+      "average": "0.0",
+      "heap": "42139648"
+    },
+    {
+      "test": "context-restored",
+      "engine": "main",
+      "frames": "1",
+      "triangles": "456656",
+      "resolution": "1920x1080",
+      "average": "0.0",
+      "heap": "42139648"
+    },
+    {
+      "test": "no-gpu",
+      "engine": "still"
+    },
+    {
+      "test": "no-assets",
+      "requests": [
+        "/static/css/portal.css",
+        "/static/js/portal.js",
+        "/api/v1/media/brand/logo/entertainment",
+        "/api/v1/karaoke/account/status",
+        "/api/v1/karaoke/account/flow"
+      ],
+      "probes": {
+        "workers": 0,
+        "webgl": 0,
+        "keys": 0
+      }
+    },
+    {
+      "test": "wasm-failure",
+      "requests": [
+        "/static/festival/spring.wasm",
+        "/static/festival/spring.wasm"
+      ]
+    },
+    {
+      "test": "wasm-and-still-failure",
+      "light": true
+    },
+    {
+      "test": "fullscreen-denied-authority-failure",
+      "shutdownMs": 49130
+    },
+    {
+      "test": "wasm-download-cancellation",
+      "shutdownMs": 15963
+    },
+    {
+      "test": "complete",
+      "passed": true
+    }
+  ],
+  "directDisplays": [
+    {
+      "test": "environment",
+      "engine": "chromium",
+      "browser": "159.0.4402.78",
+      "inputs": "synthetic",
+      "manifest": "ad95d1027efb62eb"
+    },
+    {
+      "test": "christmas-wide",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "123731",
+      "resolution": "2560x1080",
+      "average": "0.0",
+      "heap": "22544384",
+      "changes": 2
+    },
+    {
+      "test": "christmas-screen",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "123731",
+      "resolution": "3840x2160",
+      "average": "0.0",
+      "heap": "22544384",
+      "changes": 2
+    },
+    {
+      "test": "spring-wide",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "456656",
+      "resolution": "2560x1080",
+      "average": "0.0",
+      "heap": "42139648",
+      "changes": 2
+    },
+    {
+      "test": "spring-screen",
+      "engine": "worker",
+      "frames": "1",
+      "triangles": "456656",
+      "resolution": "3840x2160",
+      "average": "0.0",
+      "heap": "42139648",
+      "changes": 2
+    },
+    {
+      "test": "complete",
+      "passed": true
+    }
+  ],
+  "firefox": [
+    {
+      "test": "environment",
+      "engine": "firefox",
+      "browser": "153.0",
+      "inputs": "synthetic",
+      "manifest": "ad95d1027efb62eb"
+    },
+    {
+      "test": "disabled-cold",
+      "requests": [
+        "/static/css/portal.css",
+        "/api/v1/media/brand/logo/entertainment",
+        "/static/js/portal.js",
+        "/favicon.ico",
+        "/api/v1/karaoke/account/status",
+        "/api/v1/karaoke/account/flow"
+      ],
+      "probes": {
+        "workers": 0,
+        "webgl": 0,
+        "keys": 0
+      }
+    },
+    {
+      "test": "christmas-login",
+      "engine": "still"
+    },
+    {
+      "test": "christmas-reduced-motion",
+      "engine": "still"
+    },
+    {
+      "test": "spring-login",
+      "engine": "still"
+    },
+    {
+      "test": "spring-reduced-motion",
+      "engine": "still"
+    },
+    {
+      "test": "disabled-hot",
+      "requests": [
+        "/static/css/portal.css",
+        "/static/js/portal.js",
+        "/api/v1/media/brand/logo/entertainment",
+        "/favicon.ico",
+        "/api/v1/karaoke/account/status",
+        "/api/v1/karaoke/account/flow"
+      ],
+      "probes": {
+        "workers": 0,
+        "webgl": 0,
+        "keys": 0
+      }
+    },
+    {
+      "test": "complete",
+      "passed": true
+    }
+  ],
+  "steady": {
+    "christmas": {
+      "status": "passed",
+      "passed": true,
+      "samples": 6,
+      "startupMs": 1373,
+      "seconds": 184.6,
+      "shutdownMs": 8789,
+      "displayCycles": 0,
+      "fullscreenObservations": 6,
+      "drawSizes": [
+        "1920x1080"
+      ],
+      "viewportSizes": [
+        "1920x1080"
+      ],
+      "workerWasmBytes": [
+        22544384
+      ],
+      "triangles": [
+        123731
+      ],
+      "sampledFramePeriodMs": {
+        "n": 1,
+        "min": 885,
+        "median": 885,
+        "p95": 885,
+        "max": 885
+      },
+      "keyboardRoundTripMs": {
+        "n": 6,
+        "min": 4,
+        "median": 17,
+        "p95": 26,
+        "max": 26
+      },
+      "timerMs": {
+        "n": 6,
+        "min": 0.1,
+        "median": 0.2,
+        "p95": 0.3,
+        "max": 0.3
+      },
+      "documentHeapBytes": {
+        "n": 6,
+        "min": 1878284,
+        "median": 1922200,
+        "p95": 2372536,
+        "max": 2372536,
+        "first": 2372536,
+        "last": 1989804
+      },
+      "nodes": {
+        "n": 6,
+        "min": 29,
+        "median": 29,
+        "p95": 51,
+        "max": 51,
+        "first": 51,
+        "last": 29
+      }
+    },
+    "spring": {
+      "status": "passed",
+      "passed": true,
+      "samples": 6,
+      "startupMs": 1504,
+      "seconds": 185.2,
+      "shutdownMs": 8915,
+      "displayCycles": 0,
+      "fullscreenObservations": 6,
+      "drawSizes": [
+        "1920x1080"
+      ],
+      "viewportSizes": [
+        "1920x1080"
+      ],
+      "workerWasmBytes": [
+        42139648
+      ],
+      "triangles": [
+        456656
+      ],
+      "sampledFramePeriodMs": {
+        "n": 2,
+        "min": 680.3,
+        "median": 680.3,
+        "p95": 878.1,
+        "max": 878.1
+      },
+      "keyboardRoundTripMs": {
+        "n": 6,
+        "min": 4,
+        "median": 10,
+        "p95": 245,
+        "max": 245
+      },
+      "timerMs": {
+        "n": 6,
+        "min": 0.1,
+        "median": 0.1,
+        "p95": 0.2,
+        "max": 0.2
+      },
+      "documentHeapBytes": {
+        "n": 6,
+        "min": 1874112,
+        "median": 1949660,
+        "p95": 2376900,
+        "max": 2376900,
+        "first": 2376900,
+        "last": 2025308
+      },
+      "nodes": {
+        "n": 6,
+        "min": 29,
+        "median": 29,
+        "p95": 51,
+        "max": 51,
+        "first": 51,
+        "last": 29
+      }
+    }
+  },
+  "repeatedChanges": {
+    "christmas": {
+      "status": "passed",
+      "passed": true,
+      "samples": 21,
+      "startupMs": 1407,
+      "seconds": 108.9,
+      "shutdownMs": 8878,
+      "displayCycles": 5,
+      "fullscreenObservations": 21,
+      "drawSizes": [
+        "1920x1080"
+      ],
+      "viewportSizes": [
+        "1920x1080"
+      ],
+      "workerWasmBytes": [
+        22544384
+      ],
+      "triangles": [
+        123731
+      ],
+      "sampledFramePeriodMs": null,
+      "keyboardRoundTripMs": {
+        "n": 21,
+        "min": 2,
+        "median": 6,
+        "p95": 25,
+        "max": 57
+      },
+      "timerMs": {
+        "n": 21,
+        "min": 0,
+        "median": 0.2,
+        "p95": 0.2,
+        "max": 0.3
+      },
+      "documentHeapBytes": {
+        "n": 21,
+        "min": 1771184,
+        "median": 1911744,
+        "p95": 1985504,
+        "max": 2004476,
+        "first": 1771184,
+        "last": 1896616
+      },
+      "nodes": {
+        "n": 21,
+        "min": 29,
+        "median": 34,
+        "p95": 34,
+        "max": 34,
+        "first": 29,
+        "last": 34
+      },
+      "afterCollection": {
+        "heapBytes": {
+          "n": 6,
+          "min": 1771184,
+          "median": 1863220,
+          "p95": 1896616,
+          "max": 1896616,
+          "first": 1771184,
+          "last": 1896616
+        },
+        "nodes": {
+          "n": 6,
+          "min": 29,
+          "median": 34,
+          "p95": 34,
+          "max": 34,
+          "first": 29,
+          "last": 34
+        }
+      }
+    },
+    "spring": {
+      "status": "interrupted",
+      "passed": false,
+      "lastSample": "2026-12-28T08:09:14.994Z",
+      "reason": "Stopped manually to release software rendering resources before frame pacing review.",
+      "samples": 19,
+      "startupMs": 1366,
+      "seconds": 96.1,
+      "displayCycles": 4,
+      "fullscreenObservations": 19,
+      "drawSizes": [
+        "1920x1080"
+      ],
+      "viewportSizes": [
+        "1920x1080"
+      ],
+      "workerWasmBytes": [
+        42139648
+      ],
+      "triangles": [
+        456656
+      ],
+      "sampledFramePeriodMs": null,
+      "keyboardRoundTripMs": {
+        "n": 19,
+        "min": 2,
+        "median": 5,
+        "p95": 17,
+        "max": 17
+      },
+      "timerMs": {
+        "n": 19,
+        "min": 0,
+        "median": 0.1,
+        "p95": 0.4,
+        "max": 0.4
+      },
+      "documentHeapBytes": {
+        "n": 19,
+        "min": 1771184,
+        "median": 1902656,
+        "p95": 1985504,
+        "max": 1985504,
+        "first": 1771184,
+        "last": 1977036
+      },
+      "nodes": {
+        "n": 19,
+        "min": 29,
+        "median": 34,
+        "p95": 34,
+        "max": 34,
+        "first": 29,
+        "last": 34
+      },
+      "afterCollection": {
+        "heapBytes": {
+          "n": 5,
+          "min": 1771184,
+          "median": 1863092,
+          "p95": 1886460,
+          "max": 1886460,
+          "first": 1771184,
+          "last": 1886460
+        },
+        "nodes": {
+          "n": 5,
+          "min": 29,
+          "median": 34,
+          "p95": 34,
+          "max": 34,
+          "first": 29,
+          "last": 34
+        }
+      }
+    }
+  },
+  "videos": {
+    "christmas": {
+      "sha256": "bd18b0e4cba01b86488977c161606e504e4f43e0eb46ab47648977c43f34e5bc",
+      "durationMs": 283915.2000000179,
+      "frames": 516,
+      "wrapped": true,
+      "bytes": 4295646,
+      "format": "video/webm;codecs=vp8",
+      "decodedWidth": 1280,
+      "decodedHeight": 720,
+      "decodedSamples": 7
+    },
+    "spring": {
+      "sha256": "e6734e5d708f3f5a0e99f926cbbb775acfcbc2b25dd940a76a3b7599823faf31",
+      "durationMs": 328531.59999999404,
+      "frames": 516,
+      "wrapped": true,
+      "bytes": 4517844,
+      "format": "video/webm;codecs=vp8",
+      "decodedWidth": 1280,
+      "decodedHeight": 720,
+      "decodedSamples": 7
+    }
+  }
+}

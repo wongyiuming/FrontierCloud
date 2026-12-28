@@ -9,6 +9,11 @@ interfaces, deployment instructions and regression tests together.
 
 All frontend work MUST use HTML, CSS and native JavaScript. Keep native DOM rendering and Web APIs on every public and administrative page. Do not ship JSX, TSX, frontend frameworks or rendering engines.
 
+The sole exception is optional Rust compiled to WebAssembly for the two
+festival scenes on the public authentication and account portal. Forms,
+navigation and all other pages remain native. The default lightweight
+portal loads no festival code. No third-party scene engine is allowed.
+
 ## Documentation and source language
 
 Write engineering documentation, source comments and docstrings in English.
@@ -62,3 +67,10 @@ denials, compare the returned bytes with the originals and verify that
 the player makes no media key requests. Record the environment, skipped
 tests and gaps in coverage. Keep temporary credentials, build artifacts
 and unredacted test logs out of commits.
+
+For changes to public identity, use the [acceptance matrix](docs/portal-acceptance.md)
+and run both disabled and enabled portal paths. Build optional scenes with
+`sh festival/build.sh` before the enabled tests. Confirm the lightweight
+path separately without the optional bundle. Use a disposable same-origin
+client and a different browser context for copied-link checks. Never place
+usable QR codes, recovery codes, session cookies or transfer URLs in evidence.

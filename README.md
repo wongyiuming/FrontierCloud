@@ -8,11 +8,21 @@ distribution, browser-side media decryption, or decryption service worker.
 Administrator login, user sessions, resource permissions, node authentication,
 and HTTPS remain in place.
 
-**Fresh installations only.** Use a dedicated host or start with a new
-directory, database, and Docker volumes. Never mount data, keys, or databases
-from another version. Plain cannot read or convert legacy ciphertext and does
-not support downgrades or in-place upgrades. Build the Master and all storage
-nodes from the same Plain commit.
+**Deployment scope.** The installation commands below assume a fresh data
+directory, database and volumes. Plain cannot read legacy ciphertext or
+upgrade a live volume. Use the [offline copy procedure](migrations/README.md)
+only for the same Plain generation 16 installation. Keep the source intact.
+Build every node from the same reviewed commit. The online installer
+defaults to the stable branch. To evaluate these changes before release,
+use the source build below from the review branch in isolation.
+
+The home page remains public. Music, video, karaoke, recordings and the
+personal center require a public account, password and authenticator code.
+Start at `/auth/register` or sign in at `/auth`. Save the one-time recovery
+codes privately. Keep a protected backup of the matching runtime `auth.key`
+separate from the database and media.
+An administrator login grants no public session. The optional festival
+scenes start disabled. See [access and settings](docs/public-auth-portal.md).
 
 Anyone with access to the disk or a backup can read the files. Restrict access
 to the host, snapshots, and backups. Never serve the data directory as a
@@ -23,8 +33,8 @@ static website.
 Use a dedicated Linux host with Bash, Git, Docker Engine, and Docker Compose
 v2. We recommend Compose 2.40.3 or later. Check that Git can read this private
 repository and that the host can reach the Go module sources, container image
-registries, and OS package repositories. Allow enough memory, disk space, and
-time to compile and test the Go code during the initial build.
+registries, Rust toolchain downloads for `wasm32-unknown-unknown`, and OS package
+repositories. Allow enough memory, disk space, and time for the initial build.
 
 **No version number is required.** The installer checks out the current tip
 of `main` and records its commit ID in the local `.env` file. It builds the
@@ -151,7 +161,9 @@ cd "$HOME/plain-install"
 
 Start the services with `docker compose up -d --pull never --no-build`.
 
-The kit supplies the build dependencies. Public certificate issuance and
+The kit includes the Rust toolchain and WASM target for both optional
+scenes. Preparing it needs a connection. The actual compilation uses
+isolated build networks. Public certificate issuance and
 renewal still require network access, as does communication between nodes.
 On a fully disconnected host, only limited Standalone mode is available.
 Use the Master configuration with `TLS_ENABLED=false` and
@@ -210,10 +222,17 @@ not need to allowlist the user or the entire port.
   version and original project name. Verify node identities, directories,
   original files, and permissions before reopening traffic. Never use an
   older binary to open a database from another version.
+- The [generation 16 rollback](migrations/README.md) requires the original
+  stopped database, matching protected secrets and a fresh isolated Redis.
+  Keep all public traffic blocked. Generation 16 permits anonymous media reads
+  and cannot enforce this portal's authentication policy.
 
 ## Further reading
 
 - [Architecture](ARCHITECTURE.md)
+- [Public accounts and recovery](docs/public-authentication.md)
+- [Portal verification and coverage limits](docs/portal-acceptance.md)
+- [Optional festival scenes](docs/festival-renderer.md)
 - [Development and testing](CONTRIBUTING.md)
 - [Log export](docs/log-export.md)
 - [Storage node retirement](docs/node-safe-retirement.md)

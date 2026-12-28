@@ -61,7 +61,9 @@ challenge image returns 404. A concurrent change or incompatible flow can
 return 409. HTTPS enforcement returns 426. Limits return 429 with
 `Retry-After` in seconds. Unavailable verification fails closed with a
 server error. On `X-Captcha-Required: 1` fetch a fresh challenge before
-retrying. An unauthenticated status check returns `authenticated: false`.
+retrying. On `X-Public-Flow-Expired: 1` discard the stale flow and fetch a
+fresh form without replaying the old submission.
+An unauthenticated status check returns `authenticated: false`.
 A network failure is insufficient evidence to infer logout.
 
 ## Credential policy and limits
@@ -183,7 +185,7 @@ Inspect each named result for a pass, failure or skip.
   port=$(docker port "$cid" 6379/tcp | cut -d: -f2)
   export FRONTIERCLOUD_TEST_REDIS_URL="redis://127.0.0.1:$port/14"
   go test -p 1 -count=1 -v ./cmd/plain-auth-copy ./internal/karaoke ./internal/store/business ./internal/httpapi \
-    -run '^(TestPlain16ExistingUser|TestStoppedCopy|TestPublic(Flow|Recovery|Assisted|Human|Expiry)|TestAuthenticatorStep|TestRedisAdmission|TestPythonScrypt|TestKaraoke|TestRecordingAccountHTTP|TestRecordingPlainLyricsHTTP)'
+    -run '^(TestPlain16ExistingUser|TestStoppedCopy|TestPublic(Flow|Recovery|Assisted|Human|Expiry|IndependentAccounts|SyntheticBackup)|TestAuthenticatorStep|TestRedisAdmission|TestPythonScrypt|TestKaraoke|TestRecordingAccountHTTP|TestRecordingPlainLyricsHTTP)'
 )
 ```
 
@@ -198,14 +200,14 @@ The store concurrency test is `TestKaraokeRegistrationQuotaConcurrencyPasswordAn
 | --- | --- | --- |
 | A04 | HTTP account test and `TestKaraokeAccountThroughAuthenticatedPublicIngress` denied access after registration and password alone. First enrollment issued a session. Subsequent login omitted the seed. | Real user data. The separate `TestPlain16ExistingUserEnrollmentAndOfflineRollbackRealRedis` and browser fixtures exercise a synthetic migration and enrollment reload |
 | A05 | `TestPublicFlowConcurrentBindingVerificationAndRevocation` admitted one winner for each competing enrollment and same-step verification. `TestPublicExpiryMissingProofAndCacheOutage` rejected expired challenges. The HTTP account test invalidated a pending challenge on ban. `TestPublicFlowResetRacesOldPassword` rejected an in-flight login without adding a success audit. | A live browser race with a password change and exhaustive negative audit counts |
-| A06 | `TestPublicHumanChallengeScopeRefreshAndSingleConsumption` rejected stale, foreign and replayed answers. `TestRedisAdmissionAtomicHardLimitsAndBoundedKeys` and the store concurrency test enforced request and daily IP limits. The HTTP account test required a challenge on attempt four. | Real shared gateways, usability and calendar rollover |
+| A06 | `TestPublicHumanChallengeScopeRefreshAndSingleConsumption` rejected stale, foreign and replayed answers. `TestRedisAdmissionAtomicHardLimitsAndBoundedKeys` and the store concurrency test enforced request and daily IP limits. The HTTP account test required a challenge on attempt four. `TestPublicIndependentAccountsAtOneAddress` confirmed that exhausting registration capacity did not block two existing users from signing in. | Real shared gateways, usability and calendar rollover |
 | A07 | `TestRecordingPlainLyricsHTTPAuthorizationAndPersistence`, `TestRecordingPlainLyricsHTTPAuthenticatedPeer` and `TestRecordingPlainLyricsHTTPRealRedis` tested two owners, mismatched CSRF pairs, unauthorized writes and reads, and unchanged recording bytes. `TestKaraokeOpaqueContextLyricsStreamAndInvalidHandles` denied invalid handles and hidden songs. | Exhaustive path and visibility combinations on every storage transport |
 | A10 | `TestPublicRecoveryRequiresTwoProofsRotatesAndNeverSignsIn` covered lost device, stale codes, password reset and forced re-login. `TestPublicAssistedRecoveryBanLockAndLostKey` covered grant replay, cooldown and missing key. The HTTP account test denied an unverified grant. | Real identification, delivery and expiry of an unused grant |
 | A12 | `TestPublicExpiryMissingProofAndCacheOutage` distinguished cache errors from logout. `TestStoppedCopyPreservesAccountsAndRecordings` checked a cancelled copy, retry, unchanged source, owner and quota preservation, and invalid inputs. `TestPublicFlowRestartAndMismatchedKey` reopened SQLite, reconstructed the service, rejected a different key and verified the restored binding. | Live storage-pool outage, a real pre-release dataset, full maintenance and rollback rehearsal |
 | P01 | `TestPythonScryptCompatibilityAndUnicodePolicies` accepted a legacy verifier and rejected a wrong password and malformed hashes. The HTTP account test required the second factor and enforced change policy. | The distribution of hashes in any deployed database |
 | P02 | `TestPublicFlowConcurrentNormalizedRegistration` committed one account and quota for two equivalent names. `TestPublicFlowConcurrentBindingVerificationAndRevocation` allowed one winning factor. `TestPublicFlowResetRacesOldPassword` invalidated the old and mid-reset challenges. | Uncontrolled network timing and multi-process contention |
 | P03 | The HTTP account test invalidated sessions on password change and ban. `TestRecordingAccountHTTPRealRedisPrivateCSRFSizeFinalizeAndUserDeletion` and the store concurrency test checked deletion authorization, retry and quota release. | Process termination at every transaction boundary |
-| P04 | The HTTP account test checked user and admin responses. The assisted recovery test checked selected secrets against serialized audit events. `TestAuthenticatorStepWindowAndSingleUseCodes` checked account-bound one-use digests. Password status is exposed. Original-password viewing is deliberately unavailable. | Comprehensive log, backup, browser storage, diagnostic bundle, renderer and screenshot inspection |
+| P04 | The HTTP account test checked user and admin responses. The assisted recovery test checked selected secrets against serialized audit events. `TestAuthenticatorStepWindowAndSingleUseCodes` checked account-bound one-use digests. `TestPublicSyntheticBackupAndSerialization` compared a fresh SQLite snapshot and public JSON against synthetic credentials. Password status is exposed. Original-password viewing is deliberately unavailable. | Exhaustive log, deployed backup, browser storage and diagnostic bundle inspection |
 
 ### Offline switch and rollback checklist
 
