@@ -71,7 +71,7 @@ pub extern "C" fn init() -> usize {
 
 // A slow, closed three-minute cycle with offset, independently timed accents.
 #[no_mangle]
-pub extern "C" fn frame(seconds: f32, aspect: f32, dinner: bool, count: usize) {
+pub extern "C" fn frame(seconds: f32, aspect: f32, dinner: bool, count: usize, stacked: bool) {
     let t = seconds.rem_euclid(180.);
     #[cfg(feature = "spring")]
     let phase = t * TAU / 180.;
@@ -80,17 +80,16 @@ pub extern "C" fn frame(seconds: f32, aspect: f32, dinner: bool, count: usize) {
     } else {
         pulse(t, 36., 7.) + pulse(t, 125., 9.)
     };
-    let portrait = aspect < 0.94;
-    let available = if dinner || portrait { 1. } else { 0.625 };
+    let available = if dinner || stacked { 1. } else { 0.625 };
     let width = if SPRING { 11.45 } else { 7.6 };
-    let scale = if !dinner && portrait {
-        // Leave the controls and the start of the form free on tall phones.
+    let scale = if !dinner && stacked {
+        // Leave the controls and the start of the form free in a stacked layout.
         (aspect * 7.5 / width).min(0.347)
     } else {
         (aspect * available * 10. / width).min(1.)
     };
-    let x = if dinner || portrait { 0. } else { -0.37 };
-    let y = if !dinner && portrait {
+    let x = if dinner || stacked { 0. } else { -0.37 };
+    let y = if !dinner && stacked {
         0.807 - scale * 0.88
     } else {
         0.

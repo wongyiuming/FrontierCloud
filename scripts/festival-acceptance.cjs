@@ -68,6 +68,7 @@ const server = http.createServer((request,response)=>{
         if(!files[name] && name!=='manifest.json') return response.writeHead(404).end();
         const data = content(route);
         if(url.search!=='?v='+version(data)) return response.writeHead(409).end();
+        if(name==='render.js'&&fault==='bridge') return response.writeHead(503).end();
         if(name.endsWith('.webp')&&fault==='all-graphics') return response.writeHead(503).end();
         if(name.endsWith('.wasm')){
             if(fault==='wasm'||fault==='all-graphics') return response.writeHead(503).end();
@@ -115,6 +116,10 @@ async function run(){
             if(sessionStorage.noWorker) window.Worker = undefined;
             else window.Worker = class extends Worker {
                 constructor(...args){super(...args);window.probes.workers++;}
+                postMessage(message,...args){
+                    if(message.view) window.stacked=message.view.stacked;
+                    super.postMessage(message,...args);
+                }
             };
             if(sessionStorage.noFullscreen) Element.prototype.requestFullscreen=()=>Promise.reject(new Error('not allowed'));
             addEventListener('keydown',()=>window.probes.keys++);
@@ -264,6 +269,17 @@ async function run(){
                 await capture(theme+'-'+step);
                 record(theme+'-'+step,await report());
             }
+            await visit('login');
+            await render();
+            assert.equal(await page.evaluate(()=>window.stacked),false);
+            await page.setViewportSize({width:700,height:700});
+            await page.waitForFunction(()=>document.querySelector('#portal-scene').dataset.resolution==='700x700');
+            assert.equal(await page.evaluate(()=>window.stacked),true);
+            // The first resize report can precede compositing the new canvas.
+            const frames=Number((await report()).frames);
+            await page.waitForFunction(start=>Number(document.querySelector('#portal-scene').dataset.frames)>start,frames);
+            await capture(theme+'-square');
+            record(theme+'-stacked',await report());
             await visit('login','mobile');
             await render();
             await capture(theme+'-mobile');
@@ -339,8 +355,20 @@ async function run(){
         await page.emulateMedia({reducedMotion:'no-preference'});
         await render();
         await page.evaluate(()=>{sessionStorage.noWorker='1';});
+        activity=[];
+        fault='bridge';
         await visit('login');
+        await page.waitForFunction(()=>document.querySelector('[data-action=pause]')?.textContent==='重试动画');
+        assert.equal(await page.locator('canvas').count(),0);
+        await input.fill('Demo');
+        fault='';
+        await click('pause');
         await render();
+        assert.equal(await input.inputValue(),'Demo');
+        assert.equal(activity.filter(x=>x.endsWith('/render.js')).length,2);
+        assert.equal(await page.locator('script[src*="/render.js"]').count(),1);
+        assert.equal(await page.locator('canvas').count(),1);
+        record('bridge-retry',await report());
         assert.equal((await report()).engine,'main');
         await page.evaluate(()=>{
             window.loss = document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context');
@@ -392,7 +420,15 @@ async function run(){
         await sleep(700);
         assert.equal(await page.locator('input, #portal-panel').count(),0);
         assert.equal(await page.evaluate(()=>!!document.fullscreenElement),false);
-        assert(!(await page.locator('body').innerText()).includes(account.username));
+        for (const key of ['Enter','Space']) {
+            await page.locator('[data-action=dinner]').focus();
+            await page.locator('html[data-scene-idle]').waitFor({state:'attached'});
+            await page.keyboard.press(key);
+            await page.locator('html[data-dinner]:not([data-scene-idle])').waitFor({state:'attached'});
+            assert.equal(await page.locator('#portal-panel,input').count(),0);
+            assert(!(await page.locator('body').innerText()).includes(account.username));
+        }
+        record('idle-keys-preserve-privacy',{passed:true});
         const now=Date.now();
         fault='authority';
         await page.locator('#portal-tools button:not([data-action])').waitFor({timeout:62000});

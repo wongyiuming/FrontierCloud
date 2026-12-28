@@ -45,7 +45,11 @@
         root.removeAttribute('data-scene-idle');
         if (dinner) {
             idle = setTimeout(() => {
-                if (dinner && active()) root.setAttribute('data-scene-idle', '');
+                if (!dinner || !active()) return;
+                // Waking hidden controls with Enter or Space must not activate
+                // the return button and reveal an account on a shared screen.
+                if (tools.contains(document.activeElement)) document.activeElement.blur();
+                root.setAttribute('data-scene-idle', '');
             }, 3000);
         }
     }
@@ -64,6 +68,7 @@
             width: Math.max(1, scene.clientWidth),
             height: Math.max(1, scene.clientHeight),
             dpr: window.devicePixelRatio || 1,
+            stacked: getComputedStyle(scene).getPropertyValue('--scene-stacked').trim() === '1',
             paused, dinner,
             suspended: hidden || !permitted,
         };
@@ -141,12 +146,20 @@
 
     function loadFile(element, signal) {
         return new Promise((resolve, reject) => {
-            element.onload = resolve;
-            element.onerror = reject;
-            signal.addEventListener('abort', () => {
+            function cancel() {
                 element.remove();
                 reject(new DOMException('Cancelled', 'AbortError'));
-            }, { once: true });
+            }
+            element.onload = () => {
+                signal.removeEventListener('abort', cancel);
+                resolve();
+            };
+            element.onerror = event => {
+                signal.removeEventListener('abort', cancel);
+                element.remove();
+                reject(event);
+            };
+            signal.addEventListener('abort', cancel, { once: true });
             document.head.append(element);
         });
     }
@@ -156,7 +169,12 @@
             bridge = document.createElement('script');
             bridge.src = url('render.js');
             bridge.nonce = tag.nonce;
-            bootstrap = loadFile(bridge, lifetime.signal);
+            // Share one pending load, but let a later user retry recover
+            // from a transient failure without reloading the account form.
+            bootstrap = loadFile(bridge, lifetime.signal).catch(error => {
+                bootstrap = bridge = null;
+                throw error;
+            });
         }
         return bootstrap;
     }

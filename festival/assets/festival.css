@@ -196,12 +196,13 @@
     :root[data-theme] { font-size: clamp(16px, .95vw, 26px); }
 }
 @media (max-aspect-ratio: 94/100), (max-width: 760px) {
+    :root[data-theme] #portal-scene { --scene-stacked: 1; }
     :root[data-theme] #portal { width: 100%; padding-top: min(41vh, 86vw); }
     :root[data-theme]:not([data-dinner]) #portal-scene img {
         top: max(3.4rem, env(safe-area-inset-top));
         width: 100%;
         height: calc(min(41vh, 86vw) - 2rem);
-        object-fit: cover;
+        object-fit: contain;
         object-position: center;
         mask-image: linear-gradient(transparent, #000 10%, #000 80%, transparent);
     }

@@ -195,7 +195,7 @@
                 const scale = Math.min(view.dpr,
                     Math.min(limit, maxWidth) / view.width, Math.min(limit, maxHeight) / view.height);
                 prepare(Math.max(1, Math.round(view.width * scale)), Math.max(1, Math.round(view.height * scale)));
-                api.frame(time, width / height, view.dinner, split);
+                api.frame(time, width / height, view.dinner, split, view.stacked);
                 if (main) pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
                 // Publish the initial or resized canvas only after its pixels
                 // exist. This wait is restricted to the dedicated worker.
