@@ -80,7 +80,7 @@ func TestRelayHTTP2RequiresEmptyRequestBody(t *testing.T) {
 			if err != nil || resp.ProtoMajor != 2 || resp.StatusCode != tc.wantStatus || string(body) != tc.wantBody {
 				t.Fatalf("response %s %d %q, read error %v", resp.Proto, resp.StatusCode, body, err)
 			}
-			if tc.wantStatus == http.StatusPartialContent && resp.Header.Get("Cache-Control") != "private, max-age=27, must-revalidate" {
+			if tc.wantStatus == http.StatusPartialContent && resp.Header.Get("Cache-Control") != "private, no-store" {
 				t.Fatal("lost bounded playback cache policy")
 			}
 			if tc.wantStatus == http.StatusPartialContent && resp.Header.Get("Content-Range") != "bytes 1-1/3" {
@@ -229,10 +229,7 @@ func TestResourceDirectRedirectsStayInAuthenticatedScope(t *testing.T) {
 				if r.URL.RequestURI() != tc.path || r.Method != tc.method {
 					t.Error("resource request was rewritten")
 				}
-				expectedCookie := ""
-				if tc.path == recording {
-					expectedCookie = "__Host-karaoke_session=private"
-				}
+				expectedCookie := "__Host-karaoke_session=private"
 				if r.Header.Get("Cookie") != expectedCookie || r.Header.Get("Authorization") != "" {
 					t.Error("resource credentials escaped their scope")
 				}

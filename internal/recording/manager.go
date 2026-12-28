@@ -43,6 +43,7 @@ type Ticket struct {
 	URL        string  `json:"upload_url"`
 	Direct     bool    `json:"direct"`
 	Capability *string `json:"capability"`
+	Holder     string  `json:"holder,omitempty"`
 }
 type Placement struct {
 	Recording    store.Recording
@@ -140,6 +141,18 @@ func Filename(title, username, id, ct string, now time.Time) string {
 	}
 	return now.Format("20060102-150405") + "_" + title + "_" + username + "_" + id[:8] + extension
 }
+
+// AbandonTicket queues the same owner-confirmed cleanup as a client
+// cancellation if a Direct reservation could not be issued to the caller.
+func (s *Manager) AbandonTicket(ctx context.Context, user, id string, a store.KaraokeAudit) {
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer stop()
+	a.Action = "recording-ticket-abandoned"
+	if _, err := s.repo.StageRecordingDeletion(ctx, user, id, true, a); err != nil {
+		slog.Warn("recording ticket cleanup deferred to expiry", "error_type", logsafe.ErrorType(err))
+	}
+}
+
 func (s *Manager) Ticket(ctx context.Context, user store.KaraokeUser, size int64, ct string, metadata store.RecordingMetadata, a store.KaraokeAudit) (Ticket, error) {
 	if _, e := s.master(ctx); e != nil {
 		return Ticket{}, e
@@ -162,11 +175,16 @@ func (s *Manager) Ticket(ctx context.Context, user store.KaraokeUser, size int64
 	}
 	ticket := Ticket{ID: id, Filename: v.Filename, URL: "/api/v1/karaoke/account/recordings/" + id + "/content"}
 	if m.RelationshipID != nil && m.Transport == "Direct" {
+		defer func() {
+			if ticket.Capability == nil {
+				s.AbandonTicket(ctx, user.ID, id, a)
+			}
+		}()
 		rel, e := s.control.RecordingRelation(ctx, v, m)
 		if e != nil {
 			return Ticket{}, e
 		}
-		token, e := s.control.RecordingCapability(ctx, v, m, "upload")
+		token, e := s.control.RecordingCapability(node.BrowserDelivery(ctx), v, m, "upload")
 		if e != nil {
 			return Ticket{}, e
 		}
@@ -301,6 +319,9 @@ func (s *Manager) Delivery(ctx context.Context, user, id string, download, nginx
 	op := "stream"
 	if download {
 		op = "download"
+	}
+	if p.Relationship.Mode == "Direct" {
+		ctx = node.BrowserDelivery(ctx)
 	}
 	token, e := s.control.RecordingCapability(ctx, p.Recording, p.Member, op)
 	if e != nil {

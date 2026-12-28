@@ -79,6 +79,22 @@ type route struct {
 // latter need the separate owner/Local/Direct/Relay authorization protocol.
 // Adding a route requires a review of its methods, payload and response.
 var routes = [...]route{
+	{http.MethodGet, "/auth", false},
+	{http.MethodGet, "/auth/register", false},
+	{http.MethodGet, "/auth/2fa", false},
+	{http.MethodGet, "/auth/recover", false},
+	{http.MethodGet, "/account", false},
+	{http.MethodGet, "/api/v1/media/festival-renderer", false},
+	{http.MethodGet, "/api/v1/karaoke/account/flow", false},
+	{http.MethodGet, "/api/v1/karaoke/account/profile", false},
+	{http.MethodPost, "/api/v1/karaoke/account/cancel", false},
+	{http.MethodPost, "/api/v1/karaoke/account/verify", false},
+	{http.MethodPost, "/api/v1/karaoke/account/recover", false},
+	{http.MethodPost, "/api/v1/karaoke/account/reset", false},
+	{http.MethodPost, "/api/v1/karaoke/account/logout-all", false},
+	{http.MethodPost, "/api/v1/karaoke/account/rebind", false},
+	{http.MethodPost, "/api/v1/karaoke/account/recovery-codes", false},
+	{http.MethodPost, "/api/v1/media/playback-continuity-diagnostics", false},
 	{http.MethodGet, "/", false},
 	{http.MethodGet, "/api/v1/media", false},
 	{http.MethodGet, "/api/v1/media/", false},
@@ -93,6 +109,7 @@ var routes = [...]route{
 	{http.MethodGet, "/api/v1/media/metadata", false},
 	{http.MethodGet, "/api/v1/media/lyrics/content", false},
 	{http.MethodGet, "/api/v1/media/lyrics", false},
+	{http.MethodGet, "/karaoke", false},
 	{http.MethodGet, "/karaoke/", false},
 	{http.MethodGet, "/api/v1/karaoke/context", false},
 	{http.MethodGet, "/api/v1/karaoke/lyrics", false},
@@ -164,6 +181,9 @@ func recordingRead(path string) bool {
 }
 
 func recordingControlLimit(path string) int {
+	if strings.HasPrefix(path, "/api/v1/karaoke/account/captcha/") {
+		return 256 << 10
+	}
 	if recordingControl(path) == http.MethodPut {
 		return store.MaxRecordingMetadata + maxControlResponse
 	}
@@ -172,6 +192,9 @@ func recordingControlLimit(path string) int {
 
 // Only exact relative navigation and versioned logo targets are allowed.
 func validNavigationResponse(path string, resp *http.Response) bool {
+	if resp.StatusCode == http.StatusSeeOther && len(resp.Header.Values("Location")) == 1 && loginRedirect(path, resp.Header.Get("Location")) {
+		return true
+	}
 	if path != "/" && path != "/api/v1/media/refresh" {
 		if resp.StatusCode < 300 || resp.StatusCode >= 400 {
 			return true
@@ -214,7 +237,7 @@ func validNavigationResponse(path string, resp *http.Response) bool {
 // Only the generated 128-bit lowercase captcha ID is a parameterized path.
 func karaokeAccountRoute(path string) bool {
 	switch path {
-	case "/api/v1/karaoke/account", "/api/v1/karaoke/account/captcha", "/api/v1/karaoke/account/status", "/api/v1/karaoke/account/register", "/api/v1/karaoke/account/login", "/api/v1/karaoke/account/logout", "/api/v1/karaoke/account/password":
+	case "/api/v1/karaoke/account/flow", "/api/v1/karaoke/account/profile", "/api/v1/karaoke/account/cancel", "/api/v1/karaoke/account/verify", "/api/v1/karaoke/account/recover", "/api/v1/karaoke/account/reset", "/api/v1/karaoke/account/logout-all", "/api/v1/karaoke/account/rebind", "/api/v1/karaoke/account/recovery-codes", "/api/v1/karaoke/account", "/api/v1/karaoke/account/captcha", "/api/v1/karaoke/account/status", "/api/v1/karaoke/account/register", "/api/v1/karaoke/account/login", "/api/v1/karaoke/account/logout", "/api/v1/karaoke/account/password":
 		return true
 	}
 	const prefix = "/api/v1/karaoke/account/captcha/"
@@ -237,7 +260,7 @@ func karaokeCredentialsRoute(path string) bool {
 // nonce. Resource bytes and administration endpoints are deliberately absent.
 func pageRoute(path string) bool {
 	switch path {
-	case "/api/v1/media", "/api/v1/media/", "/api/v1/media/music", "/api/v1/media/video", "/api/v1/media/music/category", "/api/v1/media/video/category", "/api/v1/media/lyrics", "/karaoke/":
+	case "/auth", "/auth/register", "/auth/2fa", "/auth/recover", "/account", "/api/v1/media", "/api/v1/media/", "/api/v1/media/music", "/api/v1/media/video", "/api/v1/media/music/category", "/api/v1/media/video/category", "/api/v1/media/lyrics", "/karaoke", "/karaoke/":
 		return true
 	default:
 		return false
@@ -247,8 +270,23 @@ func pageRoute(path string) bool {
 // Only public player assets are eligible; this must never become a wildcard
 // for the static tree, which also contains administrative code and templates.
 var publicAssets = map[string]struct{}{
-	"/favicon.ico":           {},
-	"/static/css/player.css": {}, "/static/css/lyrics.css": {},
+	"/media-access.js":                {},
+	"/static/js/portal.js":            {},
+	"/static/css/portal.css":          {},
+	"/static/js/direct.js":            {},
+	"/static/js/public-session.js":    {},
+	"/static/js/upload-sha256.js":     {},
+	"/static/festival/portal.js":      {},
+	"/static/festival/render.js":      {},
+	"/static/festival/worker.js":      {},
+	"/static/festival/festival.css":   {},
+	"/static/festival/christmas.wasm": {},
+	"/static/festival/spring.wasm":    {},
+	"/static/festival/manifest.json":  {},
+	"/static/festival/christmas.webp": {},
+	"/static/festival/spring.webp":    {},
+	"/favicon.ico":                    {},
+	"/static/css/player.css":          {}, "/static/css/lyrics.css": {},
 	"/static/css/lyrics-window.css": {}, "/static/css/directory-globe.css": {},
 	"/static/css/karaoke.css": {},
 	"/static/js/player.js":    {}, "/static/js/lyrics.js": {},
@@ -266,12 +304,12 @@ func assetRoute(path string) bool { _, ok := publicAssets[path]; return ok }
 // Cache only versioned public CSS/JS, never pages or logos.
 func versionedPublicAsset(r *http.Request, resp *http.Response) bool {
 	if r.Method != http.MethodGet || !assetRoute(r.URL.Path) || !strings.HasPrefix(r.URL.Path, "/static/") ||
-		!(strings.HasSuffix(r.URL.Path, ".css") || strings.HasSuffix(r.URL.Path, ".js")) ||
+		!(strings.HasSuffix(r.URL.Path, ".css") || strings.HasSuffix(r.URL.Path, ".js") || strings.HasPrefix(r.URL.Path, "/static/festival/")) ||
 		resp.StatusCode != http.StatusOK || len(resp.Header.Values("Set-Cookie")) != 0 {
 		return false
 	}
 	mime := strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0])
-	if strings.HasSuffix(r.URL.Path, ".css") && mime != "text/css" ||
+	if strings.HasSuffix(r.URL.Path, ".wasm") && mime != "application/wasm" || strings.HasSuffix(r.URL.Path, ".webp") && mime != "image/webp" || strings.HasSuffix(r.URL.Path, ".json") && mime != "application/json" || strings.HasSuffix(r.URL.Path, ".css") && mime != "text/css" ||
 		strings.HasSuffix(r.URL.Path, ".js") && mime != "text/javascript" && mime != "application/javascript" {
 		return false
 	}
@@ -663,7 +701,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out.Header.Set(fetchModeHeader, "navigate")
 		out.Header.Set(fetchDestHeader, "document")
 	}
-	if karaokeCredentialsRoute(item.path) {
+	if karaokeCredentialsRoute(item.path) || publicWrite(item.path) {
 		if value := r.Header.Get("X-Karaoke-CSRF"); value != "" {
 			out.Header.Set("X-Karaoke-CSRF", value)
 		}
@@ -752,6 +790,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Add(name, value)
 		}
 	}
+	if resp.StatusCode == 401 && (preSessionRoute(item.path) || item.path == accountPrefix+"rebind") && resp.Header.Get("X-Public-Flow-Expired") == "1" {
+		w.Header().Set("X-Public-Flow-Expired", "1")
+	}
 	if item.path == "/api/v1/karaoke/account/login" {
 		if values := resp.Header.Values("X-Captcha-Required"); len(values) == 1 && (values[0] == "0" || values[0] == "1") {
 			w.Header().Set("X-Captcha-Required", values[0])
@@ -763,7 +804,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Clear-Site-Data", `"cache"`)
 		}
 	}
-	if pageRoute(item.path) {
+	if pageRoute(item.path) || item.path == "/media-access.js" || item.path == "/static/festival/worker.js" {
 		for _, name := range []string{"Content-Security-Policy", "Permissions-Policy", "X-Frame-Options"} {
 			for _, value := range resp.Header.Values(name) {
 				w.Header().Add(name, value)
@@ -775,7 +816,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if karaokeAccountRoute(item.path) {
 		for _, cookie := range resp.Cookies() {
-			if (cookie.Name == "__Host-karaoke_session" || cookie.Name == "__Host-karaoke_csrf") && cookie.Domain == "" && cookie.Path == "/" && cookie.Secure && cookie.SameSite == http.SameSiteLaxMode && cookie.HttpOnly == (cookie.Name == "__Host-karaoke_session") && len(cookie.Value) <= 256 {
+			if responseCookie(item.path, cookie.Name) && cookie.Domain == "" && cookie.Path == "/" && cookie.Secure && cookie.SameSite == http.SameSiteLaxMode && cookie.HttpOnly == (cookie.Name != "__Host-karaoke_csrf") && len(cookie.Value) <= 256 {
 				http.SetCookie(w, cookie)
 			}
 		}
@@ -869,12 +910,12 @@ func validClientHeaders(h http.Header, public *url.URL, item route) bool {
 			}
 		}
 	}
-	for _, name := range []string{"Origin", "Sec-Fetch-Site", "Content-Type", "Range", "If-Range", "X-Karaoke-CSRF"} {
+	for _, name := range []string{"Origin", "Sec-Fetch-Site", "Content-Type", "Range", "If-Range", "X-Karaoke-CSRF", "X-Media-Holder"} {
 		if len(h.Values(name)) > 1 {
 			return false
 		}
 	}
-	for _, name := range []string{"Accept", "Accept-Language", "Content-Type", "Origin", "Sec-Fetch-Site", "Range", "If-Range", "If-None-Match", "If-Modified-Since", "X-Karaoke-CSRF"} {
+	for _, name := range []string{"Accept", "Accept-Language", "Content-Type", "Origin", "Sec-Fetch-Site", "Range", "If-Range", "If-None-Match", "If-Modified-Since", "X-Karaoke-CSRF", "X-Media-Holder"} {
 		for _, value := range h.Values(name) {
 			if len(value) > maxHeaderValue || strings.ContainsAny(value, "\r\n\x00") {
 				return false
@@ -896,12 +937,9 @@ func validClientHeaders(h http.Header, public *url.URL, item route) bool {
 }
 
 func copyAccountCookies(r, out *http.Request) bool {
-	if !karaokeCredentialsRoute(r.URL.Path) {
-		return true
-	}
 	seen := map[string]bool{}
 	for _, cookie := range r.Cookies() {
-		if cookie.Name != "__Host-karaoke_session" && cookie.Name != "__Host-karaoke_csrf" {
+		if !requestCookie(r.Method, r.URL.Path, cookie.Name) {
 			continue
 		}
 		if seen[cookie.Name] || len(cookie.Value) > 256 {

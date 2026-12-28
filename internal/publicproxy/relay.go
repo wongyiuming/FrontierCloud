@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -13,7 +14,6 @@ import (
 const relayReadLimit = 30 * time.Minute
 
 var relayBearer = regexp.MustCompile(`^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
-var playbackPolicy = regexp.MustCompile(`^private, max-age=([1-9][0-9]?|[12][0-9]{2}|300)(, must-revalidate)?$`)
 var relayRange = regexp.MustCompile(`^bytes=([0-9]+-[0-9]*|-[0-9]+)$`)
 
 func resourceRoute(path string) bool {
@@ -143,7 +143,7 @@ func (h *Handler) serveRelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Host = h.public.Host
-	for _, name := range []string{"Origin", "Sec-Fetch-Site", "Range", "If-Range", "If-None-Match", "If-Modified-Since"} {
+	for _, name := range []string{"Origin", "Sec-Fetch-Site", "Range", "If-Range", "If-None-Match", "If-Modified-Since", "X-Media-Holder"} {
 		for _, value := range r.Header.Values(name) {
 			out.Header.Add(name, value)
 		}
@@ -182,13 +182,13 @@ func (h *Handler) serveRelay(w http.ResponseWriter, r *http.Request) {
 			w.Header().Add(name, value)
 		}
 	}
-	policies := response.Header.Values("Cache-Control")
-	if r.URL.Path == "/api/v1/media/stream" && (response.StatusCode == 200 || response.StatusCode == 206) && len(policies) == 1 && playbackPolicy.MatchString(policies[0]) && len(response.Header.Values("Age")) == 0 {
-		w.Header().Set("Cache-Control", policies[0])
-	} else {
-		w.Header().Set("Cache-Control", "private, no-store")
-		w.Header().Set("Pragma", "no-cache")
+	if r.URL.Path == "/api/v1/media/stream" && r.Method == http.MethodGet && (response.StatusCode == 200 || response.StatusCode == 206) {
+		if seconds, err := strconv.Atoi(response.Header.Get("X-Media-Read-Ahead")); err == nil && seconds > 0 && seconds <= 300 {
+			w.Header().Set("X-Media-Read-Ahead", strconv.Itoa(seconds))
+		}
 	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(response.StatusCode)

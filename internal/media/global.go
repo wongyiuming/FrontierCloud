@@ -363,6 +363,9 @@ func (s *Service) remoteDelivery(ctx context.Context, row store.GlobalMedia, rel
 		return Delivery{}, ErrUnavailable
 	}
 	result := Delivery{ResourceID: row.ID, OwnerID: row.MemberID, ObjectID: row.ObjectID}
+	if row.Transport == "Direct" || row.Transport == "Local" {
+		ctx = node.BrowserDelivery(ctx)
+	}
 	token, err := s.control.MediaCapability(ctx, relation.ID, row.MemberID, row.ObjectID, row.ID, requestID, traceID, publicPlayback)
 	if err != nil {
 		return Delivery{}, err

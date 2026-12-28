@@ -14,8 +14,38 @@ import (
 
 type catalogFixturePrepare func(*http.Request) (PreparedCatalog, error)
 
+func (catalogFixturePrepare) AuthorizeCatalog(*http.Request) (bool, error) { return true, nil }
+
 func (f catalogFixturePrepare) PrepareCatalog(r *http.Request) (PreparedCatalog, error) {
 	return f(r)
+}
+
+type deniedCatalog struct {
+	catalogFixturePrepare
+	err error
+}
+
+func (d deniedCatalog) AuthorizeCatalog(*http.Request) (bool, error) { return false, d.err }
+
+func TestCatalogProofDoesNotReplaceUserSession(t *testing.T) {
+	const master = "https://master.example"
+	for _, tc := range []struct {
+		err    error
+		status int
+	}{{nil, http.StatusUnauthorized}, {errors.New("session unavailable"), http.StatusServiceUnavailable}} {
+		v, _, current := fixtureVerifier(t, master)
+		v.current = &catalogFixtureCurrent{fixtureCurrent: current}
+		v.catalogPreparer = deniedCatalog{func(*http.Request) (PreparedCatalog, error) {
+			t.Fatal("catalog prepared without user admission")
+			return PreparedCatalog{}, nil
+		}, tc.err}
+		r := signedFixtureFor(t, master, http.MethodGet, "/api/v1/media/catalog/media?path=music")
+		w := httptest.NewRecorder()
+		v.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("ordinary handler reached") })).ServeHTTP(w, r)
+		if w.Code != tc.status {
+			t.Fatalf("authorization returned %d, want %d", w.Code, tc.status)
+		}
+	}
 }
 
 type catalogFixturePrereq struct{}

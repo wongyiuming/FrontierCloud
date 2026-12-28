@@ -21,6 +21,8 @@ type PreparedCatalog struct {
 	Release    func()
 }
 type CatalogPreparer interface {
+	// Authentication must precede even a speculative catalog lookup.
+	AuthorizeCatalog(*http.Request) (bool, error)
 	PrepareCatalog(*http.Request) (PreparedCatalog, error)
 }
 type catalogFinalIngress interface {
@@ -81,6 +83,15 @@ func (v *Verifier) servePreparedCatalog(w http.ResponseWriter, r *http.Request, 
 		for _, value := range r.Header.Values(name) {
 			clean.Header.Add(name, value)
 		}
+	}
+	authorized, err := v.catalogPreparer.AuthorizeCatalog(clean)
+	if err != nil {
+		fail(w, http.StatusServiceUnavailable)
+		return
+	}
+	if !authorized {
+		fail(w, http.StatusUnauthorized)
+		return
 	}
 	prepared, err := v.catalogPreparer.PrepareCatalog(clean)
 	defer clear(prepared.Body)

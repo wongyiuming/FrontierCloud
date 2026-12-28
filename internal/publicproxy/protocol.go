@@ -67,7 +67,7 @@ func LogMasterIngressEdgeRejection() {
 const EdgePrefix = "/_fc_public_proxy"
 
 var nodeAuthHeaders = [...]string{"X-Node-Relationship", "X-Node-Time", "X-Node-Nonce", "X-Node-Signature"}
-var signedHeaders = [...]string{"Accept", "Accept-Language", "Content-Type", "Origin", "Sec-Fetch-Site", "Range", "If-Range", "If-None-Match", "If-Modified-Since", "Cookie", "X-Karaoke-CSRF"}
+var signedHeaders = [...]string{"Accept", "Accept-Language", "Content-Type", "Origin", "Sec-Fetch-Site", "Range", "If-Range", "If-None-Match", "If-Modified-Since", "Cookie", "X-Karaoke-CSRF", "X-Media-Holder"}
 
 // PeerSigner must use the existing active, paired upstream node relationship,
 // and sign only this protocol's domain; it must never expose its credential.
@@ -411,7 +411,7 @@ func (v *Verifier) Wrap(next http.Handler) http.Handler {
 				fail(w, http.StatusServiceUnavailable)
 				return
 			}
-		} else if item.path != "/api/v1/media/playback" && item.path != "/api/v1/media/network-observation" && !resourceRoute(item.path) && !karaokeCredentialsRoute(item.path) {
+		} else if !publicWrite(item.path) && item.path != "/api/v1/media/network-observation" && !resourceRoute(item.path) && !karaokeCredentialsRoute(item.path) {
 			fail(w, http.StatusServiceUnavailable)
 			return
 		}
@@ -492,7 +492,7 @@ func (v *Verifier) Wrap(next http.Handler) http.Handler {
 				return
 			}
 			buffer.send(w)
-		case item.path == "/api/v1/media/playback" || item.path == "/api/v1/media/network-observation" || karaokeCredentialsRoute(item.path):
+		case publicWrite(item.path) || item.path == "/api/v1/media/network-observation" || karaokeCredentialsRoute(item.path):
 			// These operations have independent committed effects (including
 			// account sessions and captcha state). Their authorization point is
 			// the ingress commit before the handler; admitted work can finish
@@ -502,7 +502,7 @@ func (v *Verifier) Wrap(next http.Handler) http.Handler {
 				return
 			}
 			next.ServeHTTP(w, clean)
-		case item.path == "/" || item.path == "/api/v1/media/refresh" || item.path == "/api/v1/media/admin-handoff/authorize" ||
+		case item.path == "/api/v1/media/festival-renderer" || item.path == "/" || item.path == "/api/v1/media/refresh" || item.path == "/api/v1/media/admin-handoff/authorize" ||
 			item.path == "/api/v1/media/catalog/categories" || item.path == "/api/v1/media/catalog/media" || item.path == "/api/v1/media/catalog/artwork" || item.path == "/api/v1/media/metadata" || item.path == "/api/v1/media/lyrics/content" || item.path == "/api/v1/karaoke/context" || item.path == "/api/v1/karaoke/lyrics" || pageRoute(item.path) || assetRoute(item.path):
 			bound, err := store.BindIngressPrerequisite(clean.Context(), release)
 			if err != nil {
@@ -556,7 +556,7 @@ func validCookies(r *http.Request, item route) bool {
 	}
 	seen := map[string]bool{}
 	for _, cookie := range cookies {
-		allowed := karaokeCredentialsRoute(item.path) && (cookie.Name == "__Host-karaoke_session" || cookie.Name == "__Host-karaoke_csrf")
+		allowed := requestCookie(r.Method, item.path, cookie.Name)
 		if !allowed || seen[cookie.Name] || len(cookie.Value) > 256 {
 			return false
 		}

@@ -496,7 +496,7 @@ func TestAuthenticatedProxyEndToEndAndSourceIsolation(t *testing.T) {
 	req.RemoteAddr = "192.0.2.10:1234"
 	req.Header.Set("Origin", "https://entry.example")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
-	req.Header.Set("Cookie", "admin=secret; __Host-karaoke_session=browser")
+	req.Header.Set("Cookie", "admin=secret; __Host-karaoke_flow=browser")
 	req.Header.Set("Authorization", "Bearer secret")
 	req.Header.Set("X-Real-IP", "127.0.0.1")
 	req.Header.Set("X-Fc-Public-Ingress", "forged")
@@ -505,7 +505,7 @@ func TestAuthenticatedProxyEndToEndAndSourceIsolation(t *testing.T) {
 	if w.Code != 200 || w.Body.String() != "authorized" || calls.Load() != 1 {
 		t.Fatalf("forwarding: %d %q %d", w.Code, w.Body.String(), calls.Load())
 	}
-	if verifiedSource != "192.0.2.10" || verifiedCookie != "__Host-karaoke_session=browser" || verifiedAuthorization != "" {
+	if verifiedSource != "192.0.2.10" || verifiedCookie != "__Host-karaoke_flow=browser" || verifiedAuthorization != "" {
 		t.Fatalf("untrusted context: %s %q %q", verifiedSource, verifiedCookie, verifiedAuthorization)
 	}
 	current.set(store.PublicIngress{NodeID: testPeerID, PublicOrigin: "https://entry.example", Generation: 10}, nil)

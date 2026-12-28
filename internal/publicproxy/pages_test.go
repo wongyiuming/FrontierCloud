@@ -18,7 +18,7 @@ func TestPageProxyPreservesCSPAndRejectsStaleIngress(t *testing.T) {
 	var wrapped atomic.Value
 	server := httptest.NewTLSServer(http.StripPrefix(EdgePrefix, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if site := r.Header.Get("Sec-Fetch-Site"); site == "same-site" || site == "cross-site" {
-			if r.Header.Get(fetchModeHeader) != "navigate" || r.Header.Get(fetchDestHeader) != "document" || r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
+			if r.Header.Get(fetchModeHeader) != "navigate" || r.Header.Get(fetchDestHeader) != "document" || r.Header.Get("Cookie") != expectedPageCookie(r.URL.Path) || r.Header.Get("Authorization") != "" {
 				t.Error("cross-origin document metadata or credentials changed at the edge")
 			}
 		} else if r.Header.Get(fetchModeHeader) != "" || r.Header.Get(fetchDestHeader) != "" {
@@ -116,7 +116,9 @@ func TestPageProxyPreservesCSPAndRejectsStaleIngress(t *testing.T) {
 		}
 	}
 	current.set(store.PublicIngress{NodeID: testPeerID, PublicOrigin: "https://entry.example", Generation: 10}, nil)
-	if stale := request(http.MethodGet, category, document("same-site")); stale.Code != http.StatusForbidden || calls.Load() != 5 {
+	headers := document("same-site")
+	headers.Set("Cookie", "__Host-karaoke_session=browser")
+	if stale := request(http.MethodGet, category, headers); stale.Code != http.StatusForbidden || calls.Load() != 5 {
 		t.Fatalf("stale ingress served a page: %d, calls %d", stale.Code, calls.Load())
 	}
 }
@@ -286,4 +288,11 @@ func TestRetiredWorkerNotForwarded(t *testing.T) {
 	if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "incomplete") {
 		t.Fatalf("partial worker exposed: %d %q", w.Code, w.Body.String())
 	}
+}
+
+func expectedPageCookie(path string) string {
+	if path == "/api/v1/media/music/category" {
+		return "__Host-karaoke_session=browser"
+	}
+	return ""
 }
