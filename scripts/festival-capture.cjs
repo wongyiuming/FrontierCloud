@@ -8,6 +8,8 @@ const {chromium} = require('playwright');
 const root = path.resolve(__dirname, '../static/festival');
 const out = path.resolve(process.argv[2] || '.cache/scene/capture');
 const record = process.argv.includes('--record');
+const compact = process.argv.includes('--compact');
+const egl = process.argv.includes('--egl');
 const sha = data => createHash('sha256').update(data).digest('hex');
 const {files} = JSON.parse(fs.readFileSync(path.join(root,'manifest.json')));
 const fetchAsset = name => {
@@ -47,10 +49,11 @@ async function capture(browser,theme) {
         const result={theme, ...frame.stats, sha256:sha(bytes)};
         if(record) {
             const download = page.waitForEvent('download',{timeout:780000});
-            const movie = await page.evaluate(async name=>{
+            const movie = await page.evaluate(async ({name,compact})=>{
                 const canvas=document.querySelector('canvas');
-                const stream=canvas.captureStream(16);
-                const opts={mimeType:'video/webm;codecs=vp8',videoBitsPerSecond:2600000};
+                const width=compact?1280:3840, height=compact?720:2160;
+                const stream=canvas.captureStream(compact?16:30);
+                const opts={mimeType:'video/webm;codecs=vp8',videoBitsPerSecond:compact?2600000:20000000};
                 const recorder=new MediaRecorder(stream,opts);
                 const chunks=[];
                 recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data);};
@@ -70,7 +73,7 @@ async function capture(browser,theme) {
                     return original.apply(this,arguments);
                 };
                 const duration=performance.now();
-                window.engine.update({width:1280,height:720,dinner:true,dpr:1,paused:false});
+                window.engine.update({width,height,dinner:true,dpr:1,paused:false,highQuality:!compact});
                 recorder.start(4000);
                 while(!wrapped && performance.now()-duration<720000) await new Promise(r=>setTimeout(r,500));
                 recorder.stop();
@@ -82,8 +85,8 @@ async function capture(browser,theme) {
                 link.href=URL.createObjectURL(file);
                 link.download=name+'.webm';
                 link.click();
-                return {durationMs:performance.now()-duration,frames,wrapped,bytes:file.size,format:opts.mimeType};
-            },theme);
+                return {width,height,durationMs:performance.now()-duration,frames,wrapped,bytes:file.size,format:opts.mimeType};
+            },{name:theme,compact});
             const clip = await download;
             await clip.saveAs(path.join(out,theme+'.webm'));
             result.recording = movie;
@@ -95,7 +98,10 @@ async function capture(browser,theme) {
 }
 (async()=>{
     fs.mkdirSync(out,{recursive:true});
-    const browser = await chromium.launch({executablePath:process.env.EDGE||undefined,args:['--enable-unsafe-swiftshader']});
+    const browser = await chromium.launch({
+        executablePath:process.env.EDGE||undefined,
+        args:egl ? ['--enable-gpu','--use-angle=gl-egl','--enable-webgl'] : ['--enable-unsafe-swiftshader'],
+    });
     try {
         for(const theme of ['christmas','spring'])await capture(browser,theme);
     } finally {await browser.close();}

@@ -13,6 +13,9 @@ const theme = process.argv[3] || 'spring';
 const seconds = Number(process.argv[4] || '45');
 const churn = process.argv.includes('--churn');
 const cycle = churn ? 4 : 20;
+const uhd = process.argv.includes('--uhd');
+const egl = process.argv.includes('--egl');
+const viewport = uhd ? {width:3840, height:2160} : {width:1920, height:1080};
 assert(['spring', 'christmas'].includes(theme) && Number.isFinite(seconds) && seconds > 0);
 const manifest = fs.readFileSync(path.join(assets, 'manifest.json'));
 const digest = data => createHash('sha256').update(data).digest('hex');
@@ -71,10 +74,11 @@ async function check() {
     }
     const browser = await chromium.launch({
         executablePath:process.env.EDGE || undefined,
-        args:['--enable-precise-memory-info','--enable-unsafe-swiftshader'],
+        args:['--enable-precise-memory-info', ...(egl ?
+            ['--enable-gpu','--use-angle=gl-egl','--enable-webgl'] : ['--enable-unsafe-swiftshader'])],
     });
     try {
-        const page = await browser.newPage({viewport:{width:1920,height:1080}});
+        const page = await browser.newPage({viewport});
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
         const session = await page.context().newCDPSession(page);
@@ -93,6 +97,7 @@ async function check() {
             return result;
         });
         record({ theme, gpu, browser: browser.version(), startupMs: Date.now()-begin, manifest:digest(manifest) });
+        if (egl) assert(gpu && !/SwiftShader|llvmpipe|software/i.test(gpu), 'Hardware rendering was requested');
         await page.locator('input').fill('synthetic');
         await click('dinner');
         await page.locator('html[data-dinner]').waitFor({state:'attached'});
@@ -131,6 +136,11 @@ async function check() {
             assert.equal(await page.locator('canvas').count(), 1);
             assert.equal(await page.locator('input').count(), 0);
             assert.equal(sample.engine, 'worker');
+            if (uhd) {
+                assert.equal(sample.viewport, '3840x2160');
+                assert.equal(sample.resolution, sample.viewport);
+                assert.equal(sample.fullscreen, true);
+            }
             if (round % cycle === 0) {
                 await sleep(3300);
                 await page.screenshot({ path: path.join(report, theme + '-' + round + '.png') });
