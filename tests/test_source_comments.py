@@ -1,4 +1,4 @@
-"""Source comments remain English, while operator guides and UI text may be localized."""
+"""Keep engineering prose in English and allow localized UI text and examples."""
 from pathlib import Path
 import tempfile
 import unittest
@@ -18,10 +18,24 @@ class SourceComments(unittest.TestCase):
         check = python_violations if path.suffix == ".py" else text_violations
         return [number for number, _ in check(path)]
 
-    def test_localized_documentation_and_ui_literals(self):
+    def test_english_markdown_headings_and_prose(self):
         for name in ("README.md", "ARCHITECTURE.md", "CONTRIBUTING.md", "manual.md"):
             with self.subTest(name=name):
-                self.assertEqual(self.findings(name, "# 操作手册\n部署步骤"), [])
+                self.assertEqual(self.findings(name, "# 操作手册\n部署步骤"), [1, 2])
+
+    def test_markdown_code_examples_preserve_localized_data(self):
+        for fence in ("```", "~~~"):
+            with self.subTest(fence=fence):
+                guide = (
+                    "Select `中文界面`.\n"
+                    f"{fence}js\n"
+                    'const title = "中文界面";\n'
+                    f"{fence}\n"
+                    "部署步骤 `中文界面`"
+                )
+                self.assertEqual(self.findings("manual.md", guide), [5])
+
+    def test_localized_ui_literals(self):
         self.assertEqual(self.findings("ui.js", 'const title = "中文界面" + "//说明";'), [])
         self.assertEqual(self.findings("page.html", "<h1>中文界面</h1>"), [])
         go = "const page = `\n// 这里是示例数据\n` // 中文注释"
@@ -32,7 +46,7 @@ class SourceComments(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(self.findings(name, "code // 中文注释"), [1])
         for name in ("script.sh", "edge.conf", "docker-compose.yaml", ".env.storage.example",
-                     "Dockerfile", "Dockerfile.gin", "render.awk"):
+                     "Dockerfile", "Dockerfile.gin", "browser.Dockerfile", "render.awk"):
             with self.subTest(name=name):
                 self.assertEqual(self.findings(name, "# 中文注释"), [1])
         self.assertEqual(self.findings("page.html", "<!-- 中文注释 -->"), [1])

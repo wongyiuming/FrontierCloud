@@ -15,7 +15,10 @@ class CIBudgetTests(unittest.TestCase):
         self.assertIn("\n  go:\n", workflow)
         self.assertEqual(workflow.count("runs-on: ubuntu-latest"), 2)
         self.assertEqual(workflow.count("persist-credentials: false"), 2)
-        self.assertIn("bash scripts/test-ci-source.sh", workflow)
+        self.assertIn("on: [push, pull_request, merge_group, workflow_dispatch]", workflow)
+        self.assertIn("timeout --signal=TERM --kill-after=5s 150s bash scripts/test-ci-source.sh", workflow)
+        source = (directory.parents[1] / "scripts/test-ci-source.sh").read_text(encoding="utf-8")
+        self.assertIn("python3 scripts/check_english_comments.py", source.splitlines())
         self.assertIn("go test ", workflow)
         go_mod = (directory.parents[1] / "go.mod").read_text(encoding="utf-8")
         go = next(line.split()[1] for line in go_mod.splitlines() if line.startswith("go "))
@@ -24,9 +27,9 @@ class CIBudgetTests(unittest.TestCase):
             self.assertIn(f"{runtime}-version: '{version}'", workflow)
 
     def test_source_and_go_checks_have_independent_limits(self):
-        workflow = "name: CI\njobs:\n  source:\n    timeout-minutes: 5\n  go:\n    timeout-minutes: 15\n"
+        workflow = "name: CI\njobs:\n  source:\n    timeout-minutes: 3\n  go:\n    timeout-minutes: 15\n"
         self.assertEqual(inspect_workflow(workflow, 'ci.yml'), [])
-        for candidate in (workflow.replace(': 5', ': 6'), workflow.replace(': 15', ': 16')):
+        for candidate in (workflow.replace(': 3', ': 4'), workflow.replace(': 15', ': 16')):
             self.assertTrue(inspect_workflow(candidate, 'ci.yml'))
 
     def test_missing_extended_or_dynamic_timeout_fails(self):

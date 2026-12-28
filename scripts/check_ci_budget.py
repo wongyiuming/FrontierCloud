@@ -25,7 +25,7 @@ def inspect_workflow(text: str, name: str) -> list[str]:
     for index in range(1, len(blocks), 2):
         job, block = blocks[index:index + 2]
         limits = re.findall(r"(?m)^    timeout-minutes:\s*(\d+)\s*$", block)
-        maximum = 15 if job == "go" else 5
+        maximum = 15 if job == "go" else 3
         if len(limits) != 1 or not 1 <= int(limits[0]) <= maximum:
             findings.append(f"{name}/{job}: explicit timeout-minutes from 1 through {maximum} required")
         if re.search(r"(?m)^    needs:", block):
