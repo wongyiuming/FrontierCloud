@@ -435,6 +435,71 @@ func TestPublicHumanChallengeScopeRefreshAndSingleConsumption(t *testing.T) {
 	}
 }
 
+func TestPublicIndependentAccountsAtOneAddress(t *testing.T) {
+	a := newAuthFixture(t)
+	ctx := t.Context()
+	register := func(name string) error {
+		f := a.start()
+		id, answer := a.captcha(f, "register")
+		return a.Register(ctx, f, name, a.password, a.password, id, answer, a.info)
+	}
+	// Each request represents a different pre-session at one gateway.
+	for _, name := range []string{"second_account", "third_account"} {
+		if err := register(name); err != nil {
+			t.Fatal("valid registration below the daily quota", err)
+		}
+	}
+	var limit *Error
+	if err := register("fourth_account"); !errors.As(err, &limit) || limit.Status != 429 {
+		t.Fatal("daily registration quota not enforced", err)
+	}
+	if user, err := a.repo.UserByName(ctx, "fourth_account"); err != nil || user != nil {
+		t.Fatal("rejected registration created an account", err)
+	}
+	// Registration exhaustion must not affect other accounts signing in.
+	second := a.start()
+	if err := a.Login(ctx, second, "second_account", a.password, "", "", a.info); err != nil {
+		t.Fatal("existing account locked by the gateway quota", err)
+	}
+	_, session := a.enroll(second)
+	a.active(session.Session.Token, true)
+	_, first := a.enroll(a.login())
+	a.active(first.Session.Token, true)
+	a.active(session.Session.Token, true)
+}
+
+func TestPublicSyntheticBackupAndSerialization(t *testing.T) {
+	a := newAuthFixture(t)
+	ctx := t.Context()
+	seed, bound := a.enroll(a.login())
+	user, err := a.CurrentUser(ctx, bound.Session.Token, "", "", false, false)
+	if err != nil || user == nil {
+		t.Fatal("missing current user", err)
+	}
+	body, err := json.Marshal(user)
+	if err != nil || bytes.Contains(body, []byte(a.user.PasswordHash)) || bytes.Contains(body, []byte("SessionEpoch")) {
+		t.Fatal("private account fields in user representation", err)
+	}
+	file := filepath.Join(t.TempDir(), "copy.db")
+	if _, err := a.db.Database().ExecContext(ctx, "VACUUM INTO ?", file); err != nil {
+		t.Fatal("create test snapshot", err)
+	}
+	backup, err := os.ReadFile(file)
+	if err != nil || !bytes.Contains(backup, []byte(a.user.PasswordHash)) {
+		t.Fatal("snapshot did not contain the expected verifier", err)
+	}
+	state, err := a.repo.AuthState(ctx, a.user.ID)
+	if err != nil || state.Seed == "" || !bytes.Contains(backup, []byte(state.Seed)) {
+		t.Fatal("snapshot did not contain the sealed binding", err)
+	}
+	proofs := []string{a.password, seed, bound.Session.Token, bound.Session.CSRF}
+	for _, value := range append(proofs, bound.Codes...) {
+		if value == "" || bytes.Contains(backup, []byte(value)) || bytes.Contains(body, []byte(value)) {
+			t.Fatal("unexpected plaintext credential in a synthetic snapshot or account response")
+		}
+	}
+}
+
 func TestPublicExpiryMissingProofAndCacheOutage(t *testing.T) {
 	a := newAuthFixture(t)
 	ctx := t.Context()
