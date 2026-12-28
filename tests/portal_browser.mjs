@@ -98,17 +98,19 @@ try {
     const scenario = process.env.FC_PORTAL_SCENARIO || 'standard';
     if (scenario === 'standard') await standard();
     else {
-        assert.ok(['uhd', 'deletion'].includes(scenario), 'Unknown portal scenario');
+        assert.ok(['uhd', 'deletion', 'deletion-inverse'].includes(scenario), 'Unknown portal scenario');
         const fixture = {password, account, captcha, code, scan};
+        const deletion = scenario !== 'uhd';
+        const inverse = scenario === 'deletion-inverse';
         const deleted = [];
-        if (scenario === 'deletion') {
-            deleted.push(await checkDeletion(page, origin, false, fixture));
+        if (deletion) {
+            deleted.push(await checkDeletion(page, inverse ? ingress : origin, false, fixture));
             lightweight();
         }
         await enableScenes();
         await page.bringToFront();
-        if (scenario === 'deletion') {
-            deleted.push(await checkDeletion(page, ingress, true, fixture));
+        if (deletion) {
+            deleted.push(await checkDeletion(page, inverse ? origin : ingress, true, fixture));
             // Deletion tears down the page immediately. Confirm its final
             // state independently through the same administrator's list.
             await page.goto(home + '/admin');

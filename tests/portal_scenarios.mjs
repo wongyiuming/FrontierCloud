@@ -68,9 +68,7 @@ export async function checkUHD(page, origin, {account, paths, evidence, PNG}) {
         await page.waitForSelector('html[data-dinner]', {state:'attached'});
         assert.equal(await page.locator('#portal *').count(), 0);
         await page.mouse.move(1900, 2100);
-        if (await control('quality').getAttribute('aria-pressed') === 'true') await control('quality').click();
-        await control('quality').click();
-        assert.equal(await control('quality').getAttribute('aria-pressed'), 'true');
+        assert.equal(await control('quality').count(), 0);
         await page.mouse.move(2000, 2000);
         await control('pause').click();
         assert.equal(await control('pause').innerText(), '继续动画');
@@ -179,6 +177,6 @@ export async function checkDeletion(page, origin, themed, {password, account, ca
     assert.equal((await rejected).status(), 401);
     await page.locator('.notice[role=alert]').waitFor();
     assert.equal(await page.locator('dd, .qr, .codes').count(), 0);
-    console.error(themed ? 'Themed ingress' : 'Lightweight Master', 'recovery, deletion and subsequent access denial passed');
+    console.error(themed ? 'Themed' : 'Lightweight', new URL(origin).hostname, 'recovery, deletion and subsequent access denial passed');
     return user;
 }

@@ -16,6 +16,22 @@ const browser = await chromium.launch({
     args: ['--disable-background-networking', '--no-proxy-server', '--ignore-certificate-errors',
         '--host-resolver-rules=MAP ' + site + ' ' + main + ', MAP ' + owner + ' ' + storage + ', MAP * ~NOTFOUND']
 });
+
+async function checkCopiedURL(url) {
+    const guest = await browser.newContext({ignoreHTTPSErrors:true});
+    try {
+        const tab = await guest.newPage();
+        // Navigation errors can include the complete signed URL.
+        const response = await tab.goto(url).catch(() => {
+            throw new Error('Anonymous navigation failed without a denial response');
+        });
+        assert.equal(response?.status(), 401);
+        assert.ok(!response.request().redirectedFrom());
+    } finally {
+        await guest.close();
+    }
+}
+
 try {
     const context = await browser.newContext({ignoreHTTPSErrors: true});
     const page = await context.newPage();
@@ -60,10 +76,7 @@ try {
         assert.equal(result.sample, 'igin');
         assert.equal(result.bytes, 'original recording bytes');
         assert.equal(new URL(result.url).hostname, owner);
-        const other = await browser.newContext({ignoreHTTPSErrors:true});
-        const copied = await (await other.newPage()).goto(result.url);
-        assert.equal(copied.status(), 401);
-        await other.close();
+        await checkCopiedURL(result.url);
         const removed = await page.evaluate(async item => (await fetch(item, {
             method:'DELETE', headers:{'X-Karaoke-CSRF':'q'.repeat(32)}
         })).status, result.item);
@@ -82,14 +95,10 @@ try {
         assert.equal(output.body, '');
         assert.equal(output.range, 'bytes 2-5/10');
         assert.equal(new URL(output.final).hostname, selectedMode === 'Direct' ? owner : site);
-        const other = await browser.newContext({ignoreHTTPSErrors:true});
-        const otherTab = await other.newPage();
-        const copied = await otherTab.goto(output.final);
-        assert.equal(copied.status(), 401);
-        await other.close();
+        await checkCopiedURL(output.final);
         console.log('Authenticated selected entry', selectedMode, 'GET 206 HEAD 200 anonymous 401');
     } else {
-        const metrics = await page.evaluate(async source => {
+        const {finalURL, metrics} = await page.evaluate(async source => {
             const audio = new Audio();
             document.body.append(audio);
             audio.muted = true;
@@ -114,8 +123,11 @@ try {
             audio.load();
             const head = await fetch(source, {method:'HEAD'});
             const range = await fetch(source, {headers: {Range:'bytes=4000-4100'}});
-            return {first, seek, position, restart, head: head.status, range: range.status,
-                lifetime: Number(range.headers.get("X-Media-Read-Ahead")), bytes: (await range.arrayBuffer()).byteLength, owner: new URL(range.url).hostname};
+            return {finalURL: range.url, metrics: {
+                first, seek, position, restart, head: head.status, range: range.status,
+                lifetime: Number(range.headers.get("X-Media-Read-Ahead")),
+                bytes: (await range.arrayBuffer()).byteLength, owner: new URL(range.url).hostname,
+            }};
         }, target);
         console.log('Browser delivery (milliseconds)', JSON.stringify(metrics));
         assert.ok(metrics.position >= 65);
@@ -124,6 +136,9 @@ try {
         assert.ok(metrics.lifetime > 0 && metrics.lifetime <= 300);
         assert.equal(metrics.bytes, 101);
         assert.equal(metrics.owner, 'follower.test');
+        // The issuing session must still be active when the anonymous copy fails.
+        await checkCopiedURL(finalURL);
+        console.log('Direct storage copied URL denied before logout');
         const after = await page.evaluate(async src => {
             const logout = await fetch('/api/v1/karaoke/account/logout', {
                 method:'POST', headers: {'X-Karaoke-CSRF': 'q'.repeat(32),'Content-Type':'application/json'},body:'{}'

@@ -41,6 +41,7 @@ requires WebGL 2 and a browser supporting the Fullscreen API.
 
 ```bash
 FC_PORTAL_SCENARIO=deletion go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
+FC_PORTAL_SCENARIO=deletion-inverse go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
 FC_PORTAL_SCENARIO=uhd go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
 ```
 
@@ -95,9 +96,9 @@ Recovery codes, TOTP seeds and raw QR images are excluded from saved captures.
 
 ### Deletion parity
 
-The deletion scenario ran twice within its own disposable fixture, first on
-the lightweight Master portal and then on the themed public ingress. Each
-case registered a separate account, solved the image challenge, bound a
+Two independent fixtures exercised all four combinations. The first
+checked the lightweight Master and themed public ingress. The second
+checked the lightweight ingress and themed Master. Each case registered a separate account, solved the image challenge, bound a
 scanned authenticator, signed out, recovered with a single-use code, bound
 a new authenticator and completed password and TOTP sign-in. Each profile
 showed the recording and quota warning before deletion.
@@ -105,7 +106,7 @@ showed the recording and quota warning before deletion.
 A wrong password returned HTTP 400 and left the profile accessible. A
 confirmed request with the correct password and a fresh TOTP cleared the
 session cookie. Profile access and subsequent sign-in returned HTTP 401.
-The administrator's filtered user list no longer contained either account,
+The administrator's filtered user list no longer contained the deleted accounts,
 including accounts pending deletion. These users had no recordings, so
 this run does not demonstrate cleanup of stored media.
 
@@ -115,8 +116,8 @@ The optional UHD scenario used a 3840 × 2160 headless Edge viewport at
 device scale factor 1. The active scene used a worker in both themes. The
 canvas client size, reported renderer resolution and saved JPEG dimensions
 were all 3840 × 2160 on the anonymous sign-in screen and in fullscreen
-dinner mode. Keyboard focus moved from username to password. The quality,
-pause, resume, idle controls and return action worked. Dinner had an empty
+dinner mode. Keyboard focus moved from username to password. Pause, resume,
+idle controls and the return action worked. Quality stays fixed. Dinner had an empty
 account panel and issued no account requests.
 
 The first diagnostic attempt received only the initial counter report
