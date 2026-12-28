@@ -83,11 +83,15 @@ pub extern "C" fn frame(seconds: f32, aspect: f32, dinner: bool, count: usize) {
     let portrait = aspect < 0.94;
     let available = if dinner || portrait { 1. } else { 0.625 };
     let width = if SPRING { 11.45 } else { 7.6 };
-    let scale =
-        (aspect * available * 10. / width).min(1.) * if !dinner && portrait { 0.75 } else { 1. };
+    let scale = if !dinner && portrait {
+        // Leave the controls and the start of the form free on tall phones.
+        (aspect * 7.5 / width).min(0.347)
+    } else {
+        (aspect * available * 10. / width).min(1.)
+    };
     let x = if dinner || portrait { 0. } else { -0.37 };
     let y = if !dinner && portrait {
-        (0.807 - scale * 0.93).max(0.15)
+        0.807 - scale * 0.88
     } else {
         0.
     };

@@ -105,7 +105,7 @@ pub struct Vertex {
 
 impl Vertex {
     pub fn billboard(&self) -> bool {
-        self.mat == HALO || self.mat == STAR
+        self.mat == HALO || self.mat == STAR || matches!(self.mat as u32, 13 | 15 | 16)
     }
     pub fn fixed(&self) -> bool {
         self.motion == 0.
@@ -124,11 +124,15 @@ impl Mesh {
     pub fn new() -> Self {
         Self {
             vertices: Vec::with_capacity(if cfg!(feature = "spring") {
-                310000
+                370000
             } else {
-                665000
+                250000
             }),
-            indices: Vec::with_capacity(1520000),
+            indices: Vec::with_capacity(if cfg!(feature = "spring") {
+                1520000
+            } else {
+                400000
+            }),
             motion: 0.,
             phase: 0.,
             seed: 18788771,
@@ -199,6 +203,7 @@ impl Mesh {
     pub fn panel(&mut self, p: V, x: V, y: V, c: V, material: f32) {
         self.quad(p - x - y, p + x - y, p + x + y, p - x + y, c, material)
     }
+    #[cfg(feature = "spring")]
     pub fn cuboid(&mut self, p: V, s: V, c: V, mat: f32) {
         let (a, b, d) = (X * s.x, Y * s.y, Z * s.z);
         for k in [1., -1.] {
@@ -252,10 +257,18 @@ impl Mesh {
         }
     }
     pub fn light(&mut self, p: V, r: f32, col: V) {
-        self.panel(p, X * r, Y * r, col, HALO);
+        self.flare(p, r, col, HALO);
     }
     pub fn glint(&mut self, p: V, r: f32, col: V) {
-        self.panel(p, X * r, Y * r, col, STAR);
+        self.flare(p, r, col, STAR);
+    }
+    fn flare(&mut self, p: V, r: f32, col: V, mat: f32) {
+        self.panel(p, X * r, Y * r, col, mat);
+        if self.motion == 2. || self.motion == 3. {
+            for a in self.vertices.iter_mut().rev().take(4) {
+                a.n = v(r, r, 0.);
+            }
+        }
     }
     pub fn stars(&mut self, amount: usize) {
         for _ in 0..amount {

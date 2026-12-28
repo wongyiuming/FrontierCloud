@@ -152,7 +152,9 @@
                 } else if (id === 2) {
                     gl.depthMask(false);
                     gl.enable(gl.BLEND);
-                    gl.blendFunc(gl.ONE, gl.ONE);
+                    // Lights contribute radiance with zero alpha. Soft contact
+                    // shadows attenuate the background with premultiplied alpha.
+                    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
                     gl.drawElements(gl.TRIANGLES, count - start, gl.UNSIGNED_INT, start * 4);
                     gl.depthMask(true);
                     gl.disable(gl.BLEND);

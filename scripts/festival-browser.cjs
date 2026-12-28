@@ -95,7 +95,7 @@ async function check() {
         record({ theme, gpu, browser: browser.version(), startupMs: Date.now()-begin, manifest:digest(manifest) });
         await page.locator('input').fill('synthetic');
         await click('dinner');
-        await page.locator('html[data-dinner]').waitFor();
+        await page.locator('html[data-dinner]').waitFor({state:'attached'});
         assert.equal(await page.locator('input').count(), 0);
         const start = Date.now();
         const cadence = seconds > 120 ? 30000 : 3000;

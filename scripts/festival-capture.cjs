@@ -17,7 +17,7 @@ const fetchAsset = name => {
 };
 
 async function capture(browser,theme) {
-    const page = await browser.newPage({viewport:{width:3200,height:1800},acceptDownloads:true});
+    const page = await browser.newPage({viewport:{width:3840,height:2160},acceptDownloads:true});
     try {
         await page.route('http://localhost/**',route=>{
             const name = new URL(route.request().url()).pathname.slice(1);
@@ -33,7 +33,7 @@ async function capture(browser,theme) {
         const frame = await page.evaluate(async name=>{
             const canvas=document.querySelector('canvas');
             const abort=new AbortController();
-            const view={width:3200,height:1800,dinner:true,dpr:1,paused:true};
+            const view={width:3840,height:2160,dinner:true,dpr:1,paused:true};
             let receive;
             const pending=new Promise((resolve,reject)=>{receive=info=>{
                 if(info.type==='loss')return reject(new Error('Rendering failed'));

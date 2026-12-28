@@ -7,6 +7,28 @@ out vec4 outColor;
 uniform vec4 clock;
 float grain(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711,.00583))));}
 void main(){
+    if(kind==14){outColor=vec4(color,1.);return;}
+    if(kind==15){
+        float opacity=.77*(1.-smoothstep(.11,1.,length(uv-.5)*2.));
+        outColor=vec4(color*opacity,opacity);return;
+    }
+    if(kind==16){
+        float d=length(uv-.5)*2.;
+        float body=1.-smoothstep(.12,.48,d);
+        float haze=pow(max(0.,1.-d),2.);
+        outColor=vec4(color*(.63*body+.25*haze),0.);return;
+    }
+    if(kind==13){
+        float h=uv.y;
+        float stripe=uv.x;
+        float curtains=max(0.,h);
+        float foot=exp(-74.*abs(h));
+        float aurora=exp(-9.*curtains)*smoothstep(-.105,.005,h);
+        float threads=pow(.51+.214*sin(stripe*62.)+.15*sin(stripe*139.)+.126*sin(stripe*239.),3.);
+        vec3 tint=mix(color,vec3(.14,.18,.86),smoothstep(.0,.43,h));
+        float intensity=.43*foot+.29*aurora+threads*(.44*foot+aurora*1.17);
+        outColor=vec4(tint*intensity*.68,0.); return;
+    }
     vec3 c=color;
     float phase=clock.x*(6.2831853/180.);
     vec3 view=normalize(vec3(0.,0.,25.)-world);
@@ -26,29 +48,39 @@ void main(){
         float fall=pow(max(0.,1.-d),3.);
         float flare=kind==8?pow(max(0.,1.-min(a.x,a.y)*20.),2.)*max(0.,1.-d):0.;
         c*=.42*fall+1.24*flare+.81*pow(fall,7.);
-        outColor=vec4(c,1.);return;
+        outColor=vec4(c,0.);return;
     }
     if(kind==1||kind==3){
-        float reflection=smoothstep(.81,.98,abs(sin(spec.y*5.2+spec.x*1.44)));
-        float grid=pow(abs(cos(spec.x*13.)),25.);
-        vec3 env=mix(cool*.16,warm*.85,max(reflection*.53,grid*reflection));
-        c=c*(shade*.82+.12)+mix(c*env,env,kind==3?.49:.16)*.62+1.08*glint+rim*rim*warm*.23;
-        if(kind==3) c+=pow(max(0.,spec.y-.1),6.)*.61*cool;
+        // Softboxes, a dark equator and a narrow rim on polished metal or glass.
+        float band=spec.y+.12*spec.x;
+        float flash=smoothstep(.68,.92,band);
+        float strip=exp(-38.*abs(band+.41));
+        float edge=pow(max(0.,spec.x),8.);
+        float sheen=pow(max(0.,dot(spec,normalize(vec3(-.56,.52,.63)))),7.);
+        vec3 env=mix(warm,cool,step(.5,band));
+        float a=kind==3?.29:.13;
+        c*=.22+.57*sun+.27*smoothstep(-.05,.21,band)+.22*flash;
+        c+=mix(c,env,a)*(.67*strip+sheen+.55*edge);
+        c+=glint*1.28+flash*cool*a+rim*rim*warm*.28;
+        if(kind==3) c+=.24*cool*edge+.12*glitter*flash;
     }else if(kind==2){
         c*=1.02+clock.y*.15;
     }else if(kind==4){
-        c*=.42+.46*sun+glitter*.11;
+        c*=.56+.47*sun+glitter*.16;
         c+=max(.0,n.y)*.05*cool;
     }else if(kind==5||kind==6||kind==10||kind==12){
         float rib=pow(abs(cos(uv.x*3.14159*16.)),42.);
         float thread=sin(uv.y*73.)*.024+sin(uv.x*103.)*.024;
         float light=.46+.29*(1.-rim)+.26*sun+thread;
         if(kind==6){
-            light+=.16*uv.y;
-            light-=.21*pow(abs(cos(uv.y*3.14)),4.);
-            c*=.86+.13*cos(world.x*3.7+world.y*1.73);
-            light-=.22*(1.-smoothstep(0.,.15,uv.y));
-            c+=glitter*.043;
+            float flutes=pow(abs(sin((uv.x-.5)*32.)),4.);
+            float tip=smoothstep(.74,1.,uv.y);
+            float gilding=pow(tip,3.);
+            float caustic=.5+.5*cos(3.7*world.x+1.73*world.y-.16*sin(phase*11.));
+            light*=.54+.54*smoothstep(.04,.81,uv.y)+.14*flutes+.102*caustic;
+            light+=.083*glitter;
+            c=mix(c,vec3(1.,.68,.21),.52*gilding);
+            c+=warm*.26*caustic*tip+glint*.23;
         }
         if(kind==5||kind==10){
             light-=.23*rib;
@@ -61,7 +93,12 @@ void main(){
         }
         c*=light;
         c+=warm*(.035+.124*max(.0,1.-rim)+glint*.31);
-        if(kind==12) c+=.19*cool*pow(abs(cos(uv.x*37.7)),17.);
+        if(kind==12){
+            float fold=cos(uv.x*75.398);
+            float filament=sin(uv.x*452.39);
+            c*=.89+.123*fold+.039*filament+.16*uv.y;
+            c+=warm*(.19*pow(max(0.,fold),9.)+.12*smoothstep(.87,.99,uv.y));
+        }
         c+=warm*.106*rim;
     }else if(kind==9){
         c*=shade+.088*sin(world.y*46.+.091*sin(world.x*13.));
@@ -72,14 +109,6 @@ void main(){
     }else{
         c*=shade;
         c+=cool*.055*rim;
-    }
-    if(clock.z<.5 && world.y< -4.12 && kind==0) {
-        float radius=length(world.xz);
-        float lights=exp(-2.*abs(radius-4.65));
-        c*=.42+.34*smoothstep(1.,4.5,radius);
-        c+=warm*.18*lights;
-        c+=.06*pow(.5+.5*sin(world.x*7.),4.);
-        c+=.02*glitter;
     }
     float mist=clamp((-world.z-3.5)*.039,0.,.7);
     c=mix(c,vec3(.11,.22,.32),mist*(kind==2?.39:1.));

@@ -29,22 +29,47 @@ void main(){
         float crest=exp(-pow(abs((fract(time/45.)-.5)*12.-w.y),2.)*.77);
         color*=pulse+clock.y*(.85+.36*travel)+crest*1.22;
     } else if(anim==2||anim==3){
-        float a=1.41-phase*6.+seed;
-        if(anim==3) w.xy+=rotation(-phase*210.)*vec2(.065,0.);
-        w.xz=rotation(a-1.570796)*w.xz+vec2(cos(a)*4.5,sin(a)*3.75);
-        normal.xz=rotation(a-1.570796)*normal.xz;
+        // Spin the tree and its ornaments together. Face light sprites towards
+        // the eye even when their points of attachment face away.
+        bool sprite=kind==7||kind==8;
+        vec2 offset=sprite?(st-.5)*2.*n.xy:vec2(0.);
+        w.xy-=offset;
+        mat2 spin=rotation(-phase*4.);
+        mat2 tilt=rotation(.128);
+        w.xz=spin*w.xz;
+        w.yz=tilt*w.yz;
+        w.xy+=offset;
+        if(!sprite){
+            normal.xz=spin*normal.xz;
+            normal.yz=tilt*normal.yz;
+        }
+        if(anim==3){
+            float crest=exp(-.8*pow(abs((fract(time/45.)-.5)*12.-p.y),2.));
+            color*=.82+.28*sin(phase*27.+seed*13.)+clock.y*.35+crest*.68;
+        }
+    } else if(anim==13){
+        // Fold a thin ribbon along the horizon, with independently drifting rays.
+        float x=st.x, h=st.y;
+        float a=phase*3.+seed*2.1;
+        float ridge=.44+.091*seed+.161*cos(x*3.54+a+.48*sin(x*3.+phase*2.))
+                   +.06*sin(5.6*x-phase*2.+seed*2.)+.08*sin(phase*4.+seed*7.);
+        w=vec3(10.*x,10.*(ridge+h),-25.);
+        uv.x=x+.051*sin(9.*x-phase*3.)+.03*sin(12.*x+phase*5.+seed);
+        color*=.56+.38*sin(9.*x+seed+phase*5.);
     } else if(anim==4){
         // Wrap the center once for all vertices of a falling flake or petal.
         w.y+=mod(seed+8.-time*(2./3.),20.)-8.-seed;
-        w.x+=.24*sin(phase*16.+seed);
+        w.x+=.24*sin(phase*16.+seed)+.13*sin(phase*29.+p.z);
+        color*=.81+.22*sin(phase*14.+seed);
     } else if(anim==5){
         float k=clamp(w.x*3.,0.,23.999);
         int i=int(floor(k));
-        vec3 dx=normalize(spine[i+1]-spine[i]);
+        vec3 dx=normalize(mix(spine[i+1]-spine[max(0,i-1)],
+            spine[min(24,i+2)]-spine[i],fract(k)));
         vec3 z=normalize(cross(dx,vec3(0.,1.,0.)));
         vec3 y=cross(z,dx);
         vec3 center=mix(spine[i],spine[i+1],fract(k));
-        float flutter=float(kind==12)*uv.y*.142*sin(phase*31.-k*.35);
+        float flutter=seed*.076*sin(phase*31.-k*.35);
         w=center+y*p.y+z*(p.z+flutter)+dx*min(p.x,0.);
         normal=dx*n.x+y*n.y+z*n.z;
     } else if(anim==6){
@@ -52,7 +77,7 @@ void main(){
         float b=sin(seed*145.)*.45;
         w.xy=rotation(.43*sin(2.*a))*w.xy;
         w.x*=sign(sin(a));
-        w+=vec3(7.4*cos(a),.65+2.*sin(a*2.)+b+.23*sin(phase*21.+seed*5.),sin(a)*5.-2.+b);
+        w+=vec3(6.3*cos(a),-1.48+.86*sin(a*2.)+b+.15*sin(phase*17.+seed*4.),sin(a)*2.-3.95+b);
     } else if(anim==7||anim==8||anim==9){
         float wind=sin(phase*11.+seed-.6*float(anim==8));
         float reach=float(anim==8)*.077+.033;

@@ -173,7 +173,7 @@ async function run(){
                     await render();
                     await click('dinner');
                     await click('quality');
-                    await page.locator('html[data-scene-idle]').waitFor();
+                    await page.locator('html[data-scene-idle]').waitFor({state:'attached'});
                     const expected=sizes[size].join('x');
                     const stats=await report();
                     assert.equal(stats.resolution,expected);
