@@ -1,14 +1,18 @@
 // Test-only synthetic fixture cookies are scoped to a loopback TLS server.
 import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const {chromium} = createRequire(import.meta.url)(process.env.FC_PLAYWRIGHT_MODULE || 'playwright');
 const [main, storage, target, selectedMode] = process.argv.slice(2);
 for (const address of [main, storage]) assert.match(address, /^127\.0\.0\.1:\d+$/);
 const recording = selectedMode === 'Recording';
 assert.ok(recording ? target === '/api/v1/karaoke/account/recordings' : target.startsWith('/api/v1/media/stream?'));
-if (selectedMode) assert.ok(['Direct','Relay','Recording'].includes(selectedMode));
+if (selectedMode) assert.ok(['Direct','Relay','StorageDirect','StorageRelay','Recording'].includes(selectedMode));
+const remote = selectedMode?.startsWith('Storage');
+const silentMP3 = process.env.FC_TEST_SILENCE_MP3;
 const site = recording ? 'record-master.test' : selectedMode ? 'candidate.test' : 'master.test';
-const owner = recording ? 'record-direct.test' : selectedMode ? 'resource.test' : 'follower.test';
+const owner = recording ? 'record-direct.test' : remote ? 'storage-resource.test' : selectedMode ? 'resource.test' : 'follower.test';
+const expectedHost = selectedMode?.endsWith('Relay') ? site : owner;
 const origin = 'https://' + site;
 const browser = await chromium.launch({
     executablePath: process.env.FC_CHROME_EXECUTABLE || undefined,
@@ -82,7 +86,7 @@ try {
         })).status, result.item);
         assert.equal(removed, 200);
         console.log('Direct recording upload, finalization, HEAD, Range, download and anonymous denial passed');
-    } else if (selectedMode) {
+    } else if (selectedMode && !(remote && silentMP3)) {
         const output = await page.evaluate(async source => {
             const response = await fetch(source, {headers:{Range:'bytes=2-5'}});
             const head = await fetch(source, {method:'HEAD'});
@@ -90,15 +94,15 @@ try {
                 head:head.status, body:await head.text(), range:response.headers.get('Content-Range')};
         }, target);
         assert.equal(output.status, 206);
-        assert.equal(output.bytes, '2345');
+        assert.equal(output.bytes, remote ? '3345' : '2345');
         assert.equal(output.head, 200);
         assert.equal(output.body, '');
         assert.equal(output.range, 'bytes 2-5/10');
-        assert.equal(new URL(output.final).hostname, selectedMode === 'Direct' ? owner : site);
+        assert.equal(new URL(output.final).hostname, expectedHost);
         await checkCopiedURL(output.final);
         console.log('Authenticated selected entry', selectedMode, 'GET 206 HEAD 200 anonymous 401');
     } else {
-        const {finalURL, metrics} = await page.evaluate(async source => {
+        const {finalURL, chunk, metrics} = await page.evaluate(async source => {
             const audio = new Audio();
             document.body.append(audio);
             audio.muted = true;
@@ -123,10 +127,11 @@ try {
             audio.load();
             const head = await fetch(source, {method:'HEAD'});
             const range = await fetch(source, {headers: {Range:'bytes=4000-4100'}});
-            return {finalURL: range.url, metrics: {
+            const chunk = new Uint8Array(await range.arrayBuffer());
+            return {finalURL: range.url, chunk:[...chunk], metrics: {
                 first, seek, position, restart, head: head.status, range: range.status,
                 lifetime: Number(range.headers.get("X-Media-Read-Ahead")),
-                bytes: (await range.arrayBuffer()).byteLength, owner: new URL(range.url).hostname,
+                bytes: chunk.byteLength, owner: new URL(range.url).hostname,
             }};
         }, target);
         console.log('Browser delivery (milliseconds)', JSON.stringify(metrics));
@@ -135,10 +140,13 @@ try {
         assert.equal(metrics.range, 206);
         assert.ok(metrics.lifetime > 0 && metrics.lifetime <= 300);
         assert.equal(metrics.bytes, 101);
-        assert.equal(metrics.owner, 'follower.test');
+        assert.ok(readFileSync(silentMP3).subarray(4000,4101).equals(Buffer.from(chunk)));
+        assert.equal(metrics.owner, expectedHost);
         // The issuing session must still be active when the anonymous copy fails.
         await checkCopiedURL(finalURL);
-        console.log('Direct storage copied URL denied before logout');
+        console.log(selectedMode || 'Direct storage', 'copied URL denied before logout');
+    }
+    if (!selectedMode) {
         const after = await page.evaluate(async src => {
             const logout = await fetch('/api/v1/karaoke/account/logout', {
                 method:'POST', headers: {'X-Karaoke-CSRF': 'q'.repeat(32),'Content-Type':'application/json'},body:'{}'

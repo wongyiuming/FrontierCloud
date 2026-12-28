@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,6 +20,7 @@ import (
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
 )
 
 type candidateHTTPTransport struct {
@@ -29,6 +32,19 @@ type candidateHTTPTransport struct {
 type candidateMasterHTTPTransport struct {
 	*clusterHTTP
 	follower *node.Service
+}
+
+func (t *candidateMasterHTTPTransport) ProbeNativeMediaEndpoint(ctx context.Context, origin string) error {
+	router := t.routers[origin]
+	if router == nil {
+		return errors.New("unknown media endpoint")
+	}
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, origin+"/internal/v1/media/"+strings.Repeat("0", 64), nil))
+	if w.Code != http.StatusUnauthorized {
+		return errors.New("expected media admission denial")
+	}
+	return nil
 }
 
 // Exercise the actual signed owner probe, including its separate synthetic
@@ -225,6 +241,9 @@ func TestCandidateControlHTTPRequiresPairAndDoesNotSelect(t *testing.T) {
 			t.Fatalf("peer range read: %d %q", w.Code, w.Body)
 		}
 		checkSelectedEntryBrowser(t, proxy, masterRouter, route, "Relay")
+		if os.Getenv("FC_TEST_PUBLIC_ENTRY") == "1" {
+			checkSelectedStorageBrowser(t, transport, masterRouter, masterDB, masterPublic, probeMaster, selected)
+		}
 		// Exercise the actual Master Direct URL and its holder proof.
 		const resourceOrigin = "https://resource.test"
 		masterPublic.settings.MasterResourceOrigin = resourceOrigin
@@ -277,5 +296,123 @@ func TestCandidateControlHTTPRequiresPairAndDoesNotSelect(t *testing.T) {
 		if w := get(); w.Code != http.StatusForbidden {
 			t.Fatalf("stale peer read: %d", w.Code)
 		}
+	})
+}
+
+// Neither storage owner is the selected entry or the Master. Exercise real
+// pairing, acknowledged policies and admission with the ordinary viewer.
+func checkSelectedStorageBrowser(t *testing.T, transport *clusterHTTP, router http.Handler, db *sqlite.Store, public *Public, master *node.Service, ingress store.PublicIngress) {
+	t.Helper()
+	ctx := t.Context()
+	master.ConfigureVolumes(db.Pool(), public.media, nil)
+	master.ConfigureNativeTransportReadiness(master.VerifyNativeTransportReadiness)
+	data := []byte("ID33456789")
+	if file := os.Getenv("FC_TEST_SILENCE_MP3"); file != "" {
+		var err error
+		data, err = os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mode := range []string{"Direct", "Relay"} {
+		site := strings.ToLower(mode)
+		origin := "https://" + site + "-storage.test"
+		owner, _, _, _, storage := clusterFixture(t, origin, transport, true)
+		identity, err := storage.Promote(ctx, "Follower", origin, 0, store.NodeAudit{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode == "Direct" {
+			const resource = "https://storage-resource.test"
+			if err := storage.ConfigureFollowerResourceOrigin(resource); err != nil {
+				t.Fatal(err)
+			}
+			transport.routers[resource] = owner
+		}
+		storage.ConfigureNativeTransportReadiness(storage.VerifyNativeTransportReadiness)
+		pair, err := storage.CreatePair(ctx, store.NodeAudit{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := master.ImportPair(ctx, pair, store.NodeAudit{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := store.ResourceConfiguration{}
+		cfg.Storage.Enabled, cfg.Storage.Allocation = true, 5*store.GiB
+		if err = db.Pool().ConfigureMember(ctx, identity.ID, cfg, store.NodeAudit{}); err != nil {
+			t.Fatal(err)
+		}
+		if err = db.Nodes().SetRelationshipMode(ctx, id, mode, false, store.NodeAudit{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = master.ConfirmNativeTransport(ctx, identity.ID, mode, 0, store.NodeAudit{}); err != nil {
+			t.Fatal(err)
+		}
+		// First exchange advertises capabilities. The next applies the policy.
+		for range 2 {
+			rel, err := db.Nodes().Relationship(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = master.Tick(ctx, rel); err != nil {
+				t.Fatal(err)
+			}
+		}
+		policy, err := db.Nodes().(store.PublicRoutingRepository).NativeTransport(ctx, identity.ID)
+		if err != nil || policy.State != "applied" || policy.EffectiveTransport != mode {
+			t.Fatal("storage policy", mode, policy.State, err)
+		}
+		up, err := db.Pool().ReserveUpload(ctx, "music/"+site+"/song.mp3", site, int64(len(data)), 20*store.GiB, store.AdminAudit{})
+		if err != nil || up.MemberID != identity.ID {
+			t.Fatal("storage placement", mode, err)
+		}
+		if _, err = master.UploadStorage(ctx, up, bytes.NewReader(data)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = public.media.FinalizeMasterUpload(ctx, up.ID, store.AdminAudit{}); err != nil {
+			t.Fatal(err)
+		}
+		edge := router
+		if mode == "Relay" {
+			previous := public.settings.NginxMedia
+			public.settings.NginxMedia = true
+			defer func() { public.settings.NginxMedia = previous }()
+			edge = fixtureMediaRelay(router, owner, up.MediaID)
+		}
+		proxy := karaokeIngressProxy(t, edge, master, ingress)
+		checkSelectedEntryBrowser(t, proxy, owner, "/api/v1/media/stream?resource_id="+up.MediaID, "Storage"+mode)
+	}
+}
+
+// Simulate the internal-media.conf redirect only for this fixture object.
+// The owner still verifies the Master's capability and serves its own file.
+func fixtureMediaRelay(master, owner http.Handler, object string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/media/stream" {
+			master.ServeHTTP(w, r)
+			return
+		}
+		out := httptest.NewRecorder()
+		master.ServeHTTP(out, r)
+		if out.Code != http.StatusOK {
+			w.Header().Set("Content-Type", out.Header().Get("Content-Type"))
+			w.WriteHeader(out.Code)
+			_, _ = w.Write(out.Body.Bytes())
+			return
+		}
+		token, ok := strings.CutPrefix(out.Header().Get("X-Accel-Redirect"), "/_relay_media/relay-storage.test/443/"+object+"/")
+		if !ok || token == "" {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		read := httptest.NewRequestWithContext(r.Context(), r.Method, "https://relay-storage.test/internal/v1/media/"+object, nil)
+		read.Header.Set("X-Media-Capability", token)
+		for _, name := range []string{"Range", "If-Range", "If-None-Match", "If-Modified-Since"} {
+			if value := r.Header.Get(name); value != "" {
+				read.Header.Set(name, value)
+			}
+		}
+		owner.ServeHTTP(w, read)
 	})
 }
