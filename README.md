@@ -1,22 +1,57 @@
 # FrontierCloud-Gin-Plain
 
-独立的 Go 媒体服务。媒体、歌词、封面、录音及其业务目录以明文保存，播放器用 HTTPS 读取普通媒体字节，支持 Range、预加载与中断恢复。没有媒体密钥下发、浏览器媒体解密或解密 Service Worker。保留管理员登录、用户会话、资源权限检查、节点认证和 HTTPS。
+FrontierCloud-Gin-Plain is a standalone media service written in Go. It stores
+media, lyrics, cover art, recordings, and their directories in plaintext. The
+player reads media directly over HTTPS and supports HTTP Range requests,
+preloading, and recovery from interrupted transfers. Plain has no media key
+distribution, browser-side media decryption, or decryption service worker.
+Administrator login, user sessions, resource permissions, node authentication,
+and HTTPS remain in place.
 
-**仅限全新部署。** 使用独立主机或全新目录、数据库和 Docker 卷。不可挂入其他版本的数据、密钥或数据库，不提供旧密文的读取、转换、降级或原地升级。主站和存储都应使用同一份 Plain 源码。能读取磁盘或备份的人也能读取业务文件，请限制宿主机、快照与备份的访问权限。不要把数据目录直接配置成静态站点。
+**Fresh installations only.** Use a dedicated host or start with a new
+directory, database, and Docker volumes. Never mount data, keys, or databases
+from another version. Plain cannot read or convert legacy ciphertext and does
+not support downgrades or in-place upgrades. Build the Master and all storage
+nodes from the same Plain commit.
 
-## 在线首装
+Anyone with access to the disk or a backup can read the files. Restrict access
+to the host, snapshots, and backups. Never serve the data directory as a
+static website.
 
-在专用 Linux 主机上使用 Bash、Git、Docker Engine 和 Docker Compose v2，建议使用 Compose 2.40.3 或更新版。先确保 Git 有此私有仓库的读取权限，能访问 Go 模块源、基础镜像和系统软件源。首次构建要编译并测试 Go 代码，预留足够内存、磁盘和时间。**无需填写版本号**，下方命令检出当前 main 并将提交号记在本地 .env 中。应用与 Nginx 从源码构建，基础镜像、Redis 和 coturn 仍需拉取。后续重启不会自动跟踪远端。
+## Online installation
 
-| 角色 | 开放端口 | 数据目录 |
+Use a dedicated Linux host with Bash, Git, Docker Engine, and Docker Compose
+v2. We recommend Compose 2.40.3 or later. Check that Git can read this private
+repository and that the host can reach the Go module sources, container image
+registries, and OS package repositories. Allow enough memory, disk space, and
+time to compile and test the Go code during the initial build.
+
+**No version number is required.** The installer checks out the current tip
+of `main` and records its commit ID in the local `.env` file. It builds the
+application and Nginx from source. Docker still needs to pull the base images,
+Redis, and coturn as required by the role. Restarting the services does not
+fetch newer commits.
+
+| Role | Inbound ports | Data directory |
 | --- | --- | --- |
-| site 主站 | TCP 80、443、3478 和 UDP 3478 | `./plain-data` |
-| direct 存储 | TCP 80、443 和 UDP 3478 | `./plain-storage-data` |
-| relay 存储 | TCP 80、来自主站的 TCP 8443 和 UDP 3478 | `./plain-storage-data` |
+| Master (`site`) | TCP 80, 443, 3478 and UDP 3478 | `./plain-data` |
+| Direct storage (`direct`) | TCP 80, 443 and UDP 3478 | `./plain-storage-data` |
+| Relay storage (`relay`) | TCP 80, TCP 8443 from the Master, and UDP 3478 | `./plain-storage-data` |
 
-公网域名的解析需指向本机，也可使用公网 IPv4。HTTP-01 首次签发和续期均需保留 TCP 80，本机须能通过 HTTPS 回访自身。以下命令使用 IPv4 绑定，双栈部署见[证书与网络](docs/storage-certificate-control.md)。主机防火墙服务使用 host 网络和 NET_ADMIN 权限，读取 Docker NAT 规则并实施 IP 封禁。使用前确认主机允许此操作。确保没有同名容器项目、数据卷或外部环境变量覆盖 Compose 配置。
+Point the public DNS name at this host or use its public IPv4 address. Keep
+TCP 80 open for both initial HTTP-01 validation and certificate renewal. Each
+host must be able to reach its own public HTTPS endpoint. The installer binds
+to IPv4. See [TLS and networking](docs/storage-certificate-control.md) for
+dual-stack deployments.
 
-在**每台新主机**上粘贴一次整段命令，按提示选择角色并输入主机名。使用干净的工作目录。
+The host firewall service uses host networking and `NET_ADMIN` to read Docker
+NAT rules and enforce IP bans. Confirm that the host allows this. Check for
+conflicting Compose project names or volumes and for environment variables
+that could override the Compose configuration.
+
+On **each new host**, start in a clean working directory. Paste the entire
+block once, select the role, and enter the public DNS name or IPv4 address
+when prompted.
 
 ```bash
 (
@@ -50,9 +85,12 @@
 )
 ```
 
-## 首次访问和配对
+## First login and pairing
 
-进入对应的项目目录。初始化容器完成后应退出并返回 0。证书就绪前可能需要等待。以下命令仅在私密终端运行，管理密钥与配对包不得发到聊天、工单或日志系统。
+Use the project directory for the installed role. The initialization
+containers should exit with status 0. The certificate may take some time to
+become ready. Run the following commands only in a private terminal. Keep the
+administrator key and pairing packages out of chats, support tickets, and logs.
 
 ```bash
 cd frontiercloud-plain-site
@@ -60,9 +98,16 @@ docker compose exec -T web /app/frontiercloud certificate-ready
 docker compose exec -T web cat /run/frontiercloud-secrets/admin_key
 ```
 
-打开 `https://你的主机名/`，管理员登录路径为 `/api/v1/media/admin/login`。新主站本地初始配额 1 GiB，写入另需保留 1 GiB 物理可用空间。上传时选择可写节点，在管理界面维护目录。用非管理员浏览器验证播放、拖动和切歌。
+Open `https://site.example.org/` with your own hostname. The administrator
+login path is `/api/v1/media/admin/login`. A new Master starts with a local
+quota of 1 GiB. Writes must also leave 1 GiB of free disk space. Use the
+admin interface to manage directories and select a writable node for each
+upload. Test playback, seeking, and track changes in a browser without an
+administrator session.
 
-在未配对的存储主机上执行以下命令，Relay 使用 `cd frontiercloud-plain-relay`。存储节点不提供管理站点。
+Run the following commands on each unpaired storage host. For Relay, replace
+the first command with `cd frontiercloud-plain-relay`. Storage nodes do not
+serve the admin interface.
 
 ```bash
 cd frontiercloud-plain-direct
@@ -71,17 +116,27 @@ docker compose exec -T web /app/frontiercloud storage-status
 docker compose exec -T web /app/frontiercloud storage-pair
 ```
 
-把一次性配对包交给主站管理员完成配对，启用存储并分配容量。分别上传到本地、Direct 或 Relay 后，从用户页面播放并检查 Range 请求。Direct 的客户端需能访问存储域名，Relay 经主站转发，网络故障时不切换已选传输。
+Send the single-use pairing package to the Master administrator over a private
+channel. The administrator completes pairing, enables the storage node, and
+allocates capacity. Upload a file to each configured destination (local,
+Direct, or Relay), play it from the user page, and check the Range requests.
+Direct clients must be able to reach the storage hostname. The Master proxies
+Relay requests. A network failure does not change the selected transport.
 
-## 离线构建
+## Offline build
 
-同架构、联网、已安装 Docker 和 Python 3.12 的准备机在仓库根目录执行以下命令。目标目录必须尚不存在。
+Prepare the kit on an online machine with the same CPU architecture as the
+target host. Install Docker and Python 3.12, then run this command from the
+repository root. The destination directory must not already exist.
 
 ```bash
 python3 -m scripts.offline_build prepare "$HOME/plain-kit"
 ```
 
-将整个 `plain-kit` 通过可信方式传到离线 Docker 主机。以下命令从包内固定的源码和依赖编译主站。若构建存储，在 build 命令后追加 `--storage`。
+Transfer the entire `plain-kit` directory to the offline Docker host through a
+trusted channel. The following commands build the Master from the pinned
+source and dependencies in the kit. To build a storage node, append
+`--storage` to the Python build command.
 
 ```bash
 cd "$HOME/plain-kit"
@@ -89,15 +144,77 @@ python3 -m scripts.offline_build build "$HOME/plain-install"
 cd "$HOME/plain-install"
 ```
 
-主站复制 `.env.example` 为 `.env` 并填写 SERVER_NAME。存储复制 `.env.storage.example` 并填写 SERVER_NAME、STORAGE_ENDPOINT 和传输参数，另在 .env 加入 `COMPOSE_FILE=docker-compose.storage.yaml`。然后执行 `docker compose up -d --pull never --no-build`。此方式解决离线编译依赖，公网证书签发、续期和节点互访仍需网络。完全断网时仅可在隔离环境中以主站配置 `TLS_ENABLED=false`、`SERVER_NAME=localhost` 运行受限 Standalone，不能据此验证 HTTPS 管理与配对。
+- For the Master, copy `.env.example` to `.env` and set `SERVER_NAME`.
+- For storage, copy `.env.storage.example` to `.env`. Set `SERVER_NAME`,
+  `STORAGE_ENDPOINT`, and the transport settings. Add
+  `COMPOSE_FILE=docker-compose.storage.yaml` to `.env`.
 
-## 运维
+Start the services with `docker compose up -d --pull never --no-build`.
 
-- 主站 HTTPS 的 404 和 405 仍写入访问日志，不累计 IP 违规次数。管理接口返回的 `threshold` 为 0 表示该计数已停用。仅 HTTP 部署仍使用 `SECURITY_INVALID_API_LIMIT`。
-- 所有节点对 TCP 443 的连接尝试均不计端口违规，即使服务正在重启。历史 443 探测不会计入其他端口的窗口。旧封禁记录中的 `:443` 和 `/unmatched` 不作为其他端口升级为永久封禁的依据。原有生效封禁仍保留，确认误封后可在管理页的 IP 安全防护中单独解封。无需将用户或整个端口加入白名单。
+The kit supplies the build dependencies. Public certificate issuance and
+renewal still require network access, as does communication between nodes.
+On a fully disconnected host, only limited Standalone mode is available.
+Use the Master configuration with `TLS_ENABLED=false` and
+`SERVER_NAME=localhost` in an isolated environment. This mode cannot verify
+HTTPS administration or node pairing.
 
-- 使用 `docker compose ps -a` 和 `docker compose logs --tail 80 certificate-agent host-port-monitor web` 排查问题。配对包只通过私密终端按需获取，服务启动时不会向日志写入配对包。证书错误先核对 DNS、回访、防火墙和主机时间。确需手动续期时，在故障节点运行 `docker compose exec -T certificate-agent /app/frontiercloud certificate-renew`。请先看[续期与结果核对](docs/storage-certificate-control.md#operator-renewal)，强制签发会消耗 CA 配额。上传空间不足时核对配额、文件系统剩余空间和未完成预留。
-- 同版本重建使用 `docker compose up -d --no-build --force-recreate`，保留项目名、配置、数据目录、密钥与证书卷。不要使用 `down -v`。每份数据只能由一个 Web 进程写入。
-- 主站与存储使用相同提交。分批启动时先启动主站，再启动存储。回退时先停存储，再停主站，整组恢复原版本。新存储会请求按摘要同步 IP 策略，旧主站不识别此请求。开放流量前确认各节点策略已同步。
-- 更新前停止写入，停机备份 .env、整个数据目录、所有命名卷、对应提交和镜像。恢复时先停止服务，在相同项目名下恢复同一时间点的完整快照与对应版本，核对身份、目录、原文件和权限后再开放流量。不要直接用旧二进制打开另一版本数据库。
-- 参阅[架构](ARCHITECTURE.md)、[开发验证](CONTRIBUTING.md)、[日志导出](docs/log-export.md)、[存储退出](docs/node-safe-retirement.md)和[节点协议](protocol/v2/specification.md)。
+## Operations
+
+### IP policy
+
+The Master logs HTTPS 404 and 405 responses without counting them as IP
+strikes. A `threshold` of 0 in the admin API means this counter is disabled.
+HTTP-only deployments still use `SECURITY_INVALID_API_LIMIT`.
+
+All nodes ignore connection attempts on TCP 443 when counting port strikes,
+even during restarts. Historical probes on 443 do not count toward the
+strike window for other ports. Entries marked `:443` or `/unmatched` in
+the ban history cannot escalate strikes on other ports to a permanent ban.
+Existing bans remain in effect. If you confirm a false positive, lift the
+individual ban in the IP security section of the admin interface. You do
+not need to allowlist the user or the entire port.
+
+### Troubleshooting
+
+- Check `docker compose ps -a` and
+  `docker compose logs --tail 80 certificate-agent host-port-monitor web`.
+  Retrieve pairing packages only as needed in a private terminal. Startup
+  logs never include them.
+- For certificate errors, check DNS, the host's access to its own public
+  endpoint, firewall rules, and the system clock. Read
+  [Operator renewal](docs/storage-certificate-control.md#operator-renewal)
+  before forcing issuance, which consumes CA quota. If manual renewal is
+  necessary, run
+  `docker compose exec -T certificate-agent /app/frontiercloud certificate-renew`
+  on the affected node.
+- If an upload runs out of space, check the quota, free space on the
+  filesystem, and outstanding reservations.
+
+### Recreating containers, updates, and recovery
+
+- To recreate containers at the same version, run
+  `docker compose up -d --no-build --force-recreate`. Preserve the project
+  name, configuration, data directory, and volumes for keys and certificates.
+  Never use `down -v`. Only one Web process may write to each data directory.
+- Before an update, stop writes and shut down the services. Back up `.env`,
+  the entire data directory, all named volumes, the corresponding source
+  commit, and the images while the services are offline.
+- Run the same commit on the Master and all storage nodes. When starting in
+  stages, start the Master first, then storage. New storage nodes request IP
+  policy synchronization by digest. Older Masters do not recognize this
+  request. Confirm that all nodes have synchronized their policies before
+  admitting traffic.
+- To roll back, stop storage first, then the Master. Restore the previous
+  version across all nodes. For recovery, stop the services and restore a
+  complete snapshot from a single point in time with the matching software
+  version and original project name. Verify node identities, directories,
+  original files, and permissions before reopening traffic. Never use an
+  older binary to open a database from another version.
+
+## Further reading
+
+- [Architecture](ARCHITECTURE.md)
+- [Development and testing](CONTRIBUTING.md)
+- [Log export](docs/log-export.md)
+- [Storage node retirement](docs/node-safe-retirement.md)
+- [Node protocol](protocol/v2/specification.md)

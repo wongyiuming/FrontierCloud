@@ -1,12 +1,38 @@
-# 开发与验证
+# Development and validation
 
-先阅读 [架构](ARCHITECTURE.md)。本仓库只维护 Plain，使用新的数据卷和独立测试身份。勿导入运行环境数据、证书、私钥、日志、.env、媒体样本或旧仓历史。文档与示例仅用通用占位域名。变更业务行为时同步更新接口、部署说明和回归测试。
+Read the [architecture](ARCHITECTURE.md) first. This repository maintains
+Plain only. Use fresh volumes and separate test identities. Keep deployment
+data, certificates, private keys, logs, `.env` files, media samples and the
+original repository's history out of this repository. Use placeholder domains
+in documentation and examples. When changing behavior, update the affected
+interfaces, deployment instructions and regression tests together.
 
 All frontend work MUST use HTML, CSS and native JavaScript. Keep native DOM rendering and Web APIs on every public and administrative page. Do not ship JSX, TSX, frontend frameworks or rendering engines.
 
-## 本地检查
+## Documentation and source language
 
-建议在独立 Linux 开发机安装 Go 1.26.12、Python 3.12、Node.js 22、Bash、Git、Docker 和 Compose v2。测试临时目录须有多于 1 GiB 可用空间。Linux 权限、挂载、文件锁及证书测试使用 Linux 环境。Redis 测试使用单独的临时实例，严禁指向业务 Redis。
+Write engineering documentation, source comments and docstrings in English.
+Keep the Chinese interface, required test data and third-party license
+attributions intact. Use inline code for literal UI labels and fenced code
+blocks for examples. Write the surrounding explanation in English.
+
+Run `python3 scripts/check_english_comments.py` to check tracked files.
+The source CI job runs the checker for pushes, pull requests, merge groups
+and manual runs. The checker flags Han characters in comments, docstrings
+and Markdown prose, including headings. It skips inline code and fenced
+code blocks in Markdown.
+
+The hosted source job has a three-minute limit, including 150 seconds for
+`scripts/test-ci-source.sh`. Go tests run in parallel in a separate job
+with a 15-minute limit.
+
+## Local checks
+
+Use a dedicated Linux development host with Go 1.26.12, Python 3.12,
+Node.js 22, Bash, Git, Docker and Compose v2. Allow more than 1 GiB of free
+space in the test temporary directory. Run permission, mount, file locking
+and certificate tests on Linux. Use a disposable Redis instance for tests.
+Never point tests at a live Redis instance.
 
 ```bash
 (
@@ -25,4 +51,14 @@ All frontend work MUST use HTML, CSS and native JavaScript. Keep native DOM rend
 )
 ```
 
-使用全新、没有 .env 的源码目录。首次运行需要下载依赖。容器构建和私有 CA 验证可参照 `scripts/build-fixture-images.sh` 与 `scripts/test-storage-certificate-containers.sh`。网络故障测试限于隔离浏览器及测试网络。检查 Direct、Relay、主站本地和不同账号读取结果，核对拒绝响应与原始字节，确认播放器没有媒体密钥请求。记录测试环境、跳过项及未覆盖范围。不要提交临时凭据、构建产物或未脱敏的测试日志。
+Start from a clean checkout without a `.env` file. The first run downloads
+dependencies. See `scripts/build-fixture-images.sh` and
+`scripts/test-storage-certificate-containers.sh` for container builds and
+private CA verification.
+
+Limit network fault injection to isolated browsers and test networks.
+Exercise local, Direct and Relay reads with different accounts. Check
+denials, compare the returned bytes with the originals and verify that
+the player makes no media key requests. Record the environment, skipped
+tests and gaps in coverage. Keep temporary credentials, build artifacts
+and unredacted test logs out of commits.
