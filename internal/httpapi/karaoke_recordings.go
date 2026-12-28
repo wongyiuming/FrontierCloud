@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"net/http"
 	"strings"
 	"unicode/utf8"
 
@@ -77,6 +78,14 @@ func RegisterKaraokeRecordings(router *gin.Engine, accounts *KaraokeAccounts, ma
 			recordingError(c, e)
 			return
 		}
+		if ticket.Capability != nil {
+			holder, ok := accounts.public.bindUpload(c, *ticket.Capability)
+			if !ok {
+				manager.AbandonTicket(c.Request.Context(), user(c).ID, ticket.ID, audit(c))
+				return
+			}
+			ticket.Holder = holder
+		}
 		c.JSON(200, ticket)
 	})
 	g.PUT("/:recording/content", func(c *gin.Context) {
@@ -137,8 +146,9 @@ func RegisterKaraokeRecordings(router *gin.Engine, accounts *KaraokeAccounts, ma
 			}
 			if target != "" {
 				if strings.HasPrefix(target, "https://") {
-					c.Header("Referrer-Policy", "no-referrer")
-					c.Redirect(307, target)
+					if accounts.public.authorizeRedirect(c, target) {
+						c.Redirect(http.StatusTemporaryRedirect, target)
+					}
 				} else {
 					c.Header("X-Accel-Redirect", target)
 					c.Status(200)

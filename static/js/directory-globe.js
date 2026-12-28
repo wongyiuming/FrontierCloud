@@ -5,6 +5,10 @@
     if (!stage || !grid || !toggle) return;
     const controls = document.getElementById('albumPagination'), dots = document.getElementById('albumPages');
     let cards = [], list = false, page = 0, drag = null, moved = false, wheelTime = -1000;
+    let restore = window.FrontierPublicSession?.takeResume();
+    document.getElementById('personal-entry')?.addEventListener('click', () => {
+        window.FrontierPublicSession?.saveResume({page, list, scroll: window.scrollY});
+    });
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const pages = () => Math.ceil(cards.length / 9);
     function update() {
@@ -37,6 +41,13 @@
             const dot = document.createElement('span'); dot.className = 'album-page-dot'; dots?.append(dot);
         }
         if (controls) controls.hidden = list || pages() <= 1;
+        if (restore && cards.length) {
+            const position = restore;
+            restore = null;
+            if (position.list === true) toggle.click();
+            else page = Number(position.page) || 0;
+            window.scrollTo(0, Number(position.scroll) || 0);
+        }
         go(page, false); update();
     }
     toggle.addEventListener('click', () => {

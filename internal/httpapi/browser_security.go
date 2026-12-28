@@ -75,6 +75,9 @@ func serveHTML(c *gin.Context, content string, documentation bool) {
 	}
 	policy := "default-src 'self'; script-src 'self' 'nonce-" + nonce + "'; script-src-attr 'none'; " + styles +
 		"; connect-src 'self' https:; media-src 'self' blob: https:; img-src 'self' data: blob: https:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'self'"
+	if c.GetBool("festival_active") {
+		policy = strings.Replace(policy, "script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", 1)
+	}
 	c.Header("Content-Security-Policy", policy)
 	noStore(c)
 	// Nonces are already present in trusted source before user substitution.

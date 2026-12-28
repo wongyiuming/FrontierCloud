@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,9 +163,9 @@ func TestCandidateControlHTTPRequiresPairAndDoesNotSelect(t *testing.T) {
 	if after, err := routing.PublicIngress(ctx); err != nil || after != before {
 		t.Fatal("probe selected ingress", after, err)
 	}
-	request := httptest.NewRequest(http.MethodPost, "https://follower.test/internal/v1/public-ingress-probe", nil)
+	probeRequest := httptest.NewRequest(http.MethodPost, "https://follower.test/internal/v1/public-ingress-probe", nil)
 	response := httptest.NewRecorder()
-	followerRouter.ServeHTTP(response, request)
+	followerRouter.ServeHTTP(response, probeRequest)
 	if response.Code != http.StatusUnauthorized {
 		t.Fatal("anonymous probe accepted", response.Code)
 	}
@@ -187,18 +188,27 @@ func TestCandidateControlHTTPRequiresPairAndDoesNotSelect(t *testing.T) {
 		}
 		masterPublic.ConfigureNetwork(probeMaster)
 		masterPublic.media.ConfigureCluster(masterDB.Nodes(), masterDB.Pool(), probeMaster)
-		if _, err := probeMaster.ConfirmNativeTransport(ctx, before.NodeID, "Relay", 0, store.NodeAudit{}); err != nil {
+		policy, err := probeMaster.ConfirmNativeTransport(ctx, before.NodeID, "Relay", 0, store.NodeAudit{})
+		if err != nil {
 			t.Fatal(err)
 		}
 		selected, err := probeMaster.SelectPublicIngressAtOrigin(ctx, relation.PeerID, before.Generation, "https://candidate.test", store.NodeAudit{})
 		if err != nil || selected.Generation != before.Generation+1 {
 			t.Fatal("selection", selected, err)
 		}
+		RegisterKaraokeAccounts(masterRouter, masterPublic.accounts.service, masterPublic, nil, masterPublic.accounts.resolver)
+		for _, path := range []string{"/api/v1/karaoke/account/flow", "/api/v1/karaoke/account/profile", "/account"} {
+			w := request(masterRouter, "GET", "https://master.test"+path, "")
+			if w.Code != 403 || len(w.Result().Cookies()) != 0 {
+				t.Fatal("previous Master entry remained active", path, w.Code)
+			}
+		}
 		proxy := karaokeIngressProxy(t, masterRouter, probeMaster, selected)
 		const route = "/api/v1/media/stream?file_path=music%2Fartist%2Fsong.mp3"
 		get := func() *httptest.ResponseRecorder {
 			r := httptest.NewRequest(http.MethodGet, route, nil)
 			r.Host, r.TLS = "candidate.test", &tls.ConnectionState{}
+			withViewer(r)
 			r.Header.Set("Range", "bytes=2-5")
 			w := httptest.NewRecorder()
 			proxy.ServeHTTP(karaokeIngressRecorder{w}, r)
@@ -214,8 +224,55 @@ func TestCandidateControlHTTPRequiresPairAndDoesNotSelect(t *testing.T) {
 		if w := get(); w.Code != http.StatusPartialContent || w.Body.String() != "2345" || w.Header().Get("Content-Range") != "bytes 2-5/10" {
 			t.Fatalf("peer range read: %d %q", w.Code, w.Body)
 		}
+		checkSelectedEntryBrowser(t, proxy, masterRouter, route, "Relay")
+		// Exercise the actual Master Direct URL and its holder proof.
+		const resourceOrigin = "https://resource.test"
+		masterPublic.settings.MasterResourceOrigin = resourceOrigin
+		if err := masterPublic.registerMasterDirect(masterRouter); err != nil {
+			t.Fatal(err)
+		}
+		if err := probeMaster.ConfigureMasterResourceReadiness(resourceOrigin, func(_ context.Context, ingress store.PublicIngress, mode, origin string) error {
+			if ingress != selected || mode != "Direct" || origin != resourceOrigin {
+				return store.ErrNodeState
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := probeMaster.ConfirmNativeTransport(ctx, before.NodeID, "Direct", policy.Revision, store.NodeAudit{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := probeMaster.PrepareMasterResourcePolicy(ctx); err != nil {
+			t.Fatal(err)
+		}
+		issued := get()
+		dest := issued.Header().Get("Location")
+		if issued.Code != 307 || !strings.HasPrefix(dest, resourceOrigin+"/api/v1/media/master-direct/") {
+			t.Fatal("Direct issue", issued.Code)
+		}
+		read := func(holder string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest("GET", dest, nil)
+			r.Header.Set("Origin", selected.PublicOrigin)
+			r.Header.Set("Range", "bytes=2-5")
+			if holder != "" {
+				r.Header.Set(holderHeader, holder)
+			}
+			w := httptest.NewRecorder()
+			masterRouter.ServeHTTP(w, r)
+			return w
+		}
+		if w := read(""); w.Code != 401 {
+			t.Fatal("copied Master Direct URL", w.Code)
+		}
+		if w := read(testHolder); w.Code != 206 || w.Body.String() != "2345" {
+			t.Fatal("Master Direct", w.Code)
+		}
+		checkSelectedEntryBrowser(t, proxy, masterRouter, route, "Direct")
 		if _, err := probeMaster.SelectPublicIngress(ctx, before.NodeID, selected.Generation, store.NodeAudit{}); err != nil {
 			t.Fatal("restore Master", err)
+		}
+		if w := read(testHolder); w.Code != 401 {
+			t.Fatal("old Master Direct proof survived selection", w.Code)
 		}
 		if w := get(); w.Code != http.StatusForbidden {
 			t.Fatalf("stale peer read: %d", w.Code)

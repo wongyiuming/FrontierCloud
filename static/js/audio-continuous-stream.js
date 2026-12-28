@@ -95,7 +95,13 @@
         }
     }
 
-    window.addEventListener?.('pagehide', () => keepPreloads(null, null));
+    function discardReadAhead() {
+        session?.prefetch?.controller.abort();
+        keepPreloads(null, null);
+        for (const segment of session?.segments || []) segment.reuseUntil = 0;
+    }
+    window.addEventListener?.('pagehide', discardReadAhead);
+    window.addEventListener?.('public-session-buffer-clear', discardReadAhead);
 
     function canPreload(media) {
         const size = media?.size_bytes;
@@ -156,13 +162,13 @@
         const body = item.pending || new ReadableStream({
             start(controller) { controller.enqueue(item.bytes.subarray(offset)); controller.close(); },
         });
-        if (!offset) return {ok: true, headers: item.headers, body};
+        if (!offset) return {ok: true, headers: item.headers, body, reuseUntil:item.expires};
         // An open Range over a complete page buffer is a view of the same
         // bytes. Leave the full response headers and expiry untouched.
         const headers = new Headers(item.headers);
         headers.set('Content-Length', String(item.bytes.length - offset));
         headers.set('Content-Range', `bytes ${offset}-${item.bytes.length - 1}/${item.bytes.length}`);
-        return {ok: true, headers, body};
+        return {ok: true, headers, body, reuseUntil:item.expires};
     }
 
     function skippedBetween(fromIndex, toIndex) {
@@ -533,7 +539,7 @@
             // error over the currently playing song.
             const task = {key, controller: new AbortController()};
             this.prefetch = task;
-            task.done = fetch(next.url, {credentials: 'same-origin', priority: 'low', signal: task.controller.signal})
+            task.done = (window.FrontierPublicSession || globalThis).fetch(next.url, {credentials: 'same-origin', priority: 'low', signal: task.controller.signal})
                 .then(response => {
                     if (this.closed || session !== this || task.controller.signal.aborted || !bufferTrack(next, response)) {
                         return response.body?.cancel();
@@ -544,6 +550,7 @@
         }
 
         playBuffered(index) {
+            if (window.FrontierPublicSession && !window.FrontierPublicSession.canReuse()) return false;
             const video = art?.video;
             if (!this.owns(art) || !video || video.error || this.blockedError || this.sourceBuffer?.updating) return false;
             const media = currentMediaList[index];
@@ -551,7 +558,7 @@
             // A pruned or partial track must restart through its authorized URL.
             for (const segment of this.segments) {
                 if (segment.index !== index || segment.rangeStart || segment.sourceKey !== mediaSourceKey(media)
-                    || Number.isFinite(segment.pendingSeekGlobal)) continue;
+                    || segment.reuseUntil <= Date.now() || Number.isFinite(segment.pendingSeekGlobal)) continue;
                 for (let i = 0; i < video.buffered.length; i++) {
                     if (segment.start < video.buffered.start(i) || segment.start >= video.buffered.end(i)) continue;
                     window.clearTimeout(this.seekTimer);
@@ -788,11 +795,12 @@
             if (this.prefetch?.key === key && !headers) await this.prefetch.done;
             if (request.controller.signal.aborted) return false;
             keepPreloads(currentMediaList[currentIndex], currentMediaList[nextCompatibleIndex(currentIndex, 1)]);
+            if (window.FrontierPublicSession && !window.FrontierPublicSession.canReuse()) keepPreloads(null, null);
             const cached = preloads.get(key);
             if (cached && (cached.ready || (!headers && !cached.pending?.locked))) {
                 response = bufferedResponse(cached, seek?.rangeStart);
             } else {
-                response = await fetch(media.url, {
+                response = await (window.FrontierPublicSession || globalThis).fetch(media.url, {
                     credentials: 'same-origin', headers, signal: request.controller.signal,
                 });
                 if (!headers && !request.controller.signal.aborted) {
@@ -837,6 +845,9 @@
             if (seek?.duration) {
                 segment.durationHint = seek.duration;
                 latchPresentationDuration(segment, seek.duration);
+            }
+            if (window.FrontierPublicSession) {
+                segment.reuseUntil = response.reuseUntil ?? Date.now() + audioPreloadLifetime(response.headers);
             }
             Object.defineProperty(segment, 'sourceKey', {value:key});
             request.segment = segment;
@@ -1110,6 +1121,7 @@
         if (activeObjectUrl) {
             try { URL.revokeObjectURL(activeObjectUrl); } catch (_error) { /* stale object URL */ }
             activeObjectUrl = null;
+            activeObjectBytes = 0;
         }
 
         const next = new ContinuousAudioSession(options);
@@ -1198,6 +1210,11 @@
         }
         legacy.playPrev();
     };
+
+    window.addEventListener('public-session-ended', () => {
+        session?.stop();
+        keepPreloads(null, null);
+    });
 
     window.frontierCloudContinuousAudio = {
         installed: true,

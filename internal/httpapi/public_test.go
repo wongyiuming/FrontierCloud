@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -11,12 +13,19 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/karaoke"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
 	sqlitestore "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
 )
 
 func publicFixture(t *testing.T, accel bool) (*gin.Engine, *sqlitestore.Store, string, *Public) {
+	t.Helper()
+	return publicFixtureWithUser(t, accel, true)
+}
+func publicFixtureWithUser(t *testing.T, accel, viewer bool) (*gin.Engine, *sqlitestore.Store, string, *Public) {
 	t.Helper()
 	dir := t.TempDir()
 	for _, name := range []string{"music/artist", "music/nested/album", "vido/director", "lyrics"} {
@@ -58,6 +67,7 @@ func publicFixture(t *testing.T, accel bool) (*gin.Engine, *sqlitestore.Store, s
 	}
 	settings.NginxMedia = accel
 	settings.DataRoot = dir
+	settings.SecretsDirectory = filepath.Join(dir, "secrets")
 	router := New(pass, pass)
 	public, err := RegisterPublic(router, settings, svc)
 	if err != nil {
@@ -66,8 +76,42 @@ func publicFixture(t *testing.T, accel bool) (*gin.Engine, *sqlitestore.Store, s
 	control := node.NewService(db.Nodes(), identity, nil)
 	control.ConfigureVolumes(db.Pool(), svc, nil)
 	public.ConfigureNetwork(control)
+	cache := &recordingTestCache{sessions: map[string]map[string]string{}}
+	auth := karaoke.New(db.Karaoke(), db.Nodes(), cache)
+	auth.ConfigureFactors(settings.SecretsDirectory)
+	resolver, _ := network.New(nil)
+	public.accounts = &KaraokeAccounts{service: auth, public: public, resolver: resolver}
+	if viewer {
+		user := store.KaraokeUser{ID: strings.Repeat("8", 32), Username: "fixture", NameKey: "fixture", PasswordHash: "fixture", Quota: 1024 * 1024}
+		if err := db.Karaoke().RegisterUser(t.Context(), user, "192.0.2.201", "20261228", store.KaraokeAudit{}); err != nil {
+			t.Fatal(err)
+		}
+		seedPublicSession(t, db.Karaoke(), cache, user, strings.Repeat("p", 43), strings.Repeat("q", 32), settings.SecretsDirectory)
+	}
 	t.Cleanup(func() { public.Close() })
 	return router, db, dir, public
+}
+
+func withViewer(r *http.Request) {
+	if !protectedBusiness(r.URL.Path) {
+		return
+	}
+	if r.URL.Scheme == "" {
+		r.TLS = &tls.ConnectionState{}
+	}
+	r.Header.Set(holderHeader, testHolder)
+	for _, prefix := range []string{"", "__Host-"} {
+		r.AddCookie(&http.Cookie{Name: prefix + "karaoke_session", Value: strings.Repeat("p", 43)})
+		if r.Method == "POST" {
+			r.AddCookie(&http.Cookie{Name: prefix + "karaoke_csrf", Value: strings.Repeat("q", 32)})
+			r.Header.Set("X-Karaoke-CSRF", strings.Repeat("q", 32))
+			scheme := "http"
+			if r.URL.Scheme == "https" {
+				scheme = "https"
+			}
+			r.Header.Set("Origin", scheme+"://"+r.Host)
+		}
+	}
 }
 
 func request(router *gin.Engine, method, target, body string) *httptest.ResponseRecorder {
@@ -76,6 +120,7 @@ func request(router *gin.Engine, method, target, body string) *httptest.Response
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}
+	withViewer(r)
 	router.ServeHTTP(w, r)
 	return w
 }
@@ -89,7 +134,7 @@ func TestPublicPagesAndCatalogContract(t *testing.T) {
 		}
 	}
 	w := request(router, "GET", "/api/v1/media/catalog/categories?media_type=music", "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "nested") || w.Header().Get("Cache-Control") != "private, no-cache, must-revalidate" {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "nested") || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
 		t.Fatalf("categories: %s", w.Body.String())
 	}
 	w = request(router, "GET", "/api/v1/media/catalog/media?media_type=music&path=music/artist&playback_session_id=test", "")
@@ -148,6 +193,7 @@ func TestPublicRangeAndPathSecurity(t *testing.T) {
 	r := httptest.NewRequest("GET", "/api/v1/media/stream?file_path=music/artist/song.mp3", nil)
 	r.Header.Set("Range", "bytes=2-5")
 	w := httptest.NewRecorder()
+	withViewer(r)
 	router.ServeHTTP(w, r)
 	if w.Code != 206 || w.Body.String() != "2345" {
 		t.Fatalf("range: %d %q", w.Code, w.Body.String())

@@ -9,11 +9,31 @@ under the media root. Administrative operations check the path, ownership
 and file type. Recordings keep their service-assigned object IDs. A file
 name alone never grants access.
 
-SQLite schema version 16 tracks directories, resource IDs, ownership,
+SQLite schema version 17 tracks directories, resource IDs, ownership,
 capacity, users and operation state. Initialization requires a fresh data
 volume. Startup rejects incompatible layouts and databases. Plain has no
 media keys, encrypted business files, path alias translation or legacy
 data import.
+
+For an existing generation 16 Plain installation, the only supported
+transition is an [offline conversion of a separate copy](migrations/README.md).
+Keep the original data volume closed and intact.
+
+## Public identity
+
+The Master owns the existing accounts and the second-factor state. A
+registration, password check or recovery challenge cannot issue a business
+session. SQLite holds salted password verifiers, sealed factor seeds and
+one-use recovery verifiers. Redis holds expiring challenges, sessions and
+delivery bindings. Keep the matching `auth.key` in the private runtime
+secrets volume. Never serve it as an application asset. The administrator
+and the public user have separate cookies, authorities and lifecycles.
+
+Apply the [route policy](docs/public-auth-portal.md) before serving data,
+redirects or conditional results. A paired ingress attests the entry point.
+The Master still verifies the user and object. A browser Direct request
+uses a separate header bound to its ticket. Storage consults the Master on
+each new operation. Access fails closed if the check is unavailable.
 
 ## Nodes and access
 
@@ -53,6 +73,11 @@ data import.
 ## Browser
 
 All frontend work MUST use HTML, CSS and native JavaScript. Use the DOM, CSS, Canvas, SVG and browser Web APIs. No JSX, TSX, frontend frameworks, framework runtimes or third-party rendering engines are shipped. This applies to public pages, players and administration.
+
+The sole exception is optional Rust compiled to WebAssembly for the two
+festival scenes on the public authentication and account portal. Forms,
+navigation and all other pages remain native. The default lightweight
+portal loads no festival code. No third-party scene engine is allowed.
 
 The browser receives standard media responses and uses native media elements
 or Media Source Extensions according to the format. Audio read-ahead respects

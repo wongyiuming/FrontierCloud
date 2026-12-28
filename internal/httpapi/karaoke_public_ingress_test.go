@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/pquerna/otp/totp"
 	"github.com/redis/go-redis/v9"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/karaoke"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
@@ -124,6 +125,7 @@ func karaokeIngressRoutes(t *testing.T, cache karaoke.Cache) *gin.Engine {
 		t.Fatal(err)
 	}
 	manager := recording.NewManager(db.Recordings(), db.Karaoke(), db.Nodes(), db.Pool(), master, volume)
+	RegisterKaraokeMedia(router, public, resolver)
 	RegisterKaraokeRecordings(router, accounts, manager, volume)
 	return router
 }
@@ -209,6 +211,7 @@ func TestKaraokeAccountThroughAuthenticatedPublicIngress(t *testing.T) {
 	current := &relayFixtureCurrent{value: ingress}
 	proxy := karaokeIngressProxy(t, router, current, ingress)
 	cookies := map[string]*http.Cookie{}
+	var flow struct{ CSRF, Step, Secret, QR string }
 	call := func(method, path, body string, csrf bool) *httptest.ResponseRecorder {
 		var reader *strings.Reader
 		if body != "" {
@@ -225,7 +228,9 @@ func TestKaraokeAccountThroughAuthenticatedPublicIngress(t *testing.T) {
 		for _, cookie := range cookies {
 			r.AddCookie(cookie)
 		}
-		if csrf && cookies["__Host-karaoke_csrf"] != nil {
+		if csrf && cookies["__Host-karaoke_csrf"] == nil {
+			r.Header.Set("X-Karaoke-CSRF", flow.CSRF)
+		} else if csrf && cookies["__Host-karaoke_csrf"] != nil {
 			r.Header.Set("X-Karaoke-CSRF", cookies["__Host-karaoke_csrf"].Value)
 		}
 		w := httptest.NewRecorder()
@@ -239,7 +244,16 @@ func TestKaraokeAccountThroughAuthenticatedPublicIngress(t *testing.T) {
 		}
 		return w
 	}
-	w := call(http.MethodGet, "/api/v1/karaoke/account/captcha", "", false)
+	const base = "/api/v1/karaoke/account"
+	expired := call("POST", base+"/login", "{}", false)
+	if expired.Code != 401 || expired.Header().Get("X-Public-Flow-Expired") != "1" {
+		t.Fatal("no indication of expired flow", expired.Code)
+	}
+	w := call("GET", base+"/flow", "", false)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &flow) != nil || flow.CSRF == "" || cookies["__Host-karaoke_flow"] == nil {
+		t.Fatal("flow", w.Code)
+	}
+	w = call("GET", base+"/captcha?purpose=register", "", false)
 	if anonymous := call(http.MethodGet, "/api/v1/karaoke/account/recordings", "", false); anonymous.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous recordings: %d", anonymous.Code)
 	}
@@ -248,10 +262,14 @@ func TestKaraokeAccountThroughAuthenticatedPublicIngress(t *testing.T) {
 		t.Fatalf("captcha: %d %s", w.Code, w.Body.String())
 	}
 	w = call(http.MethodGet, "/api/v1/karaoke/account/captcha/"+challenge.Challenge, "", false)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<svg") {
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" {
 		t.Fatalf("captcha image: %d", w.Code)
 	}
-	answer, err := cache.Get(ctx, "karaoke:captcha:"+challenge.Challenge+":image").Result()
+	w = call("GET", base+"/captcha/"+challenge.Challenge+"?audio=1", "", false)
+	if w.Code != 200 || w.Header().Get("Content-Type") != "audio/wav" || !bytes.HasPrefix(w.Body.Bytes(), []byte("RIFF")) {
+		t.Fatal("captcha audio", w.Code, w.Header().Get("Content-Type"))
+	}
+	answer, err := cache.Get(ctx, "karaoke:v3:captcha:"+challenge.Challenge+":image").Result()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,10 +280,35 @@ func TestKaraokeAccountThroughAuthenticatedPublicIngress(t *testing.T) {
 	if err := karaoke.ValidatePassword(fixturePassword); err != nil {
 		t.Fatal("invalid fixture password", err)
 	}
-	body, _ := json.Marshal(gin.H{"username": fixtureName, "password": fixturePassword, "challenge": challenge.Challenge, "captcha": answer})
-	w = call(http.MethodPost, "/api/v1/karaoke/account/register", string(body), false)
-	if w.Code != http.StatusOK || cookies["__Host-karaoke_session"] == nil || cookies["__Host-karaoke_csrf"] == nil {
-		t.Fatalf("register: %d %s", w.Code, w.Body.String())
+	body, _ := json.Marshal(gin.H{"username": fixtureName, "password": fixturePassword, "confirm_password": fixturePassword, "challenge": challenge.Challenge, "captcha": answer})
+	if call("POST", base+"/register", string(body), false).Code != 403 {
+		t.Fatal("registration without pre-session CSRF")
+	}
+	w = call("POST", base+"/register", string(body), true)
+	if w.Code != 200 || cookies["__Host-karaoke_session"] != nil || cookies["__Host-karaoke_csrf"] != nil {
+		t.Fatal("registration granted a session", w.Code)
+	}
+	login, _ := json.Marshal(gin.H{"username": fixtureName, "password": fixturePassword})
+	w = call("POST", base+"/login", string(login), true)
+	if cookie := cookies["__Host-karaoke_flow"]; cookie == nil || cookie.MaxAge <= 0 || cookie.MaxAge > karaoke.ChallengeTTL {
+		t.Fatal("flow cookie has wrong deadline")
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &flow) != nil || flow.Step != "bind" || flow.Secret == "" || !strings.HasPrefix(flow.QR, "data:image/png;base64,") || cookies["__Host-karaoke_session"] != nil {
+		t.Fatal("first factor", w.Code)
+	}
+	for _, path := range []string{base + "/recordings", "/api/v1/media/catalog/categories?media_type=music", "/api/v1/media/stream?file_path=music%2Fartist%2Fsong.mp3", "/api/v1/karaoke/context?media=private"} {
+		if resp := call("GET", path, "", false); resp.Code != 401 || resp.Header().Get("Location") != "" || resp.Header().Get("ETag") != "" {
+			t.Fatal("partial session", path, resp.Code)
+		}
+	}
+	code, err := totp.GenerateCode(flow.Secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof, _ := json.Marshal(gin.H{"code": code})
+	w = call("POST", base+"/verify", string(proof), true)
+	if w.Code != 200 || cookies["__Host-karaoke_session"] == nil || cookies["__Host-karaoke_csrf"] == nil || !strings.Contains(w.Body.String(), "recovery_codes") {
+		t.Fatal("second factor", w.Code)
 	}
 	w = call(http.MethodGet, "/api/v1/karaoke/account/status", "", false)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"authenticated":true`) {
@@ -278,7 +321,7 @@ func TestKaraokeAccountThroughAuthenticatedPublicIngress(t *testing.T) {
 	if w = call(http.MethodPost, "/api/v1/karaoke/account/logout", "{}", false); w.Code != http.StatusForbidden {
 		t.Fatalf("logout without CSRF: %d", w.Code)
 	}
-	if w = call(http.MethodPost, "/api/v1/karaoke/account/logout", "{}", true); w.Code != http.StatusOK || len(cookies) != 0 {
+	if w = call(http.MethodPost, "/api/v1/karaoke/account/logout", "{}", true); w.Code != http.StatusOK || cookies["__Host-karaoke_csrf"] != nil || cookies["__Host-karaoke_session"] != nil {
 		t.Fatalf("logout: %d cookies %d", w.Code, len(cookies))
 	}
 	ingress.Generation++

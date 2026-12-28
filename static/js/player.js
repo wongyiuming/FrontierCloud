@@ -2,6 +2,7 @@ let art = null;
 let currentIndex = 0;
 let nextPreload = null;
 let activeObjectUrl = null;
+let activeObjectBytes = 0;
 let playerSwitchSequence = 0;
 let clickTimer = null;
 let playbackState = null;
@@ -21,13 +22,20 @@ const DIRECT_SEEK_ZONE_START = 0.75;
 const PRELOAD_MAX_BYTES = 32 * 1024 * 1024;
 const PRELOAD_START_SECONDS = 5;
 
-// Respect the owner's caching policy for both native and MSE preloading.
+// Only an explicit grant can authorize a page-local read-ahead buffer for
+// HTTP no-store responses. This never changes the browser's cache policy.
 function audioPreloadLifetime(headers) {
+    const hint = headers.get('X-Media-Read-Ahead');
+    const age = Number(headers.get('Age') || 0);
+    if (!Number.isSafeInteger(age) || age < 0) return 0;
+    if (hint != null) {
+        if (!/^[1-9][0-9]{0,2}$/.test(hint) || Number(hint) > 300 || !window.FrontierPublicSession?.canReuse()) return 0;
+        return 1000 * Math.max(0, Number(hint) - age);
+    }
     const policy = headers.get('Cache-Control') || '';
     if (/\bno-(?:store|cache)\b/i.test(policy)) return 0;
     const maxAge = /(?:^|,)\s*max-age=(\d+)\s*(?:,|$)/i.exec(policy);
-    const age = Number(headers.get('Age') || 0);
-    if (!maxAge || !Number.isSafeInteger(age) || age < 0) return 0;
+    if (!maxAge) return 0;
     return 1000 * Math.min(300, Math.max(0, Number(maxAge[1]) - age));
 }
 
@@ -421,11 +429,11 @@ function discardNextPreload() {
 async function preloadMedia(entry) {
     const timeout = setTimeout(() => entry.controller.abort(), 120000);
     try {
-        const response = await fetch(entry.url, {signal: entry.controller.signal});
+        const response = await (window.FrontierPublicSession || globalThis).fetch(entry.url, {signal: entry.controller.signal});
         if (response.status !== 200 || !response.body) throw new Error('Incomplete preload response');
         const length = Number(response.headers.get('Content-Length') || 0);
         const lifetime = audioPreloadLifetime(response.headers);
-        if (!lifetime || length > PRELOAD_MAX_BYTES) {
+        if (!lifetime || length > PRELOAD_MAX_BYTES - activeObjectBytes) {
             entry.status = 'skipped';
             entry.controller.abort();
             return;
@@ -438,7 +446,7 @@ async function preloadMedia(entry) {
             const {done, value} = await reader.read();
             if (done) break;
             bytes += value.byteLength;
-            if (bytes > PRELOAD_MAX_BYTES) {
+            if (bytes > PRELOAD_MAX_BYTES - activeObjectBytes) {
                 entry.tooLarge = true;
                 throw new Error('Preload memory limit exceeded');
             }
@@ -446,6 +454,7 @@ async function preloadMedia(entry) {
         }
         if (!bytes || (length && length !== bytes)) throw new Error('Incomplete preload response');
         if (nextPreload !== entry) return;
+        entry.size = bytes;
         entry.objectUrl = URL.createObjectURL(new Blob(chunks, {
             type: response.headers.get('Content-Type') || 'application/octet-stream',
         }));
@@ -505,7 +514,7 @@ function checkAndPreloadNext(currentTime) {
     if (currentTime < start) return;
     const next = currentMediaList[nextMediaIndex()];
     // Keep speculative memory bounded; video continues to use normal streaming.
-    if (next.type !== 'audio' || next.size_bytes > PRELOAD_MAX_BYTES) return;
+    if (next.type !== 'audio' || next.size_bytes > PRELOAD_MAX_BYTES - activeObjectBytes) return;
     let attempt = 0;
     if (nextPreload?.identity === mediaSourceKey(next)) {
         if (nextPreload.status !== 'failed' || performance.now() < nextPreload.retryAt) return;
@@ -577,9 +586,9 @@ async function reportValidPlayback() {
     reportingState.reporting = true;
     let retryAfter = 0;
     try {
-        const response = await fetch('/api/v1/media/playback', {
+        const response = await (window.FrontierPublicSession || globalThis).fetch('/api/v1/media/playback', {
             method: 'POST',
-            headers: {'Content-Type': 'application/json'},
+            headers: {'Content-Type': 'application/json', 'X-Karaoke-CSRF': window.FrontierPublicSession?.csrf() || ''},
             body: JSON.stringify({
                 media_path: media.media_path,
                 resource_id: media.resource_id || null,
@@ -815,7 +824,7 @@ async function loadInlineLyrics(media) {
     try {
         const track = media.media_path;
         if (!track) throw new Error('Lyrics unavailable');
-        const response = await fetch(`/api/v1/media/lyrics/content?track=${encodeURIComponent(track)}${resourceQuery}`, {
+        const response = await (window.FrontierPublicSession || globalThis).fetch(`/api/v1/media/lyrics/content?track=${encodeURIComponent(track)}${resourceQuery}`, {
             cache: 'no-store',
             signal: controller.signal,
         });
@@ -862,7 +871,7 @@ function bindPlayerBusinessEvents() {
         reportValidPlayback();
     });
 
-    art.on('video:error', () => {
+    art.on('video:error', async () => {
         const media = currentMediaList[currentIndex];
         const sequence = playerSwitchSequence;
         const video = art.video;
@@ -874,6 +883,14 @@ function bindPlayerBusinessEvents() {
             return;
         }
         remoteRetrySequence = sequence;
+        if (window.FrontierPublicSession) {
+            const valid = await window.FrontierPublicSession.verify();
+            if (playerSwitchSequence !== sequence) return;
+            if (!valid) {
+                art.showPlaybackStop();
+                return;
+            }
+        }
         const position = video.currentTime;
         const resume = art.playRequested;
         art.loading.show = true;
@@ -898,8 +915,10 @@ function initPlayer(media, index) {
     const sequence = ++playerSwitchSequence;
     const previousObjectUrl = activeObjectUrl;
     activeObjectUrl = nextPreload?.status === 'ready'
+        && (!window.FrontierPublicSession || window.FrontierPublicSession.canReuse())
         && nextPreload.identity === mediaSourceKey(media) && performance.now() < nextPreload.expires
         ? nextPreload.objectUrl : null;
+    activeObjectBytes = activeObjectUrl ? nextPreload.size : 0;
     if (activeObjectUrl) nextPreload.objectUrl = null;
     discardNextPreload();
     const playbackUrl = activeObjectUrl || media.url;
@@ -1263,6 +1282,7 @@ function showCatalogUnavailable() {
 }
 
 function applyMediaCatalog(entries) {
+    if (window.FrontierPublicSession?.signal.aborted) return;
     if (!Array.isArray(entries)) return;
     if (entries.some(media => typeof media?.url !== 'string' || !media.url)) {
         showCatalogUnavailable();
@@ -1291,10 +1311,21 @@ function applyMediaCatalog(entries) {
     const matched = selectedIdentity
         ? entries.findIndex(item => mediaIdentity(item) === selectedIdentity)
         : -1;
-    currentIndex = matched >= 0 ? matched : 0;
+    const resume = !art && window.FrontierPublicSession?.takeResume();
+    const track = !art && window.FrontierPublicSession && new URLSearchParams(location.search).get('track');
+    const requested = entries.findIndex(item => resume?.track
+        ? mediaIdentity(item) === resume.track
+        : track && [item.resource_id, item.media_id, item.media_path].includes(track));
+    currentIndex = matched >= 0 ? matched : Math.max(0, requested);
     renderPlaylist();
     if (!art || mediaSourceKey(selected) !== mediaSourceKey(entries[currentIndex])) {
         initPlayer(currentMediaList[currentIndex], currentIndex);
+        if (requested >= 0 && Number.isFinite(resume?.time) && resume.time > 0 && art?.video) {
+            const sequence = playerSwitchSequence;
+            art.video.addEventListener('canplay', () => {
+                if (sequence === playerSwitchSequence) art.currentTime = resume.time;
+            }, {once: true});
+        }
     }
 }
 
@@ -1304,10 +1335,10 @@ async function loadPlayerCatalog() {
     const cached = window.FrontierCatalogCache.read(config.cacheKey);
     if (cached) applyMediaCatalog(cached.entries);
     try {
-        const fresh = await window.FrontierCatalogCache.fetch(config.url, config.cacheKey);
-        applyMediaCatalog(fresh.entries);
+        const [fresh] = await Promise.all([window.FrontierCatalogCache.fetch(config.url, config.cacheKey), window.publicMediaReady]);
+        if (!window.FrontierPublicSession?.signal.aborted) applyMediaCatalog(fresh.entries);
     } catch {
-        showCatalogUnavailable();
+        if (!window.FrontierPublicSession?.signal.aborted) showCatalogUnavailable();
     }
 }
 
@@ -1330,7 +1361,26 @@ window.addEventListener('DOMContentLoaded', () => {
     if (typeof currentMediaList !== 'undefined' && currentMediaList.length) {
         applyMediaCatalog(currentMediaList);
     }
+    document.getElementById('personal-entry')?.addEventListener('click', () => {
+        const track = currentMediaList[currentIndex];
+        if (art && track) window.FrontierPublicSession?.saveResume({track: mediaIdentity(track), time: art.currentTime});
+    });
     void loadPlayerCatalog();
+});
+
+window.addEventListener('public-session-buffer-clear', discardNextPreload);
+window.addEventListener('public-session-ended', () => {
+    ++playerSwitchSequence;
+    clearInterval(playbackReporter);
+    stopLyricClock();
+    inlineLyricsRequest?.abort();
+    inlineLyricsCache.clear();
+    discardNextPreload();
+    if (activeObjectUrl) URL.revokeObjectURL(activeObjectUrl);
+    activeObjectUrl = null;
+    art?.pause();
+    currentMediaList = [];
+    playbackState = null;
 });
 
 window.addEventListener('pagehide', event => {
