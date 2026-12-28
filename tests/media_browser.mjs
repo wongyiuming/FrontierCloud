@@ -44,8 +44,11 @@ try {
         url: origin, name: '__Host-karaoke_' + kind, value: i ? 'q'.repeat(32) : 'p'.repeat(43),
         secure: true, httpOnly: !i, sameSite: 'Lax'
     })));
-    page.on('requestfailed', request => console.error('Request failed', new URL(request.url()).hostname,
-        request.method(), request.resourceType(), request.failure()?.errorText));
+    page.on('requestfailed', request => {
+        const {hostname, pathname} = new URL(request.url());
+        const route = pathname === '/api/v1/media/network-observation' ? pathname : '[redacted]';
+        console.error('Request failed', hostname, request.method(), route, request.resourceType(), request.failure()?.errorText);
+    });
     const response = await page.goto(origin + '/api/v1/media/music', {waitUntil: 'domcontentloaded'});
     assert.equal(response.status(), 200);
     assert.equal(await page.evaluate(() => window.publicMediaReady), true);
@@ -67,9 +70,17 @@ try {
                 headers:{'X-Recording-Capability':t.capability, 'X-Media-Holder':t.holder, 'Content-Type':clip.type},
             });
             if (upload.status !== 200) throw new Error('PUT status ' + upload.status);
+            const receipt = await upload.json();
+            if (receipt.recording_id !== t.recording_id || receipt.size_bytes !== clip.size) {
+                throw new Error('unexpected upload receipt');
+            }
             const item = base + '/' + t.recording_id;
             const finish = await fetch(item + '/finalize', {method:'POST', headers:csrf});
             if (!finish.ok) throw new Error('finalize status ' + finish.status);
+            const ready = await finish.json();
+            if (ready.status !== 'ready' || ready.recording_id !== t.recording_id) {
+                throw new Error('unexpected recording finalization');
+            }
             const head = await fetch(item + '/stream', {method:'HEAD'});
             const read = await fetch(item + '/stream', {headers:{Range:'bytes=2-5'}});
             const download = await fetch(item + '/download');
@@ -87,10 +98,12 @@ try {
             assert.equal(new URL(url).hostname, owner);
             await checkCopiedURL(url);
         }
-        const removed = await page.evaluate(async item => (await fetch(item, {
-            method:'DELETE', headers:{'X-Karaoke-CSRF':'q'.repeat(32)}
-        })).status, result.item);
-        assert.equal(removed, 200);
+        const removed = await page.evaluate(async item => {
+            const response = await fetch(item, {method:'DELETE', headers:{'X-Karaoke-CSRF':'q'.repeat(32)}});
+            if (response.status !== 200) throw new Error('DELETE status ' + response.status);
+            return (await response.json()).status;
+        }, result.item);
+        assert.equal(removed, 'deleted');
         console.log(site, 'Direct recording upload, finalization, HEAD, Range, download and anonymous denial passed');
     } else if (selectedMode && !(remote && silentMP3)) {
         const output = await page.evaluate(async source => {

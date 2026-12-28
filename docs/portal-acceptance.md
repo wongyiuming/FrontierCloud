@@ -172,5 +172,12 @@ In a second context the copied URL returned 401 while the first was still
 signed in. The selected entry used distinct paired Direct and Relay owners.
 The Relay fixture emulated the Nginx internal redirect and invoked the
 actual owner handler. The separate four-owner Compose run used real Nginx
-with a Master entry. These medians apply only to the fixtures. They cannot
+with a Master entry. The browser checked the recording ID and byte count
+in the upload receipt and required the matching ready state before reading.
+
+The media fixture does not register the optional network observation route.
+Several background POSTs to that route received 404 or were aborted during
+ICE completion. The tested media transfers and recording operations completed.
+`TestRealObservationThroughSignedTLSPublicIngress` exercises observation in
+its own fixture. The medians here apply only to the listed paths. They cannot
 be compared to the earlier baseline across different machine loads.
