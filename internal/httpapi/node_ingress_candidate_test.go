@@ -19,6 +19,7 @@ import (
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/recording"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
 )
@@ -301,14 +302,24 @@ func TestCandidateControlHTTPRequiresPairAndDoesNotSelect(t *testing.T) {
 
 // Neither storage owner is the selected entry or the Master. Exercise real
 // pairing, acknowledged policies and admission with the ordinary viewer.
-func checkSelectedStorageBrowser(t *testing.T, transport *clusterHTTP, router http.Handler, db *sqlite.Store, public *Public, master *node.Service, ingress store.PublicIngress) {
+func checkSelectedStorageBrowser(t *testing.T, transport *clusterHTTP, router *gin.Engine, db *sqlite.Store, public *Public, master *node.Service, ingress store.PublicIngress) {
 	t.Helper()
 	ctx := t.Context()
-	master.ConfigureVolumes(db.Pool(), public.media, nil)
+	root, err := os.OpenRoot(filepath.Join(public.settings.DataRoot, "recordings"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+	volume, err := recording.New(root, db.Recordings(), db.Nodes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	master.ConfigureVolumes(db.Pool(), public.media, root)
+	manager := recording.NewManager(db.Recordings(), db.Karaoke(), db.Nodes(), db.Pool(), master, volume)
+	RegisterKaraokeRecordings(router, public.accounts, manager, volume)
 	master.ConfigureNativeTransportReadiness(master.VerifyNativeTransportReadiness)
 	data := []byte("ID33456789")
 	if file := os.Getenv("FC_TEST_SILENCE_MP3"); file != "" {
-		var err error
 		data, err = os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -317,7 +328,7 @@ func checkSelectedStorageBrowser(t *testing.T, transport *clusterHTTP, router ht
 	for _, mode := range []string{"Direct", "Relay"} {
 		site := strings.ToLower(mode)
 		origin := "https://" + site + "-storage.test"
-		owner, _, _, _, storage := clusterFixture(t, origin, transport, true)
+		owner, _, _, _, storage := clusterFixture(t, origin, transport, true, mode == "Direct")
 		identity, err := storage.Promote(ctx, "Follower", origin, 0, store.NodeAudit{})
 		if err != nil {
 			t.Fatal(err)
@@ -363,6 +374,12 @@ func checkSelectedStorageBrowser(t *testing.T, transport *clusterHTTP, router ht
 		if err != nil || policy.State != "applied" || policy.EffectiveTransport != mode {
 			t.Fatal("storage policy", mode, policy.State, err)
 		}
+		// The empty Direct owner has less usage than the populated Master.
+		// Reserve the recording before adding the silent track to that owner.
+		if mode == "Direct" {
+			proxy := karaokeIngressProxy(t, router, master, ingress)
+			checkSelectedEntryBrowser(t, proxy, owner, "/api/v1/karaoke/account/recordings", "StorageRecording")
+		}
 		up, err := db.Pool().ReserveUpload(ctx, "music/"+site+"/song.mp3", site, int64(len(data)), 20*store.GiB, store.AdminAudit{})
 		if err != nil || up.MemberID != identity.ID {
 			t.Fatal("storage placement", mode, err)
@@ -373,7 +390,7 @@ func checkSelectedStorageBrowser(t *testing.T, transport *clusterHTTP, router ht
 		if _, err = public.media.FinalizeMasterUpload(ctx, up.ID, store.AdminAudit{}); err != nil {
 			t.Fatal(err)
 		}
-		edge := router
+		var edge http.Handler = router
 		if mode == "Relay" {
 			previous := public.settings.NginxMedia
 			public.settings.NginxMedia = true

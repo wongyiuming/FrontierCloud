@@ -5,13 +5,14 @@ import assert from 'node:assert/strict';
 const {chromium} = createRequire(import.meta.url)(process.env.FC_PLAYWRIGHT_MODULE || 'playwright');
 const [main, storage, target, selectedMode] = process.argv.slice(2);
 for (const address of [main, storage]) assert.match(address, /^127\.0\.0\.1:\d+$/);
-const recording = selectedMode === 'Recording';
+const recording = selectedMode === 'Recording' || selectedMode === 'StorageRecording';
 assert.ok(recording ? target === '/api/v1/karaoke/account/recordings' : target.startsWith('/api/v1/media/stream?'));
-if (selectedMode) assert.ok(['Direct','Relay','StorageDirect','StorageRelay','Recording'].includes(selectedMode));
+if (selectedMode) assert.ok(['Direct','Relay','StorageDirect','StorageRelay','Recording','StorageRecording'].includes(selectedMode));
 const remote = selectedMode?.startsWith('Storage');
 const silentMP3 = process.env.FC_TEST_SILENCE_MP3;
-const site = recording ? 'record-master.test' : selectedMode ? 'candidate.test' : 'master.test';
-const owner = recording ? 'record-direct.test' : remote ? 'storage-resource.test' : selectedMode ? 'resource.test' : 'follower.test';
+const site = selectedMode === 'Recording' ? 'record-master.test' : selectedMode ? 'candidate.test' : 'master.test';
+const owner = recording ? (remote ? 'direct-storage.test' : 'record-direct.test') :
+    remote ? 'storage-resource.test' : selectedMode ? 'resource.test' : 'follower.test';
 const expectedHost = selectedMode?.endsWith('Relay') ? site : owner;
 const origin = 'https://' + site;
 const browser = await chromium.launch({
@@ -49,7 +50,7 @@ try {
     assert.equal(response.status(), 200);
     assert.equal(await page.evaluate(() => window.publicMediaReady), true);
     if (recording) {
-        const result = await page.evaluate(async base => {
+        const result = await page.evaluate(async ({base, owner}) => {
             const csrf = {'X-Karaoke-CSRF':'q'.repeat(32)};
             const clip = new Blob(['original recording bytes'], {type:'audio/webm'});
             const issue = await fetch(base + '/ticket', {
@@ -58,34 +59,39 @@ try {
             });
             if (!issue.ok) throw new Error('ticket status ' + issue.status);
             const t = await issue.json();
-            if (!t.direct || !t.capability || !t.holder || new URL(t.upload_url).origin !== 'https://record-direct.test') {
+            if (!t.direct || !t.capability || !t.holder || new URL(t.upload_url).origin !== 'https://' + owner) {
                 throw new Error('unexpected ticket');
             }
             const upload = await fetch(t.upload_url, {
                 method:'PUT', credentials:'omit', redirect:'error', body:clip,
                 headers:{'X-Recording-Capability':t.capability, 'X-Media-Holder':t.holder, 'Content-Type':clip.type},
             });
-            if (!upload.ok) throw new Error('PUT status ' + upload.status);
+            if (upload.status !== 200) throw new Error('PUT status ' + upload.status);
             const item = base + '/' + t.recording_id;
             const finish = await fetch(item + '/finalize', {method:'POST', headers:csrf});
             if (!finish.ok) throw new Error('finalize status ' + finish.status);
             const head = await fetch(item + '/stream', {method:'HEAD'});
             const read = await fetch(item + '/stream', {headers:{Range:'bytes=2-5'}});
             const download = await fetch(item + '/download');
-            return {head:head.status, range:read.status, sample:await read.text(), bytes:await download.text(),
-                url:download.url, item};
-        }, target);
+            return {head:head.status, range:read.status, sample:await read.text(), stream:read.url,
+                status:download.status, attachment:download.headers.get('Content-Disposition')?.startsWith('attachment;'),
+                bytes:await download.text(), url:download.url, item};
+        }, {base:target, owner});
         assert.equal(result.head, 200);
         assert.equal(result.range, 206);
         assert.equal(result.sample, 'igin');
+        assert.equal(result.status, 200);
+        assert.equal(result.attachment, true);
         assert.equal(result.bytes, 'original recording bytes');
-        assert.equal(new URL(result.url).hostname, owner);
-        await checkCopiedURL(result.url);
+        for (const url of [result.stream, result.url]) {
+            assert.equal(new URL(url).hostname, owner);
+            await checkCopiedURL(url);
+        }
         const removed = await page.evaluate(async item => (await fetch(item, {
             method:'DELETE', headers:{'X-Karaoke-CSRF':'q'.repeat(32)}
         })).status, result.item);
         assert.equal(removed, 200);
-        console.log('Direct recording upload, finalization, HEAD, Range, download and anonymous denial passed');
+        console.log(site, 'Direct recording upload, finalization, HEAD, Range, download and anonymous denial passed');
     } else if (selectedMode && !(remote && silentMP3)) {
         const output = await page.evaluate(async source => {
             const response = await fetch(source, {headers:{Range:'bytes=2-5'}});
