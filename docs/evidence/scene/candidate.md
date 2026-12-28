@@ -54,3 +54,31 @@ The separate `--record --compact --egl` run captured one continuous
 silent 1280 × 720 loop of each shader timeline, including its wrap. The
 files accompany the local evidence. Neither the compact capture nor
 the separate offline 4K60 export measures real-time 4K presentation.
+
+## Concurrent 4K endurance
+
+Run the [GPU fixture](hardware.md#reproduction) for 3,605 seconds per
+theme on the same Radeon 680M. Both Chromium 151 processes ran concurrently
+at device scale one with accelerated WebGL 2. The test checked fullscreen,
+one canvas, no account inputs and matching viewport and drawing buffer
+sizes at every sample. It briefly left fullscreen, switched to the other
+scene and back, and returned to fullscreen every 20 samples. Other builds,
+browser tests and video capture shared this development host during part
+of the run.
+
+| Scene | Seconds | Samples | Round trips | Frame report (ms) | Keyboard (ms) | Main heap (MiB) | WASM (MiB) | Off (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Christmas | 3,613.0 | 119 | 5 | 16.7 / 17.4 | 3.0 / 8.0 | 1.89–3.32 | 21.50 | 2,806 |
+| Spring | 3,611.8 | 119 | 5 | 16.7 / 17.4 | 3.0 / 7.0 | 1.90–3.30 | 40.19 | 3,813 |
+
+[Timing and memory distributions](endurance.json) give the median and
+95th percentile in the paired columns. Frame reports sample the latest
+90-frame average every 30 seconds. Startup reports without a full interval
+are excluded. Keyboard time includes the automation driver. Main heap
+covers document JavaScript, and WASM is the worker's linear memory.
+The minimum document heap in each 20-sample block rose for four blocks
+then fell for both themes. The worker reservations stayed constant.
+Neither figure measures browser or GPU memory in full. Both themes
+finished without a page error and unloaded after the site switch was
+turned off. These data cannot rule out slower leaks or measure panel
+scanout or real touch latency.

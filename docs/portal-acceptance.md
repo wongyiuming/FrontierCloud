@@ -6,7 +6,12 @@ A separate authorized pre-release deployment used a new database and a
 dedicated Compose project. Its public HTTPS checks cover only the portal,
 rendering and anonymous access boundaries. The production application and
 its data were untouched.
-The evidence applies to the tested cases. A result in one topology or UI
+The [preview](evidence/scene/preview.md) used an earlier build. The
+[review bundle](evidence/scene/candidate.md) remained on development
+equipment. No merge, release tag or production rollout was performed.
+
+The matrix records 22 passes and 10 partial results. The evidence
+applies to the tested cases. A result in one topology or UI
 mode does not imply that every permutation was tested.
 
 ## Reproduction and evidence sources
@@ -16,14 +21,17 @@ mode does not imply that every permutation was tested.
    Linux runs used Go 1.26.12, Redis 7.4.11 and Compose 2.40.3. Keep
    `FRONTIERCLOUD_TEST_REDIS_URL` restricted to the temporary database.
    Run `go mod verify`, `go mod tidy -diff` and `go vet ./...`. The full run
-   passed 734 top-level tests in 37 packages and skipped 20. The source job ran 162 Python tests
-   with three platform or environment skips and 36 Node tests. Additional
+   passed 734 top-level tests in 37 packages and skipped 20.
+   The source job ran 162 Python tests with three skips and 36 Node tests. Additional
    opt-in fixtures passed the native HTTP suite, Compose log rotation and
    real Nginx access-log checks. The Nginx log capture used a loopback-only
-   container with networking disabled because the lab had no default bridge. A separate
-   race-enabled run covered selected account, ingress, recording, catalog
+   container with networking disabled because the lab had no default bridge.
+   A separate race-enabled run covered selected account, ingress, recording, catalog
    and renderer cases in four packages. Normal tests skip browser drivers
-   without opt-in flags.
+   without opt-in flags. The default skips include certificate fixtures,
+   privileged packet and firewall tests, a subprocess helper, and the two
+   browser entry points. Running the latter separately does not establish
+   public certificate issuance or host firewall coverage.
 2. Run the [identity and migration tests](public-authentication.md),
    [browser checks](portal-browser.md) and [renderer tests](festival-renderer.md).
    The identity browser fixture uses loopback TLS, the actual public proxy
@@ -68,6 +76,32 @@ FRONTIERCLOUD_TEST_AUDIO_QUEUE=1 bash scripts/test-browser-security.sh
    [current scene checks](evidence/scene/candidate.md) together. The screenshot
    comparison uses isolated templates and synthetic account data. The
    generated media, recordings and private fixture credentials do not ship.
+
+## Image builds
+
+The [digest and test record](evidence/portal/compose.json) contains the
+matched file hashes, browser checks and default Go test skips.
+The development host built `b1fd60c` with `scripts/build-fixture-images.sh`
+and independently with the [offline kit](../README.md#offline-build).
+Only documentation, tests and evidence changed after that application
+snapshot. Both Go builds ran the package tests. The offline job first
+prepared the inputs online, then used a disabled build network. SHA-256
+comparisons across build paths covered Web, its host security executable,
+Nginx, the TLS helper, the manifest and all eight scene assets. Each matched.
+The Web and Nginx images also contained the same scene bytes as the
+Chromium fixture.
+
+The offline launch used the generated Compose model and its local Web,
+Nginx, Redis and STUN images with `--pull never --no-build`. A disposable
+copy of the HTTPS test driver used the kit's 64-digit source digest and
+image names in place of the Git-based fixture labels. Its internal bridges
+had explicit unused subnets. The isolation checks, fixture CA, simulated
+port monitor and browser assertions were retained. This run checked
+account access, anonymous denials, static asset digests, video seeking,
+audio ranges and transitions, recording, downloads, maintenance, headers
+and disabled cold and hot visits. The normal build also ran the separate
+four-owner and queue tests above. No service used the host firewall or
+published a public test port in these runs.
 
 ## Acceptance matrix
 
