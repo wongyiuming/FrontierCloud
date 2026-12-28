@@ -34,6 +34,13 @@ telemetry or client-side persistent storage.
 | POST `/recovery-codes` | Full session, `current_password` and `code` | Replaces all codes and shows the new set once |
 | DELETE base path | Full session, `current_password` and `code` | Starts the existing durable deletion of the account and recordings. Returns `deleting` or `deleted` |
 
+Deletion blocks sign-in as soon as the request is staged. Master reclaims
+recordings before finalizing the account. Standalone can finalize an empty
+account without recording privileges. Both paths require zero remaining
+recordings and zero charged bytes. The startup sweep retries incomplete
+work and repeats every 30 seconds. Preserve inconsistent inventory for
+reconciliation with a verified backup. Never clear a quota to force deletion.
+
 Writes require the matching origin and a single `X-Karaoke-CSRF` header.
 Use the value from the flow for pre-session writes. For full-session writes
 use the paired `__Host-karaoke_csrf` cookie. HTTPS session and flow cookies

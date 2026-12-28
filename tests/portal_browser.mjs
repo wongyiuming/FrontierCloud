@@ -5,6 +5,7 @@ import {randomBytes} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {createInterface} from 'node:readline';
+import {checkDeletion, checkUHD} from './portal_scenarios.mjs';
 
 const require = createRequire(import.meta.url);
 const {chromium} = require(process.env.FC_PLAYWRIGHT_MODULE || 'playwright');
@@ -94,6 +95,41 @@ async function scan(page) {
 }
 const lightweight = () => assert.deepEqual(paths.filter(path => path.includes('/festival/') || path.endsWith('.wasm')), []);
 try {
+    const scenario = process.env.FC_PORTAL_SCENARIO || 'standard';
+    if (scenario === 'standard') await standard();
+    else {
+        assert.ok(['uhd', 'deletion'].includes(scenario), 'Unknown portal scenario');
+        const fixture = {password, account, captcha, code, scan};
+        const deleted = [];
+        if (scenario === 'deletion') {
+            deleted.push(await checkDeletion(page, origin, false, fixture));
+            lightweight();
+        }
+        await enableScenes();
+        await page.bringToFront();
+        if (scenario === 'deletion') {
+            deleted.push(await checkDeletion(page, ingress, true, fixture));
+            // Deletion tears down the page immediately. Confirm its final
+            // state independently through the same administrator's list.
+            await page.goto(home + '/admin');
+            for (const name of deleted) {
+                const total = await page.evaluate(async name => {
+                    const res = await fetch('/api/v1/media/admin/users?page=1&page_size=50&q=' +
+                        encodeURIComponent(name), {cache:'no-store'});
+                    if (!res.ok) throw new Error('Could not confirm final deletion');
+                    return (await res.json()).pagination.total;
+                }, name);
+                assert.equal(total, 0);
+            }
+        } else await checkUHD(page, ingress, {account, paths, evidence, PNG});
+    }
+    assert.deepEqual(errors, []);
+} finally {
+    values.close();
+    await browser.close();
+}
+
+async function standard() {
     await concurrentFirstVisit();
     await page.goto(home);
     await page.hover('.card:first-child');
@@ -247,11 +283,7 @@ try {
     await click('确认修改密码');
     await at('登录前沿娱乐');
     assert.ok(!(await context.cookies(origin)).some(cookie => cookie.name.endsWith('karaoke_session')));
-    assert.deepEqual(errors, []);
     console.error('Recovery, new factor, mandatory full re-login and password change passed');
-} finally {
-    values.close();
-    await browser.close();
 }
 
 async function concurrentFirstVisit() {
@@ -273,10 +305,9 @@ async function concurrentFirstVisit() {
     } finally { await fresh.close(); }
 }
 
-async function checkAdmin() {
+async function settings() {
     const operator = await context.newPage();
     const route = home + '/admin/site/festival-renderer';
-    const users = home + '/admin/users';
     const denied = await operator.goto(route);
     assert.ok([401, 403].includes(denied.status()));
     await operator.goto(home);
@@ -293,6 +324,24 @@ async function checkAdmin() {
     await operator.waitForSelector('#festivalSave:enabled');
     const toggle = operator.locator('#festivalEnabled');
     assert.ok(!await toggle.isChecked());
+    return {operator, route, toggle};
+}
+
+async function enableScenes() {
+    const {operator, route, toggle} = await settings();
+    assert.ok(await operator.locator('#festivalAssets').textContent() === '资源完整', 'Build the optional scene pack');
+    await toggle.check();
+    const write = operator.waitForResponse(r => r.url() === route && r.request().method() === 'POST');
+    await operator.click('#festivalSave');
+    assert.ok((await write).ok());
+    await operator.waitForSelector('#festivalSave:enabled');
+    assert.ok(await toggle.isChecked());
+    await operator.close();
+}
+
+async function checkAdmin() {
+    const {operator, route, toggle} = await settings();
+    const users = home + '/admin/users';
     await operator.locator('#festivalSave').scrollIntoViewIfNeeded();
     await screenshot(operator, 'admin-renderer');
     const available = await operator.locator('#festivalAssets').textContent() === '资源完整';
@@ -396,7 +445,7 @@ async function checkThemed(operator) {
     assert.ok((await entry.locator('dd').first().textContent()) === user);
     await capture('account', 'dd:first-of-type');
     await select('dinner');
-    await entry.waitForSelector('html[data-dinner]');
+    await entry.waitForSelector('html[data-dinner]', {state:'attached'});
     assert.equal(await entry.locator('#portal *').count(), 0);
     assert.ok(!(await entry.content()).includes(user));
     await revokeDinner(entry, user, seed);
@@ -582,7 +631,7 @@ async function revokeDinner(entry, user, seed) {
     await control.waitForURL(ingress + '/api/v1/media');
     await control.close();
     await entry.bringToFront();
-    await entry.waitForSelector('html[data-dinner]');
+    await entry.waitForSelector('html[data-dinner]', {state:'attached'});
     assert.equal(await entry.locator('#portal *').count(), 0);
     assert.ok(!(await entry.content()).includes(user));
     assert.deepEqual(activity, []);
@@ -605,6 +654,6 @@ async function revokeDinner(entry, user, seed) {
     await entry.press('#code', 'Enter');
     await entry.getByRole('heading', {name:'个人中心'}).waitFor();
     await entry.click('#portal-tools [data-action=dinner]');
-    await entry.waitForSelector('html[data-dinner]');
+    await entry.waitForSelector('html[data-dinner]', {state:'attached'});
     console.error('Dinner stayed private through cross-tab logout-all, required password and fresh TOTP');
 }
