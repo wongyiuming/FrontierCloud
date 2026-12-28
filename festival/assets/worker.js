@@ -13,7 +13,6 @@ self.onmessage = async event => {
     } else if (msg.type === 'start' && !latest) {
         latest = msg.view;
         try {
-            importScripts(msg.bridge);
             controller = await self.festivalRenderer(msg.canvas, msg.wasm, latest, value => self.postMessage(value), stop.signal);
             if (msg.view !== latest) controller.update(latest);
         } catch {

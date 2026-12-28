@@ -15,14 +15,14 @@
 
     const lifetime = new AbortController();
     const listen = (target, name, cb) => target.addEventListener(name, cb, { signal: lifetime.signal });
-    const request = (url, signal) => fetch(url, { credentials: 'omit', cache: 'no-store', mode: 'same-origin', signal });
+    const request = (url, signal, cache) => fetch(url, { credentials: 'omit', cache, mode: 'same-origin', signal });
     let theme = new Date().getMonth() === 11 ? 'christmas' : 'spring';
     try {
         const selected = localStorage.getItem(themeKey);
         if (selected === 'spring' || selected === 'christmas') theme = selected;
     } catch { /* Device preferences are optional. */ }
 
-    let files, style, bootstrap, bridge, current, highQuality = false;
+    let files, style, bootstrap, bridge, current;
     let dinner = false, paused = reduced.matches, consent = false;
     let hidden = document.hidden, permitted = false, loaded = false, loading = false;
     let poll, expiry, idle, validUntil = 0;
@@ -57,8 +57,6 @@
         controls.dinner.hidden = !dinner && !window.frontierPortal.canDisplay();
         controls.dinner.textContent = dinner ? '返回门户' : '聚餐背景';
         controls.pause.textContent = current?.failed ? '重试动画' : paused ? '继续动画' : '暂停动画';
-        controls.quality.hidden = !dinner;
-        controls.quality.setAttribute('aria-pressed', String(highQuality));
     }
 
     function geometry() {
@@ -66,13 +64,17 @@
             width: Math.max(1, scene.clientWidth),
             height: Math.max(1, scene.clientHeight),
             dpr: window.devicePixelRatio || 1,
-            paused, dinner, highQuality,
+            paused, dinner,
             suspended: hidden || !permitted,
         };
     }
 
     function update() {
-        if (current) current.send?.(geometry());
+        if (!current) return;
+        if (current.waiting && permitted && !hidden && (dinner || window.frontierPortal.panelReady())) {
+            current.waiting = false;
+            startGraphics(current, typeof Worker !== 'undefined' && 'transferControlToOffscreen' in HTMLCanvasElement.prototype);
+        } else current.send?.(geometry());
     }
 
     function stopScene() {
@@ -212,7 +214,7 @@
                 worker.onerror = () => notify({ type: 'loss' });
                 const surface = canvas.transferControlToOffscreen();
                 worker.postMessage({
-                    type: 'start', canvas: surface, wasm: path, bridge: url('render.js'), view: geometry(),
+                    type: 'start', canvas: surface, wasm: path, view: geometry(),
                 }, [surface]);
                 instance.send = view => worker.postMessage({ type: 'view', view });
             } else {
@@ -245,7 +247,10 @@
         scene.dataset.engine = 'still';
         updateControls();
         if (reduced.matches && !consent) return;
-        startGraphics(instance, typeof Worker !== 'undefined' && 'transferControlToOffscreen' in HTMLCanvasElement.prototype);
+        // The still may accompany the loading message, but the form or
+        // retry action must be usable before allocating a graphics context.
+        instance.waiting = true;
+        update();
     }
 
     function select(name) {
@@ -257,7 +262,7 @@
     }
 
     async function start() {
-        const res = await request(base + 'manifest.json?v=' + version, lifetime.signal);
+        const res = await request(base + 'manifest.json?v=' + version, lifetime.signal, 'default');
         if (!res.ok) throw new Error('Unavailable');
         const bytes = await res.arrayBuffer();
         const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
@@ -272,7 +277,15 @@
         style = document.createElement('link');
         style.rel = 'stylesheet';
         style.href = url('festival.css');
-        await loadFile(style, lifetime.signal);
+        // Start the selected poster alongside the stylesheet, after the live
+        // site check and manifest verification. Keep the form styled until mount.
+        const poster = document.createElement('link');
+        poster.rel = 'preload';
+        poster.as = 'image';
+        poster.href = url(theme + '.webp');
+        document.head.append(poster);
+        try { await loadFile(style, lifetime.signal); }
+        finally { poster.remove(); }
         if (!active()) return;
         tools.setAttribute('role', 'group');
         tools.setAttribute('aria-label', '节日场景');
@@ -285,14 +298,12 @@
             if (!paused && !current?.send) mount();
             else update();
         });
-        addButton('quality', '极致画质', () => {
-            highQuality = !highQuality;
-            updateControls();
-            update();
-        });
         addButton('dinner', '聚餐背景', () => dinner ? leaveDinner() : enterDinner());
         loaded = true;
-        listen(window, 'portal-step', updateControls);
+        listen(window, 'portal-step', () => {
+            updateControls();
+            if (current?.waiting) queueMicrotask(update);
+        });
         listen(window, 'resize', update);
         listen(reduced, 'change', () => {
             consent = false;
@@ -324,7 +335,7 @@
         const attempt = confirmation = new AbortController();
         const deadline = setTimeout(() => attempt.abort(), 6500);
         try {
-            const res = await request(state, attempt.signal);
+            const res = await request(state, attempt.signal, 'no-store');
             if (!res.ok) throw new Error('Unavailable');
             const data = await res.json();
             if (attempt !== confirmation || !active() || hidden) return;
@@ -333,6 +344,7 @@
                 return;
             }
             permitted = true;
+            scene.hidden = false;
             validUntil = Date.now() + 55000;
             clearTimeout(expiry);
             expiry = setTimeout(stopRenderer, 55000);
@@ -341,7 +353,6 @@
                 start().catch(stopRenderer);
             }
             else if (loaded) {
-                scene.hidden = false;
                 if (!current) mount();
                 else update();
             }

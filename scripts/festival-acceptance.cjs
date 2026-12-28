@@ -172,7 +172,7 @@ async function run(){
                     await visit('login',size);
                     await render();
                     await click('dinner');
-                    await click('quality');
+                    assert.equal(await page.locator('[data-action=quality]').count(), 0);
                     await page.locator('html[data-scene-idle]').waitFor({state:'attached'});
                     const expected=sizes[size].join('x');
                     const stats=await report();
@@ -238,11 +238,14 @@ async function run(){
             await page.setViewportSize({width:1920,height:1080});
             await page.goto(origin+'/auth');
             await page.locator('#portal > [role=status]').waitFor();
-            await render();
+            await scene.locator('img').evaluate(img=>img.decode());
+            assert.equal(await scene.locator('canvas').count(),0);
+            assert.equal(await page.evaluate(()=>probes.workers),0);
             await capture(theme+'-loading');
             decline();
             await settle();
             assert.equal(await page.locator('#portal-panel .primary').innerText(),'重试');
+            await render();
             await capture(theme+'-error');
             fault='';
             await page.locator('#portal-panel .primary').click();
@@ -273,9 +276,8 @@ async function run(){
             await sleep(500);
             assert.equal(await page.locator('[data-action=pause]').textContent(),'继续动画');
             await click('pause');
-            await click('quality');
-            assert.equal(await page.locator('[data-action=quality]').getAttribute('aria-pressed'),'true');
-            for(const [label,width,height] of [['portrait',390,844],['wide',2560,1080],['screen',3840,2160]]){
+            assert.equal(await page.locator('[data-action=quality]').count(),0);
+            for(const [label,width,height] of [['portrait',390,844],['wide',2560,1080],['portrait-uhd',2160,3840],['screen',3840,2160]]){
                 await page.setViewportSize({width,height});
                 await page.waitForFunction(size=>document.querySelector('#portal-scene').dataset.resolution===size,
                     width+'x'+height);

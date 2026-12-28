@@ -157,7 +157,7 @@
         root.hidden = false;
         start(location.pathname === paths.account ? 'account' : 'login');
     }
-    window.frontierPortal = Object.freeze({canDisplay, enterDinner, exitDinner});
+    window.frontierPortal = Object.freeze({canDisplay, enterDinner, exitDinner, panelReady: () => !!panel && !suspended});
     window.dispatchEvent(new Event('portal-ready'));
 
     function notice(message, error = false) {

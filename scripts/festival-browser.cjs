@@ -45,6 +45,7 @@ const server = http.createServer((request, response) => {
     if (request.url === '/fixture.js') return end('text/javascript', `
         document.body.style.margin = '0';
         window.frontierPortal={
+            panelReady(){return true;},
             canDisplay(){return true;},
             enterDinner(){document.getElementById('portal').replaceChildren();return true;},
             exitDinner(){document.getElementById('portal').append(document.createElement('input'));}

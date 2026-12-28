@@ -30,7 +30,7 @@ function page() {
         setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
         clearTimeout(fn) { timers.delete(fn); },
     };
-    return {requests, document, window, timers, start: () => portal.runInNewContext(context)};
+    return {requests, document, window, scene, timers, start: () => portal.runInNewContext(context)};
 }
 
 test('missing revision cannot start a scene from the local preference', () => {
@@ -62,6 +62,23 @@ test('late enable after suspension cannot start downloads or extend the new revi
     assert.equal(tab.requests.length, 2);
 });
 
+test('returning during startup unhides only after a fresh confirmation', async () => {
+    const tab = page();
+    tab.start();
+    tab.requests[0].answer({enabled:true, revision:4});
+    await settle();
+    assert.match(tab.requests[1].url, /manifest/);
+    tab.document.hidden = true;
+    tab.document.dispatchEvent(new Event('visibilitychange'));
+    tab.document.hidden = false;
+    tab.document.dispatchEvent(new Event('visibilitychange'));
+    assert.equal(tab.scene.hidden, true);
+    tab.requests[2].answer({enabled:true, revision:4});
+    await settle();
+    assert.equal(tab.scene.hidden, false);
+    assert.equal(tab.requests.length, 3);
+});
+
 test('disabling cancels an outstanding manifest request and every scheduled check', async () => {
     const tab = page();
     tab.start();
@@ -69,6 +86,8 @@ test('disabling cancels an outstanding manifest request and every scheduled chec
     await settle();
     const manifest = tab.requests[1];
     assert.equal(manifest.url, '/static/festival/manifest.json?v=0123456789abcdef');
+    assert.equal(manifest.options.cache, 'default');
+    assert.equal(manifest.options.credentials, 'omit');
     assert.deepEqual([...tab.timers.values()].sort(), [15000,55000]);
     for (const [tick, delay] of tab.timers) if (delay === 15000) tick();
     tab.requests[2].answer({enabled:false, revision:5});
@@ -79,7 +98,7 @@ test('disabling cancels an outstanding manifest request and every scheduled chec
 });
 
 test('worker coalesces startup resizes into the latest view and aborts its renderer', async () => {
-    const messages = [], views = [], imports = [];
+    const messages = [], views = [];
     let ready, signal, closed = false;
     const self = {
         close: () => { closed = true; },
@@ -93,14 +112,16 @@ test('worker coalesces startup resizes into the latest view and aborts its rende
             return new Promise(resolve => {ready = () => resolve({update: next => views.push(next)});});
         },
     };
-    runInNewContext(source('worker.js'), {self, AbortController, importScripts: file => imports.push(file)});
-    const start = self.onmessage({data:{type:'start', canvas:'surface', wasm:'selected.wasm', bridge:'render.js', view:{width:390}}});
+    // The build prepends the same renderer used by the main-thread fallback.
+    const context = {self, AbortController};
+    runInNewContext(source('render.js') + source('worker.js'), context);
+    assert.equal(typeof context.festivalRenderer, 'function');
+    const start = self.onmessage({data:{type:'start', canvas:'surface', wasm:'selected.wasm', view:{width:390}}});
     await self.onmessage({data:{type:'start', canvas:'unused'}});
     await self.onmessage({data:{type:'view', view:{width:1920}}});
     await self.onmessage({data:{type:'view', view:{width:3840}}});
     ready();
     await start;
-    assert.deepEqual(imports, ['render.js']);
     assert.deepEqual(views, [{width:390}, {width:3840}]);
     assert.deepEqual(messages, [{type:'frame'}]);
     await self.onmessage({data:{type:'dispose'}});

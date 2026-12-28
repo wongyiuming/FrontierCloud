@@ -3,7 +3,6 @@ precision highp float;
 uniform vec4 camera;
 uniform vec4 clock;
 uniform sampler2D view;
-uniform float detail;
 in vec2 st;
 out vec4 frag;
 float noise(vec2 p){
@@ -15,8 +14,9 @@ void main(){
     float edge=clock.z>.5?-.84:-10.;
     vec2 source=st;
     float y=max(0.,edge-uv.y);
-    float wave=sin(y*218.+phase*54.+uv.x*4.)+.52*sin(y*507.-phase*32.+uv.x*18.);
+    float wave=0.;
     if(y>0.){
+        wave=sin(y*218.+phase*54.+uv.x*4.)+.52*sin(y*507.-phase*32.+uv.x*18.);
         float flatten=2.22;
         source.y+=(flatten+1.)*y*.5*camera.x;
         source.y+=wave*min(.012,y*.041);
@@ -24,7 +24,7 @@ void main(){
     }
     vec3 scene=textureLod(view,source,0.).rgb;
     vec3 glow=textureLod(view,source,3.).rgb;
-    vec3 ambient=textureLod(view,source,5.+detail).rgb;
+    vec3 ambient=textureLod(view,source,5.).rgb;
     scene+=max(vec3(0.),glow-.47)*.25+pow(ambient,vec3(2.2))*.103;
     if(y>0.){
         vec3 sea=vec3(.021,.008,.012);

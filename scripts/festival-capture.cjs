@@ -73,7 +73,7 @@ async function capture(browser,theme) {
                     return original.apply(this,arguments);
                 };
                 const duration=performance.now();
-                window.engine.update({width,height,dinner:true,dpr:1,paused:false,highQuality:!compact});
+                window.engine.update({width,height,dinner:true,dpr:1,paused:false});
                 recorder.start(4000);
                 while(!wrapped && performance.now()-duration<720000) await new Promise(r=>setTimeout(r,500));
                 recorder.stop();

@@ -23,7 +23,6 @@
             program,
             camera: gl.getUniformLocation(program, 'camera'),
             clock: gl.getUniformLocation(program, 'clock'),
-            detail: gl.getUniformLocation(program, 'detail'),
             spine: gl.getUniformLocation(program, 'spine[0]'),
         };
     }
@@ -36,7 +35,8 @@
         if (!gl) throw new Error('WebGL 2 is unavailable');
         canvas.addEventListener('webglcontextlost', onLoss);
         canvas.addEventListener('webglcontextrestored', onRestored);
-        const widthLimit = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+        const limit = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+        const [maxWidth, maxHeight] = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
         const vao = gl.createVertexArray();
         const mesh = gl.createBuffer(), triangles = gl.createBuffer();
         const target = gl.createFramebuffer();
@@ -49,8 +49,8 @@
         const yieldFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
         const shaders = [], bindings = [], decoder = new TextDecoder();
         const camera = new Float32Array(4), clock = new Float32Array(4);
-        let memory, split, count, scale, bones, api;
-        let width = 0, height = 0, simple = false;
+        let memory, split, count, bones, api;
+        let width = 0, height = 0;
         const floats = (ptr, size) => new Float32Array(memory.buffer, ptr, size);
 
         function prepare(w, h) {
@@ -61,6 +61,9 @@
             gl.bindFramebuffer(gl.FRAMEBUFFER, target);
             gl.bindTexture(gl.TEXTURE_2D, color);
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            // The bloom composite samples levels 0, 3 and 5. Stop the chain
+            // at the last level it can read, including after a viewport resize.
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 5);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -90,7 +93,6 @@
             gl.useProgram(item.program);
             gl.uniform4fv(item.camera, camera);
             gl.uniform4fv(item.clock, clock);
-            if (item.detail) gl.uniform1f(item.detail, simple ? 1.0 : 0.0);
             if (item.spine && bones) gl.uniform3fv(item.spine, bones);
         }
 
@@ -190,8 +192,8 @@
                     gl.deleteSync(pending);
                     pending = null;
                 }
-                simple = view.slow && !view.highQuality;
-                scale = Math.min(view.dpr, widthLimit / Math.max(view.width, view.height), 4096 / view.width, 2560 / view.height);
+                const scale = Math.min(view.dpr,
+                    Math.min(limit, maxWidth) / view.width, Math.min(limit, maxHeight) / view.height);
                 prepare(Math.max(1, Math.round(view.width * scale)), Math.max(1, Math.round(view.height * scale)));
                 api.frame(time, width / height, view.dinner, split);
                 if (main) pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -226,7 +228,7 @@
 
     globalThis.festivalRenderer = async function render(canvas, url, view, report, signal) {
         let lost = false, disposed = false, frame = 0, elapsed = 0, lastTime = 0;
-        let total = 0, sample = 0, interval = 0, overloaded = 0, resized = false;
+        let total = 0, sample = 0, resized = false;
         function lose(event) {
             event.preventDefault();
             lost = true;
@@ -261,15 +263,13 @@
         function tick(now) {
             frame = 0;
             if (lost || disposed || signal.aborted || view.suspended) return;
-            if (lastTime && now - lastTime < interval - 1) {
-                frame = requestAnimationFrame(tick);
-                return;
-            }
+            // Always use the next display opportunity. A time gate feeds
+            // missed refreshes back into the average and can latch at 20 Hz.
             const diff = lastTime ? now - lastTime : 0;
             lastTime = now;
             if (!view.paused) elapsed = (elapsed + Math.min(diff, 350) * .001) % 180;
             try {
-                if (!pipeline.draw(elapsed, { ...view, slow: overloaded > 1, present: !total || resized })) {
+                if (!pipeline.draw(elapsed, { ...view, present: !total || resized })) {
                     frame = requestAnimationFrame(tick);
                     return;
                 }
@@ -281,9 +281,6 @@
             if (resized || total === 1 || ++sample === 90) {
                 resized = false;
                 const avg = sample ? (now - started) / sample : 0;
-                if (avg > 44) overloaded++;
-                else if (avg > 0 && avg < 27) overloaded = 0;
-                interval = overloaded > 1 && !view.highQuality ? 40 : 0;
                 report({ type: 'frame', ...pipeline.stats(), frames: total, average: avg });
                 started = now;
                 sample = 0;
@@ -297,8 +294,8 @@
             view = next;
             if (resized || wasStopped || view.suspended || view.paused) {
                 lastTime = 0;
-                started = performance.now();
                 sample = 0;
+                started = performance.now();
             }
             cancelAnimationFrame(frame);
             if (!disposed && !view.suspended) frame = requestAnimationFrame(tick);

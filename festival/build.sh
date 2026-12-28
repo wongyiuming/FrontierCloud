@@ -9,7 +9,10 @@ for scene in spring christmas; do
     cargo build --locked --offline --release --target wasm32-unknown-unknown --features "$scene"
     cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/lantern.wasm" "$output/$scene.wasm"
 done
-cp assets/*.js assets/*.css assets/*.webp "$output/"
+cp assets/portal.js assets/render.js assets/*.css assets/*.webp "$output/"
+# Avoid a blocking network import at worker startup. The main-thread
+# fallback can still load the same bridge without the worker entry point.
+cat assets/render.js assets/worker.js >"$output/worker.js"
 cd "$output"
 {
     printf '{"version":1,"files":{'

@@ -30,6 +30,14 @@ void main(){
         outColor=vec4(tint*intensity*.68,0.); return;
     }
     vec3 c=color;
+    if(kind==7||kind==8){
+        vec2 a=abs(uv-.5)*2.;
+        float d=length(a);
+        float fall=pow(max(0.,1.-d),3.);
+        float flare=kind==8?pow(max(0.,1.-min(a.x,a.y)*20.),2.)*max(0.,1.-d):0.;
+        c*=.42*fall+1.24*flare+.81*pow(fall,7.);
+        outColor=vec4(c,0.);return;
+    }
     float phase=clock.x*(6.2831853/180.);
     vec3 view=normalize(vec3(0.,0.,25.)-world);
     vec3 n=normalize(normal);
@@ -42,14 +50,6 @@ void main(){
     vec3 spec=reflect(-view,n);
     float glint=pow(max(0.,dot(spec,normalize(vec3(-.32,.55,.86)))),34.);
     float glitter=grain(gl_FragCoord.xy);
-    if(kind==7||kind==8){
-        vec2 a=abs(uv-.5)*2.;
-        float d=length(a);
-        float fall=pow(max(0.,1.-d),3.);
-        float flare=kind==8?pow(max(0.,1.-min(a.x,a.y)*20.),2.)*max(0.,1.-d):0.;
-        c*=.42*fall+1.24*flare+.81*pow(fall,7.);
-        outColor=vec4(c,0.);return;
-    }
     if(kind==1||kind==3){
         // Softboxes, a dark equator and a narrow rim on polished metal or glass.
         float band=spec.y+.12*spec.x;
