@@ -750,6 +750,36 @@ assert.doesNotMatch(deletes.pendingRow, /改名恢复中/);
 assert.match(deletes.renameRow, /改名恢复中/);
 assert.deepEqual(deletes.calls[1].body, {paths: ['music/artist']});
 
+// Both a stale revision and an unavailable scene package return HTTP 409.
+{
+    let state = {enabled: false, revision: 0, assets_ready: false, effective: false};
+    let detail = '请先构建并验证两个主题的完整资源';
+    vm.runInNewContext(fs.readFileSync('static/js/maintenance-admin.js', 'utf8'), {
+        document: {
+            getElementById: id => id === 'siteAccessPanel' ? null : element(id),
+            createElement: () => ({dataset: {}, querySelector: makeElement}),
+            querySelector: () => null,
+        },
+        AbortController, setTimeout, clearTimeout, requestHeaders: () => ({}),
+        api: async (url, options) => {
+            if (options.method === 'POST') throw Object.assign(new Error(detail), {status: 409});
+            return state;
+        },
+    });
+    await element('festivalRead').onclick();
+    element('festivalEnabled').checked = true;
+    await element('festivalSave').onclick();
+    assert.equal(element('festivalEnabled').checked, false);
+    assert.ok(element('festivalDetail').textContent.includes(detail));
+    assert.doesNotMatch(element('festivalDetail').textContent, /其他管理员/);
+
+    detail = '站点配置已变更，请刷新';
+    state = {enabled: true, revision: 1, assets_ready: true, effective: true};
+    await element('festivalSave').onclick();
+    assert.equal(element('festivalEnabled').checked, true);
+    assert.match(element('festivalDetail').textContent, /其他管理员/);
+}
+
 console.log('admin-ui-smoke-ok');
 
 await import('./admin_media_address_smoke.mjs');

@@ -92,7 +92,7 @@
             clearTimeout(timer);
         }
     }
-    async function readRenderer(message = '') {
+    async function readRenderer(message = '', rejectedRevision) {
         const sequence = ++revisionRequest;
         rendererBusy(true);
         const detail = element('festivalDetail');
@@ -101,6 +101,9 @@
             const state = await rendererRequest();
             if (sequence !== revisionRequest) return;
             if (typeof state.enabled !== 'boolean' || !Number.isSafeInteger(state.revision)) throw new Error('站点配置无效。');
+            if (rejectedRevision !== undefined && state.revision !== rejectedRevision) {
+                message = '其他管理员已修改设置，请核对新修订后再次保存。';
+            }
             configuration = state;
             element('festivalEnabled').checked = state.enabled;
             element('festivalConfigured').textContent = (state.enabled ? '已开启' : '已关闭') + ' · 修订 ' + state.revision;
@@ -127,15 +130,16 @@
         const enabled = element('festivalEnabled').checked;
         const revision = configuration.revision;
         let message = '已重新读取主站配置。';
+        let rejectedRevision;
         try {
             await rendererRequest({
                 method: 'POST', headers: requestHeaders(), body: JSON.stringify({enabled, revision}),
             });
         } catch (error) {
-            message = error.status === 409 ? '其他管理员已修改设置，请核对新修订后再次保存。'
-                : '未确认保存成功，请核对主站当前设置。' + error.message;
+            if (error.status === 409) rejectedRevision = revision;
+            message = '未确认保存成功，请核对主站当前设置。' + error.message;
         } finally {
-            await readRenderer(message);
+            await readRenderer(message, rejectedRevision);
             saving = false;
         }
     }
