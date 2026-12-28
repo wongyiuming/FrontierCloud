@@ -217,9 +217,11 @@ Keep tokens, holder values and redirected URLs out of logs.
   relationship and posts `{"proof":"<digest>"}` to the Master before each
   browser transfer. Require `{"allowed":true}` as well as the local
   signature, object, operation, owner and lifetime checks. Missing proof
-  or revoked access returns 401. An unavailable verifier returns 503.
-  Master Direct uses its own signed ingress descriptor and checks the
-  binding locally. Public session cookies never travel to a storage origin.
+  or revoked access returns 401 to the browser. The authenticated control
+  endpoint returns HTTP 200 with `{"allowed":false}` for an absent or
+  revoked binding. An unavailable verifier returns 503. Master Direct uses
+  its own signed ingress descriptor and checks the binding locally. Omit
+  cookies on cross-origin Direct transfers.
 
 Media tokens may include signed `request_id` and `trace_id` values.
 HTTP responses containing protected bytes use `Cache-Control: no-store`.
@@ -258,9 +260,23 @@ Braces below denote path parameters.
 
 Sign in through the [public account flow](../../docs/public-authentication.md)
 before accessing business pages, listings or objects. The administrator
-session is independent. The selected ingress forwards only credentials
-needed by that route. See the [access matrix](../../docs/public-auth-portal.md)
-and the [method and path inventory](http-routes.json).
+session is independent. A storage node selected as the public entry receives
+the host-only cookies for its own origin. It forwards only the flow, session
+and CSRF values permitted for the route to the authenticated Master. It
+does not forward the entire Cookie header or any administrator credentials
+on public routes. A change of origin requires a separate sign-in. See the
+[access matrix](../../docs/public-auth-portal.md) and the
+[method and path inventory](http-routes.json).
+
+Start with `GET /api/v1/karaoke/account/flow`. Pre-session writes use
+the returned `csrf` in `X-Karaoke-CSRF`. If `X-Public-Flow-Expired: 1`
+is returned, fetch a fresh form and discard the old submission. A
+registration or password response alone cannot authorize media access.
+
+For same-origin session writes, including `POST /api/v1/media/playback`,
+active playback diagnostics and recording changes, send the matching
+Origin and the `__Host-karaoke_csrf` cookie value in `X-Karaoke-CSRF`.
+A retired diagnostics endpoint returns 410 before processing the body.
 
 Catalog requests use `GET /api/v1/media/catalog/categories?media_type=music`
 or `media_type=video`. For `GET /api/v1/media/catalog/media` include the media
@@ -276,8 +292,11 @@ Do not log the redirect query or forward administrative credentials.
 Personal recordings require the signed-in user's session under
 `/api/v1/karaoke/account/recordings`. Request an upload ticket with
 `POST /ticket`, send the original recording to the specified destination
-and confirm with `POST /{recording}/finalize`. The owner's recording list,
-playback, downloads and deletion remain subject to account checks.
+and confirm with `POST /{recording}/finalize`. For a Direct upload, send
+`capability` as `X-Recording-Capability` and `holder` as `X-Media-Holder`
+on the designated PUT only. Omit cookies and the CSRF header on that PUT.
+The owner's recording list, playback, downloads and deletion remain subject
+to account checks.
 
 ### Admin authorization
 
