@@ -51,3 +51,6 @@ docs/
 /plain-data/
 /plain-storage-data/
 /.plain-test.*/
+
+/static/festival/
+/festival/target/

@@ -16,13 +16,14 @@ from scripts.offline_recipes import dependency_recipes, offline_recipes
 
 
 SOURCE = (".dockerignore", "Dockerfile", "Dockerfile.gin", "go.mod", "go.sum", "cmd", "internal",
-          "migrations", "protocol", "static", "nginx", "docker-compose.yaml",
+          "migrations", "protocol", "static", "festival", "nginx", "docker-compose.yaml",
           "docker-compose.storage.yaml", ".env.example", ".env.storage.example")
 DRIVERS = ("offline_build.py", "offline_recipes.py", "__init__.py")
 SOURCES = {
     "cmd": {".go"}, "internal": {".go"},
     "migrations": {".go", ".json"}, "protocol": {".go", ".json"},
     "static": {".js", ".html", ".css", ".webp"},
+    "festival": {".rs", ".frag", ".vert", ".toml", ".lock", ".sh", ".js", ".css", ".webp"},
     "nginx": {".conf", ".html", ".sh", ".awk", ".patch"},
 }
 EXTRA_FILES = {"nginx/Dockerfile", "internal/search/data/LICENSE.pypinyin.txt",
@@ -40,6 +41,8 @@ def write_source(root: Path, archive: Path) -> None:
             raise ValueError("Links are not source inputs: " + str(path))
         relative = path.relative_to(root)
         group = relative.parts[0]
+        if relative.as_posix() in {"static/festival", "festival/target"}:
+            return
         if path.is_dir():
             if group not in SOURCES:
                 raise ValueError("Expected a single source file: " + str(path))
@@ -81,7 +84,7 @@ def extract(archive: Path, directory: Path) -> None:
 
 def input_tags(revision: str) -> dict[str, str]:
     return {key: f"frontiercloud-plain-input-{key}:{revision}" for key in
-            ("go", "web-runtime", "nginx-build", "nginx-runtime", "redis", "stun")}
+            ("go", "rust", "web-runtime", "nginx-build", "nginx-runtime", "redis", "stun")}
 
 
 def prepare(root: Path, destination: Path) -> None:

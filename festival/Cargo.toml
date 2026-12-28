@@ -1,0 +1,19 @@
+[package]
+name = "lantern"
+version = "1.0.0"
+publish = false
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+christmas = []
+spring = []
+
+[profile.release]
+lto = true
+panic = "abort"
+codegen-units = 1
+opt-level = 3
+strip = true

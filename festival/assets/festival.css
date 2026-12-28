@@ -1,0 +1,147 @@
+/* The server omits this entire asset graph when rendering is disabled. */
+:root[data-theme] {
+    --accent: #f4cd82;
+    --accent-ink: #281603;
+    --focus: #ffde98;
+    --muted: #d6cec2;
+    --line: #735d40;
+    --surface: #0a1d24;
+    --text: #fff7e8;
+    --metal: #d5a351;
+    --deep: #063328;
+    background: #081725;
+}
+:root[data-theme="spring"] {
+    --accent: #ffcf81;
+    --line: #885447;
+    --surface: #29131a;
+    --deep: #741822;
+    --metal: #f1b460;
+}
+:root[data-theme] #portal-scene {
+    overflow: clip;
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    user-select: none;
+    background: #081725;
+}
+#portal-scene img, #portal-scene canvas {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+#portal-scene img { object-fit: cover; }
+#portal-scene canvas { opacity: 0; object-fit: cover; }
+#portal-scene canvas.painted { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+    #portal-scene canvas { transition: opacity .38s ease-in; }
+}
+:root[data-dinner] #portal-scene img {
+    object-fit: contain;
+}
+:root[data-theme]:not([data-dinner]) #portal-scene img {
+    width: 72%;
+    object-position: 45% center;
+    mask-image: linear-gradient(90deg,#000 78%,transparent);
+}
+:root[data-theme]:not([data-dinner]) #portal-scene::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent 46%, #05121f40 58%, #060e19c9 74%, #050b13bf);
+}
+:root[data-theme] #portal {
+    position: relative;
+    margin-left: auto;
+    width: max(40vw, min(30rem,100%));
+    padding-top: max(3.85rem, env(safe-area-inset-top));
+}
+:root[data-theme] #portal > [role="status"] {
+    margin: auto;
+    padding: .9rem 1.45rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+}
+:root[data-theme] #portal-panel {
+    border-radius: 1rem;
+    border: 1px solid var(--metal);
+    box-shadow: inset 0 0 0 5px var(--surface), inset 0 0 0 6px var(--line), 0 28px 92px #0008;
+    background: linear-gradient(162deg,var(--deep),var(--surface) 30%);
+}
+:root[data-theme] #portal-panel .primary {
+    background: linear-gradient(110deg, var(--accent), #ffe4a9, var(--accent));
+}
+:root[data-theme] #portal-panel::before, :root[data-theme] #portal-panel::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    background: var(--metal);
+    width: 1.2rem;
+    height: 1.2rem;
+    top: 1.1rem;
+    left: 1.1rem;
+    clip-path: polygon(50% 0,58% 35%,83% 17%,65% 42%,100% 50%,65% 58%,83% 83%,58% 65%,50% 100%,42% 65%,17% 83%,35% 58%,0 50%,35% 42%,17% 17%,42% 35%);
+}
+:root[data-theme] #portal-panel::after { left: auto; right: 1.1rem; transform: scaleX(-1); }
+:root[data-theme="spring"] #portal-panel::before, :root[data-theme="spring"] #portal-panel::after {
+    clip-path: polygon(0 0,100% 0,100% 14%,48% 14%,48% 35%,70% 35%,70% 70%,35% 70%,35% 48%,14% 48%,14% 100%,0 100%,0 35%,35% 35%,35% 14%,0 14%);
+}
+:root[data-theme] #portal-tools {
+    position: fixed;
+    z-index: 2;
+    top: max(.85rem, env(safe-area-inset-top));
+    left: max(.9rem, env(safe-area-inset-left));
+    background: #09151df0;
+    border: 1px solid var(--line);
+    border-radius: 1.5rem;
+    padding: .22rem;
+    display: flex;
+    justify-content: center;
+    max-width: calc(100vw - 1.8rem);
+    flex-wrap: wrap;
+}
+:root[data-theme] #portal-tools button {
+    font: 550 .875rem/1.5 system-ui, "Microsoft YaHei", sans-serif;
+    height: 2.25rem;
+    padding: 0 .76rem;
+    border-radius: 1.5rem;
+    background: transparent;
+    cursor: pointer;
+    color: var(--text);
+    border: 0;
+}
+:root[data-theme] #portal-tools button:hover { color: var(--accent); }
+:root[data-theme] #portal-tools button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+#portal-tools button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+:root[data-dinner] { overflow: hidden; }
+:root[data-dinner] #portal-tools {
+    top: auto;
+    bottom: max(1.5rem, env(safe-area-inset-bottom));
+    left: 50%;
+    width: max-content;
+    transform: translateX(-50%);
+}
+:root[data-scene-idle] #portal-tools { opacity: 0; pointer-events: none; }
+:root[data-scene-idle], :root[data-scene-idle] * { cursor: none !important; }
+@media (max-aspect-ratio: 94/100), (max-width: 760px) {
+    :root[data-theme] #portal { width: 100%; padding-top: min(39vh, 81vw); }
+    :root[data-theme]:not([data-dinner]) #portal-scene img {
+        object-fit: contain;
+        object-position: center 9vh;
+        mask-image: none;
+        width: 100%;
+    }
+    :root[data-theme]:not([data-dinner]) #portal-scene::after {
+        background: linear-gradient(transparent 14%, #0316288c 39%, #031523e6 64%);
+    }
+    :root[data-theme]:not([data-dinner]) #portal-tools { left: 50%; transform: translateX(-50%); width: max-content; }
+    :root[data-theme] #portal-tools button { padding: 0 .52rem; font-size: .82rem; }
+}
+@media (max-height: 520px) {
+    :root[data-theme] #portal { padding-top: 5.1rem; }
+    :root[data-theme]:not([data-dinner]) #portal-tools { position: absolute; }
+}
