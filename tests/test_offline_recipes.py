@@ -22,7 +22,7 @@ class OfflineRecipes(unittest.TestCase):
         self.edge = (ROOT / "nginx/Dockerfile").read_text(encoding="utf-8")
 
     def test_preparation_only_fetches_dependencies(self):
-        self.assertEqual(set(self.deps), {"go", "web-runtime", "nginx-build", "nginx-runtime"})
+        self.assertEqual(set(self.deps), {"go", "rust", "web-runtime", "nginx-build", "nginx-runtime"})
         prep = "\n".join(self.deps.values())
         self.assertEqual(re.findall(r"^(?:COPY|ADD) .*", prep, re.M), ["COPY go.mod go.sum ./"])
         self.assertNotRegex(prep, r"go (?:test|build)|frontiercloud|make -j|patch --")
@@ -36,13 +36,15 @@ class OfflineRecipes(unittest.TestCase):
 
     def test_offline_stages_only_use_prepared_images(self):
         self.assertEqual(set(self.builds), {"web", "nginx"})
-        for name, stages in {"web": ("go", "web-runtime"),
-                             "nginx": ("go", "nginx-build", "nginx-runtime")}.items():
+        for name, stages in {"web": ("rust", "go", "web-runtime"),
+                             "nginx": ("rust", "go", "nginx-build", "nginx-runtime")}.items():
             recipe = self.builds[name]
             self.assertEqual(re.findall(r"^FROM (\S+)", recipe, re.M), [self.images[s] for s in stages])
             self.assertIn("ENV GOPROXY=off GOTOOLCHAIN=local\nRUN go mod verify", recipe)
             self.assertNotRegex(recipe, r"go mod download|apt-get|apk add|curl |https?://")
             self.assertIn("ARG REVISION", recipe)
+            self.assertNotIn("rustup target add", recipe)
+            self.assertIn("RUN sh /scene/build.sh /out", recipe)
             self.assertIn("LABEL frontiercloud.revision=$REVISION", recipe)
 
     def test_go_tests_builds_and_runtime_are_preserved(self):

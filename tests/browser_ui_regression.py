@@ -16,6 +16,8 @@ import uuid
 
 from playwright.sync_api import sync_playwright
 
+from browser_public_account import sign_in
+
 from admin_focus_browser import geometry
 from media_browser_helpers import choose_files, delete_file, stream_path
 from media_native_browser import regular
@@ -76,8 +78,9 @@ def home_hit_area_check(browser) -> None:
     context.close()
 
 
-def logo_cross_page_cache_check(browser) -> None:
+def logo_cross_page_cache_check(browser, cookies) -> None:
     context = browser.new_context(viewport={"width": 1280, "height": 800})
+    context.add_cookies(cookies)
     page = context.new_page()
     session = context.new_cdp_session(page)
     session.send("Network.enable")
@@ -130,8 +133,9 @@ def logo_cross_page_cache_check(browser) -> None:
     context.close()
 
 
-def tesla_player_layout_check(browser, folder: str) -> None:
+def tesla_player_layout_check(browser, folder: str, cookies) -> None:
     context = browser.new_context(viewport={"width": 1792, "height": 860})
+    context.add_cookies(cookies)
     page = context.new_page()
     page.goto(
         BASE_URL + "/api/v1/media/music/category?path=music%2F" + folder,
@@ -379,9 +383,10 @@ def main() -> None:
         )
         try:
             home_hit_area_check(browser)
-            logo_cross_page_cache_check(browser)
             control = browser.new_context(viewport={"width": 1280, "height": 800})
             visitor = browser.new_context()
+            cookies = sign_in(visitor, BASE_URL)
+            logo_cross_page_cache_check(browser, cookies)
             response = control.request.post(BASE_URL + "/api/v1/media/admin/elevate",
                                             form={"token": key}, max_redirects=0)
             require(response.status == 200, f"Admin elevation failed: HTTP {response.status}")
@@ -394,7 +399,7 @@ def main() -> None:
             renamed, first = folder_priority_rename_check(admin, visitor, args.fixtures.absolute())
             visitor.close()
             try:
-                tesla_player_layout_check(browser, renamed)
+                tesla_player_layout_check(browser, renamed, cookies)
             finally:
                 for folder in (first, renamed):
                     delete_file(admin, f"music/{folder}/01-first.mp3")

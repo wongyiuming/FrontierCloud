@@ -39,6 +39,7 @@ func TestCatalogIngressAdmissionUsesMasterLeaseAndDoesNotReacquirePeerLease(t *t
 			call := func(ctx context.Context, route string) int {
 				w := httptest.NewRecorder()
 				r := httptest.NewRequest(http.MethodGet, mediaLeaseOrigin+route, nil).WithContext(ctx)
+				withViewer(r)
 				router.ServeHTTP(w, r)
 				return w.Code
 			}
@@ -106,6 +107,7 @@ func TestMasterStreamWaitsForIngressFence(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		r := httptest.NewRequest(target.method, mediaLeaseOrigin+target.path, strings.NewReader(target.body)).WithContext(ctx)
 		w := httptest.NewRecorder()
+		withViewer(r)
 		router.ServeHTTP(w, r)
 		cancel()
 		if w.Code < 400 || w.Header().Get("Location") != "" || w.Header().Get("X-Accel-Redirect") != "" {
@@ -113,8 +115,7 @@ func TestMasterStreamWaitsForIngressFence(t *testing.T) {
 		}
 	}
 	release()
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, mediaLeaseOrigin+"/api/v1/media/stream?"+url.Values{"file_path": {path}}.Encode(), nil))
+	w := request(router, http.MethodGet, mediaLeaseOrigin+"/api/v1/media/stream?"+url.Values{"file_path": {path}}.Encode(), "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("admitted local stream failed: %d %s", w.Code, w.Body.String())
 	}

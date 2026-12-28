@@ -33,7 +33,7 @@ func TestKaraokeAccountProxyAuthenticatesAndFiltersCredentials(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if r.Header.Get("X-Karaoke-CSRF") != "csrf-proof" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "__Host-karaoke_session=session; __Host-karaoke_csrf=csrf" {
+		if r.Header.Get("X-Karaoke-CSRF") != "csrf-proof" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "__Host-karaoke_flow=pending" {
 			t.Errorf("incorrect forwarded credential boundary: %v", r.Header)
 		}
 		body, _ := io.ReadAll(r.Body)
@@ -59,13 +59,13 @@ func TestKaraokeAccountProxyAuthenticatesAndFiltersCredentials(t *testing.T) {
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", "https://entry.example")
 		r.Header.Set("X-Karaoke-CSRF", "csrf-proof")
-		r.Header.Set("Cookie", "admin=must-not-forward; __Host-karaoke_session=session; __Host-karaoke_csrf=csrf")
+		r.Header.Set("Cookie", "admin=must-not-forward; __Host-karaoke_flow=pending; __Host-karaoke_session=session; __Host-karaoke_csrf=csrf")
 		r.Header.Set("Authorization", "Bearer must-not-forward")
 		return r
 	}
 	w := newRecorder()
 	h.ServeHTTP(w, request())
-	if w.Code != http.StatusOK || len(w.Result().Cookies()) != 2 || w.Header().Get("Cache-Control") != "private, no-store" || calls.Load() != 1 {
+	if w.Code != http.StatusOK || len(w.Result().Cookies()) != 0 || w.Header().Get("Cache-Control") != "private, no-store" || calls.Load() != 1 {
 		t.Fatalf("account response: status %d cookies %v calls %d", w.Code, w.Result().Cookies(), calls.Load())
 	}
 	if w.Header().Get("X-Captcha-Required") != "1" {
@@ -82,7 +82,7 @@ func TestKaraokeAccountProxyAuthenticatesAndFiltersCredentials(t *testing.T) {
 		t.Fatal("login refusal lost its captcha challenge")
 	}
 	duplicate := request()
-	duplicate.Header.Set("Cookie", "__Host-karaoke_session=a; __Host-karaoke_session=b")
+	duplicate.Header.Set("Cookie", "__Host-karaoke_flow=a; __Host-karaoke_flow=b")
 	w = newRecorder()
 	h.ServeHTTP(w, duplicate)
 	if w.Code != http.StatusBadRequest || calls.Load() != 3 {

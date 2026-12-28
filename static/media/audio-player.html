@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
+    <meta name="public-session-scope" content="{{PUBLIC_SESSION_SCOPE}}">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>{{PAGE_TITLE}}</title>
     <link rel="stylesheet" href="{{PLAYER_CSS_URL}}">
@@ -121,6 +122,11 @@
     </style>
 </head>
 <body class="audio-player-page">
+    <a id="personal-entry" href="/account" aria-label="个人中心" title="个人中心">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                    <circle cx="12" cy="8" r="4"/><path d="M4.5 21v-1a7.5 5.5 0 0 1 15 0v1"/>
+                </svg>
+            </a>
     <div class="player-section" id="playerSection">
         <button id="sidebarToggle" class="sidebar-toggle" type="button" aria-controls="playerSidebar" aria-expanded="true" aria-label="收起播放队列">‹</button>
         <section id="inlineLyrics" class="inline-lyrics hidden" aria-live="polite" aria-label="当前曲目歌词">
@@ -165,6 +171,8 @@
         <span class="fullscreen-lyrics-hint">轻按任意位置返回播放器</span>
     </section>
 
+    <script src="{{DIRECT_JS_URL}}"></script>
+    <script src="{{PUBLIC_SESSION_JS_URL}}"></script>
     <script>
         let currentMediaList = {{MEDIA_JSON}};
         const playbackSessionId = {{PLAYBACK_SESSION_ID}};

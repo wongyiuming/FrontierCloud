@@ -66,6 +66,9 @@ func nativeHTTPFixtureTransport(t *testing.T, mode string, tlsEnabled bool) (*gi
 	settings.NginxMedia = false
 	settings.DeploymentMode = mode
 	settings.TLSEnabled = tlsEnabled
+	if tlsEnabled && mode == config.DeploymentBusiness {
+		settings.MasterResourceOrigin = "https://resource.test"
+	}
 	for _, name := range []string{"media/music/artist", "media/vido", "media/lyrics", "recordings", "secrets"} {
 		if err := os.MkdirAll(filepath.Join(dir, name), 0700); err != nil {
 			t.Fatal(err)
@@ -161,14 +164,14 @@ func TestPublicHTTPSRouteMissesDoNotBan(t *testing.T) {
 	for range 5 {
 		request("GET", "/missing", 404)
 	}
-	if !strings.Contains(request("GET", catalog, 200), `"entries"`) {
-		t.Fatal("expected the music catalog")
+	if strings.Contains(request("GET", catalog, 401), `"entries"`) {
+		t.Fatal("unexpected anonymous catalog")
 	}
 	for range 8 {
 		request("POST", catalog, 405)
 	}
-	if request("GET", stream, 200) != "native-media-bytes" {
-		t.Fatal("media body changed after route misses")
+	if request("GET", stream, 401) == "native-media-bytes" {
+		t.Fatal("anonymous media served after route misses")
 	}
 	request("GET", "/docs", 401)
 	var strikes int
@@ -262,6 +265,10 @@ func TestProductionHTTPRegistrationCoversEffectiveReferenceInventory(t *testing.
 	if err = json.Unmarshal(b, &rows); err != nil {
 		t.Fatal(err)
 	}
+	tls, _, _, _ := nativeHTTPFixtureTransport(t, config.DeploymentBusiness, true)
+	for _, r := range tls.Routes() {
+		available[r.Method+" "+pathShape(r.Path)] = true
+	}
 	inventory := map[string]bool{}
 	for _, r := range rows {
 		for _, method := range r.Methods {
@@ -269,6 +276,11 @@ func TestProductionHTTPRegistrationCoversEffectiveReferenceInventory(t *testing.
 			if !available[method+" "+pathShape(r.Path)] {
 				t.Errorf("missing effective route: %s %s", method, r.Path)
 			}
+		}
+	}
+	for route := range available {
+		if !inventory[route] {
+			t.Errorf("unlisted: %s", route)
 		}
 	}
 	var schema struct{ Paths map[string]map[string]any }
@@ -292,7 +304,7 @@ func TestProductionHTTPRegistrationCoversEffectiveReferenceInventory(t *testing.
 	}
 }
 
-func TestProductionHTTPWiringServesMediaAndEnforcesOperationalAuthentication(t *testing.T) {
+func TestProductionHTTPWiringEnforcesPublicAndOperationalAuthentication(t *testing.T) {
 	router := nativeHTTPFixture(t)
 	for _, tc := range []struct {
 		path     string
@@ -300,8 +312,8 @@ func TestProductionHTTPWiringServesMediaAndEnforcesOperationalAuthentication(t *
 		contains string
 	}{
 		{"/health/live", 200, "healthy"},
-		{"/api/v1/media/catalog/categories?media_type=music", 200, "entries"},
-		{"/api/v1/media/stream?file_path=music/artist/test.mp3", 200, "native-media-bytes"},
+		{"/api/v1/media/catalog/categories?media_type=music", 401, "detail"},
+		{"/api/v1/media/stream?file_path=music/artist/test.mp3", 401, "detail"},
 		{"/docs", 401, ""}, {"/redoc", 401, ""}, {"/openapi.json", 401, ""}, {"/metrics", 404, ""},
 	} {
 		r := httptest.NewRequest("GET", "http://localhost"+tc.path, nil)

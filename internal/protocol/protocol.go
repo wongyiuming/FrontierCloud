@@ -173,6 +173,10 @@ func AuthHeaders(credential, relationship, method, path string, body []byte, now
 
 // MediaToken binds optional public playback caching to the signed grant.
 func MediaToken(credential, relationship, master, owner, original, mediaID string, now int64, requestID, traceID string, publicPlayback bool) (string, error) {
+	return DeliveryMediaToken(credential, relationship, master, owner, original, mediaID, now, requestID, traceID, publicPlayback, "")
+}
+
+func DeliveryMediaToken(credential, relationship, master, owner, original, mediaID string, now int64, requestID, traceID string, publicPlayback bool, kind string) (string, error) {
 	if !objectID.MatchString(mediaID) || !objectID.MatchString(original) || !identifier.MatchString(relationship) || !identifier.MatchString(master) || !identifier.MatchString(owner) {
 		return "", errors.New("invalid global media identity")
 	}
@@ -187,6 +191,9 @@ func MediaToken(credential, relationship, master, owner, original, mediaID strin
 		if identifier.MatchString(value) && value != strings.Repeat("0", 32) {
 			payload[name] = value
 		}
+	}
+	if kind != "" {
+		payload["kind"] = kind
 	}
 	return capabilityToken(credential, payload)
 }
@@ -348,6 +355,10 @@ func VerifyStorageToken(credential, token string, now int64) (map[string]any, er
 
 // RecordingToken creates a bounded, owner-scoped recording capability.
 func RecordingToken(credential, relationship, master, owner, recording, operation string, now, size int64, contentType, filename string) (string, error) {
+	return DeliveryRecordingToken(credential, relationship, master, owner, recording, operation, now, size, contentType, filename, "")
+}
+
+func DeliveryRecordingToken(credential, relationship, master, owner, recording, operation string, now, size int64, contentType, filename string, kind string) (string, error) {
 	if !identifier.MatchString(relationship) || !identifier.MatchString(master) || !identifier.MatchString(owner) ||
 		!identifier.MatchString(recording) || (operation != "upload" && operation != "stream" && operation != "download") ||
 		size < 0 || size > 1024*1024*1024 || !recordingContentTypes[contentType] ||
@@ -360,6 +371,9 @@ func RecordingToken(credential, relationship, master, owner, recording, operatio
 		"op": operation, "size": size, "ct": contentType, "name": filename,
 		"e": now + TokenSeconds, "v": Version,
 	}
+	if kind != "" {
+		payload["kind"] = kind
+	}
 	return capabilityToken(credential, payload)
 }
 
@@ -370,7 +384,7 @@ func VerifyRecordingToken(credential, token string, now int64) (map[string]any, 
 	operation := stringField(value, "op")
 	contentType := stringField(value, "ct")
 	filename := stringField(value, "name")
-	if err != nil || len(value) != 10 || !validExpiry(value, now) ||
+	if err != nil || !(len(value) == 10 && !hasKind(value) || len(value) == 11 && validDeliveryKind(value)) || !validExpiry(value, now) ||
 		(operation != "upload" && operation != "stream" && operation != "download") || !sizeOK ||
 		size < 0 || size > 1024*1024*1024 || !recordingContentTypes[contentType] ||
 		utf8.RuneCountInString(filename) < 1 || utf8.RuneCountInString(filename) > 255 ||
@@ -480,3 +494,11 @@ func stringField(value map[string]any, name string) string {
 	result, _ := value[name].(string)
 	return result
 }
+
+const BrowserDelivery = "browser-v3"
+const ServiceDelivery = "service-v3"
+
+func validDeliveryKind(v map[string]any) bool {
+	return v["kind"] == BrowserDelivery || v["kind"] == ServiceDelivery
+}
+func hasKind(v map[string]any) bool { _, ok := v["kind"]; return ok }

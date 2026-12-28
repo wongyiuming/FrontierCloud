@@ -26,7 +26,12 @@ grants no role, relationship or resource permission.
 
 An absent field gives the v2 baseline of `media-v2`, `node-auth-v2`,
 `recordings-v2` and `storage-v2`. An explicit empty list offers no operations.
-The Plain runtime also advertises `native-transport-apply-v1`. See
+The Plain runtime also advertises `native-transport-apply-v1` and
+`session-delivery-v1`. Browser Direct media and recording grants require
+explicit support for session delivery. A legacy heartbeat cannot enable
+these grants. Upgrade every owner and ingress with its Master before
+opening access. Never redirect an old public ticket to a new owner or
+change transport to compensate for a missing capability. See
 [negotiation vectors](vectors/capabilities.json).
 
 ## 2. Transport
@@ -191,12 +196,42 @@ the following fixtures.
 - `vectors/storage-token.json`
 - `vectors/recording-token.json`
 
-Tokens are bearer credentials. Keep them out of logs. A media token can
-include signed `request_id` and `trace_id` values. Only a signed
-`public_playback: true` permits bounded private reuse of a media response.
-Lifetime is capped by both 300 seconds and the remaining grant lifetime.
-Missing or false keeps the response non-cacheable, including archive downloads
-and karaoke. Storage tokens bind an
+The vectors above document the base encodings. A valid signature alone
+no longer authorizes a media or recording transfer. The signed payload
+must also carry `kind`. Reject a missing or unknown kind on these routes.
+Keep tokens, holder values and redirected URLs out of logs.
+
+- `service-v3` identifies a server transfer, including a Relay read. Use
+  the service authorization header on a URL with no query. Never expose
+  this credential to the browser.
+- `browser-v3` requires a second value in exactly one `X-Media-Holder`
+  header. Encode 32 random bytes as unpadded base64url. For GET and HEAD
+  the browser generates the holder **before** requesting a redirect. For
+  recording PUT the Master supplies a separate holder with the upload
+  ticket. A copied URL alone cannot authorize a transfer.
+- The Master binds the lowercase hex SHA-256 of ASCII
+  `METHOD || 0x00 || token || 0x00 || holder` to the authenticated session
+  digest, ingress ID and generation in Redis for at most five minutes.
+  Here `||` denotes concatenation, the method is uppercase and the token is
+  the complete encoded capability. A storage owner authenticates its
+  relationship and posts `{"proof":"<digest>"}` to the Master before each
+  browser transfer. Require `{"allowed":true}` as well as the local
+  signature, object, operation, owner and lifetime checks. Missing proof
+  or revoked access returns 401 to the browser. The authenticated control
+  endpoint returns HTTP 200 with `{"allowed":false}` for an absent or
+  revoked binding. An unavailable verifier returns 503. Master Direct uses
+  its own signed ingress descriptor and checks the binding locally. Omit
+  cookies on cross-origin Direct transfers.
+
+Media tokens may include signed `request_id` and `trace_id` values.
+HTTP responses containing protected bytes use `Cache-Control: no-store`.
+Only eligible public playback GETs may supply `X-Media-Read-Ahead` with
+a positive number of seconds capped by 300 and the remaining grant life.
+The player can reuse already delivered bytes in the same authorized page.
+Absence of the header disallows this optimization. The hint does not grant
+another request. See [browser policy](../../docs/portal-browser.md).
+
+Storage tokens bind an
 `upload` or `delete` operation, object, path and size. Checked upload tokens
 also bind `upload_id` and the original file's lowercase hexadecimal `sha256`.
 Recording tokens bind an owner and recording to `upload`, `stream` or
@@ -211,6 +246,7 @@ Braces below denote path parameters.
 
 | Route under `/internal/v1` | Purpose |
 | --- | --- |
+| `POST /delivery-admission` | Check a holder proof from an authenticated downstream owner. |
 | `GET` and `HEAD /media/{object}` | Read an authorized media object by Direct or Relay transport. |
 | `PUT /storage/{object}` | Send the original file to its selected owner. |
 | `POST /storage/{object}/stat` and `POST /storage/{object}/delete` | Inspect or remove an owned file. |
@@ -221,6 +257,26 @@ Braces below denote path parameters.
 | `POST /recordings/users/{user}/delete` | Coordinate removal of a user's recordings. |
 
 ## 10. Browser access
+
+Sign in through the [public account flow](../../docs/public-authentication.md)
+before accessing business pages, listings or objects. The administrator
+session is independent. A storage node selected as the public entry receives
+the host-only cookies for its own origin. It forwards only the flow, session
+and CSRF values permitted for the route to the authenticated Master. It
+does not forward the entire Cookie header or any administrator credentials
+on public routes. A change of origin requires a separate sign-in. See the
+[access matrix](../../docs/public-auth-portal.md) and the
+[method and path inventory](http-routes.json).
+
+Start with `GET /api/v1/karaoke/account/flow`. Pre-session writes use
+the returned `csrf` in `X-Karaoke-CSRF`. If `X-Public-Flow-Expired: 1`
+is returned, fetch a fresh form and discard the old submission. A
+registration or password response alone cannot authorize media access.
+
+For same-origin session writes, including `POST /api/v1/media/playback`,
+active playback diagnostics and recording changes, send the matching
+Origin and the `__Host-karaoke_csrf` cookie value in `X-Karaoke-CSRF`.
+A retired diagnostics endpoint returns 410 before processing the body.
 
 Catalog requests use `GET /api/v1/media/catalog/categories?media_type=music`
 or `media_type=video`. For `GET /api/v1/media/catalog/media` include the media
@@ -236,8 +292,11 @@ Do not log the redirect query or forward administrative credentials.
 Personal recordings require the signed-in user's session under
 `/api/v1/karaoke/account/recordings`. Request an upload ticket with
 `POST /ticket`, send the original recording to the specified destination
-and confirm with `POST /{recording}/finalize`. The owner's recording list,
-playback, downloads and deletion remain subject to account checks.
+and confirm with `POST /{recording}/finalize`. For a Direct upload, send
+`capability` as `X-Recording-Capability` and `holder` as `X-Media-Holder`
+on the designated PUT only. Omit cookies and the CSRF header on that PUT.
+The owner's recording list, playback, downloads and deletion remain subject
+to account checks.
 
 ### Admin authorization
 

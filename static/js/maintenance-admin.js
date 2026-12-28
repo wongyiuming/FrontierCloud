@@ -72,6 +72,78 @@
         }
     }
 
+    const rendererURL = '/api/v1/media/admin/site/festival-renderer';
+    let configuration = null;
+    let revisionRequest = 0;
+    let saving = false;
+
+    function rendererBusy(loading) {
+        element('festivalEnabled').disabled = loading || !configuration;
+        element('festivalSave').disabled = loading || !configuration;
+        element('festivalRead').disabled = loading;
+    }
+
+    async function rendererRequest(options = {}) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
+        try {
+            return await api(rendererURL, {...options, signal: controller.signal, cache: 'no-store'});
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+    async function readRenderer(message = '', rejectedRevision) {
+        const sequence = ++revisionRequest;
+        rendererBusy(true);
+        const detail = element('festivalDetail');
+        detail.textContent = '正在读取站点设置…';
+        try {
+            const state = await rendererRequest();
+            if (sequence !== revisionRequest) return;
+            if (typeof state.enabled !== 'boolean' || !Number.isSafeInteger(state.revision)) throw new Error('站点配置无效。');
+            if (rejectedRevision !== undefined && state.revision !== rejectedRevision) {
+                message = '其他管理员已修改设置，请核对新修订后再次保存。';
+            }
+            configuration = state;
+            element('festivalEnabled').checked = state.enabled;
+            element('festivalConfigured').textContent = (state.enabled ? '已开启' : '已关闭') + ' · 修订 ' + state.revision;
+            element('festivalAssets').textContent = state.assets_ready ? '资源完整' : '资源不可用';
+            element('festivalEffective').textContent = state.effective ? '节日门户' : '轻量门户';
+            element('festivalUpdated').textContent = state.updated_at ? new Date(state.updated_at).toLocaleString('zh-CN') : '尚未设置';
+            detail.textContent = [message, state.reason, !state.assets_ready ? '请核对两套场景文件与版本清单。' : '',
+                '仅作用于公共认证和个人中心。设备不支持时自动降级。'].filter(Boolean).join(' ');
+        } catch (error) {
+            if (sequence !== revisionRequest) return;
+            configuration = null;
+            for (const id of ['festivalConfigured', 'festivalAssets', 'festivalEffective', 'festivalUpdated']) element(id).textContent = '未知';
+            detail.textContent = '未能核实当前设置，请刷新重试。' + error.message;
+        } finally {
+            if (sequence === revisionRequest) rendererBusy(false);
+        }
+    }
+
+    async function saveRenderer() {
+        if (saving || !configuration) return;
+        ++revisionRequest;
+        saving = true;
+        rendererBusy(true);
+        const enabled = element('festivalEnabled').checked;
+        const revision = configuration.revision;
+        let message = '已重新读取主站配置。';
+        let rejectedRevision;
+        try {
+            await rendererRequest({
+                method: 'POST', headers: requestHeaders(), body: JSON.stringify({enabled, revision}),
+            });
+        } catch (error) {
+            if (error.status === 409) rejectedRevision = revision;
+            message = '未确认保存成功，请核对主站当前设置。' + error.message;
+        } finally {
+            await readRenderer(message, rejectedRevision);
+            saving = false;
+        }
+    }
+
     function init() {
         if (element(PANEL_ID)) return;
         const panel = document.createElement('section');
@@ -97,6 +169,23 @@
                     <button id="siteEnterMaintenance" class="danger" type="button">进入维护</button>
                     <button id="siteEndMaintenance" type="button">结束维护</button>
                 </div>
+                <section class="site-festival" aria-labelledby="festivalTitle">
+                    <div class="system-toolbar">
+                        <h3 id="festivalTitle">节日氛围渲染器</h3>
+                        <span class="spacer"></span><button id="festivalRead" type="button">刷新设置</button>
+                    </div>
+                    <div class="site-access-overview">
+                        <div class="site-access-stat"><small>站点设置</small><strong id="festivalConfigured">-</strong></div>
+                        <div class="site-access-stat"><small>渲染资源</small><strong id="festivalAssets">-</strong></div>
+                        <div class="site-access-stat"><small>服务端生效模式</small><strong id="festivalEffective">-</strong></div>
+                        <div class="site-access-stat"><small>最近变更</small><strong id="festivalUpdated">-</strong></div>
+                    </div>
+                    <div id="festivalDetail" class="site-access-note" role="status"></div>
+                    <div class="site-access-actions">
+                        <label><input id="festivalEnabled" type="checkbox" role="switch" disabled> 启用节日氛围渲染器</label>
+                        <button id="festivalSave" type="button" disabled>保存设置</button>
+                    </div>
+                </section>
             </div>
         `;
         const release = element('systemVersionPanel');
@@ -105,9 +194,14 @@
         (anchor?.parentElement || document.querySelector('.admin-console'))?.insertBefore(panel, anchor || null);
         panel.querySelector('.module-heading').onclick = () => {
             const open = setExpanded(panel);
-            if (open) refresh().catch(showError);
+            if (open) {
+                refresh().catch(showError);
+                if (!saving) void readRenderer();
+            }
             else schedule(0);
         };
+        element('festivalRead').onclick = () => readRenderer();
+        element('festivalSave').onclick = saveRenderer;
         element('siteAccessRefresh').onclick = () => refresh().catch(showError);
         element('siteEnterMaintenance').onclick = () => setMaintenance(true);
         element('siteEndMaintenance').onclick = () => setMaintenance(false);

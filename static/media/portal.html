@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta name="referrer" content="no-referrer">
+  <title>前沿娱乐</title>
+  <link rel="stylesheet" href="{{PORTAL_CSS_URL}}">
+  <script defer src="{{PORTAL_JS_URL}}"></script>
+  {{PORTAL_SCENE}}
+</head>
+<body>
+  <div id="portal-scene" aria-hidden="true"></div>
+  <div id="portal-tools"></div>
+  <main id="portal" data-return="{{PORTAL_RETURN_URL}}">
+    <section id="portal-panel" aria-labelledby="portal-title">
+      <a class="brand" href="/api/v1/media"><img src="/api/v1/media/brand/logo/entertainment" alt="前沿娱乐"></a>
+      <h1 id="portal-title">账号服务</h1>
+      <p role="status">正在确认登录状态…</p>
+      <noscript>请启用 JavaScript 后刷新，或<a href="/api/v1/media">返回首页</a>。</noscript>
+    </section>
+  </main>
+</body>
+</html>

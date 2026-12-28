@@ -1,0 +1,61 @@
+[
+  {
+    "test": "environment",
+    "engine": "firefox",
+    "browser": "153.0",
+    "inputs": "synthetic",
+    "manifest": "ad887e55962df620"
+  },
+  {
+    "test": "disabled-cold",
+    "requests": [
+      "/static/css/portal.css",
+      "/static/js/portal.js",
+      "/api/v1/media/brand/logo/entertainment",
+      "/favicon.ico",
+      "/api/v1/karaoke/account/status",
+      "/api/v1/karaoke/account/flow"
+    ],
+    "probes": {
+      "workers": 0,
+      "webgl": 0,
+      "keys": 0
+    }
+  },
+  {
+    "test": "christmas-login",
+    "engine": "still"
+  },
+  {
+    "test": "christmas-reduced-motion",
+    "engine": "still"
+  },
+  {
+    "test": "spring-login",
+    "engine": "still"
+  },
+  {
+    "test": "spring-reduced-motion",
+    "engine": "still"
+  },
+  {
+    "test": "disabled-hot",
+    "requests": [
+      "/static/css/portal.css",
+      "/static/js/portal.js",
+      "/api/v1/media/brand/logo/entertainment",
+      "/favicon.ico",
+      "/api/v1/karaoke/account/status",
+      "/api/v1/karaoke/account/flow"
+    ],
+    "probes": {
+      "workers": 0,
+      "webgl": 0,
+      "keys": 0
+    }
+  },
+  {
+    "test": "complete",
+    "passed": true
+  }
+]

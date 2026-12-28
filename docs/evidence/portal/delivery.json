@@ -1,0 +1,101 @@
+{
+  "units": "first, seek and restart in milliseconds, position and lifetime in seconds",
+  "observations": {
+    "Master to remote Direct": [
+      {
+        "first": 76.3,
+        "seek": 2.2,
+        "position": 66.0,
+        "restart": 7.6,
+        "head": 200,
+        "range": 206,
+        "lifetime": 299,
+        "bytes": 101
+      },
+      {
+        "first": 80.4,
+        "seek": 1.5,
+        "position": 66.0,
+        "restart": 9.5,
+        "head": 200,
+        "range": 206,
+        "lifetime": 299,
+        "bytes": 101
+      },
+      {
+        "first": 78.5,
+        "seek": 2.8,
+        "position": 66.0,
+        "restart": 10.9,
+        "head": 200,
+        "range": 206,
+        "lifetime": 299,
+        "bytes": 101
+      }
+    ],
+    "Selected entry to remote Direct": [
+      {
+        "first": 98,
+        "seek": 1.8,
+        "position": 66.0,
+        "restart": 9.5,
+        "head": 200,
+        "range": 206,
+        "lifetime": 299,
+        "bytes": 101
+      },
+      {
+        "first": 74.1,
+        "seek": 1.2,
+        "position": 66.0,
+        "restart": 7.9,
+        "head": 200,
+        "range": 206,
+        "lifetime": 299,
+        "bytes": 101
+      },
+      {
+        "first": 72.1,
+        "seek": 1.1,
+        "position": 66.0,
+        "restart": 6.8,
+        "head": 200,
+        "range": 206,
+        "lifetime": 299,
+        "bytes": 101
+      }
+    ],
+    "Selected entry to remote Relay": [
+      {
+        "first": 73.4,
+        "seek": 1.8,
+        "position": 66.0,
+        "restart": 10.4,
+        "head": 200,
+        "range": 206,
+        "lifetime": 299,
+        "bytes": 101
+      },
+      {
+        "first": 79.4,
+        "seek": 1.3,
+        "position": 66.0,
+        "restart": 7.3,
+        "head": 200,
+        "range": 206,
+        "lifetime": 299,
+        "bytes": 101
+      },
+      {
+        "first": 71.1,
+        "seek": 1.3,
+        "position": 66.0,
+        "restart": 8.5,
+        "head": 200,
+        "range": 206,
+        "lifetime": 299,
+        "bytes": 101
+      }
+    ]
+  }
+}

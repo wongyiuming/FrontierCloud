@@ -7,9 +7,9 @@ import (
 	"fmt"
 )
 
-const Generation = 16
+const Generation = 17
 
-//go:embed sqlite/0016-schema.json
+//go:embed sqlite/0017-schema.json
 var assets embed.FS
 
 func Statements(backend string) ([]string, error) {

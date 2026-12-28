@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"path"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
@@ -41,6 +40,33 @@ func (p *Public) registerMasterDirect(router *gin.Engine) error {
 			reject()
 			return
 		}
+		if c.Request.Method == http.MethodOptions {
+			ingress, err := p.control.CurrentPublicIngress(c.Request.Context())
+			if err != nil || len(c.Request.Header.Values("Origin")) != 1 || c.GetHeader("Origin") != ingress.PublicOrigin {
+				reject()
+				return
+			}
+			c.Header("Vary", "Origin")
+			c.Header("Access-Control-Allow-Origin", ingress.PublicOrigin)
+			c.Header("Access-Control-Allow-Methods", "GET, HEAD")
+			c.Header("Access-Control-Allow-Headers", "X-Media-Holder, Range, If-Range, If-None-Match, If-Modified-Since")
+			c.Status(204)
+			return
+		}
+		key := holderProof(c, query.Get("token"))
+		if key == "" {
+			reject()
+			return
+		}
+		allowed, e := p.activeGrant(c.Request.Context(), key)
+		if e != nil {
+			detail(c, 503, "Session service unavailable")
+			return
+		}
+		if !allowed {
+			reject()
+			return
+		}
 		stream, claim, err := p.media.OpenMasterDirect(c.Request.Context(), query.Get("token"), origin, c.Param("resource"))
 		if err != nil {
 			reject()
@@ -56,14 +82,11 @@ func (p *Public) registerMasterDirect(router *gin.Engine) error {
 		if len(origins) == 1 {
 			c.Header("Access-Control-Allow-Origin", claim.PublicOrigin)
 			c.Header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-			c.Header("Access-Control-Allow-Headers", "Range, If-Range, If-None-Match, If-Modified-Since")
-			c.Header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length, ETag, Last-Modified")
+			c.Header("Access-Control-Allow-Headers", "X-Media-Holder, Range, If-Range, If-None-Match, If-Modified-Since")
+			c.Header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length, ETag, Last-Modified, X-Media-Read-Ahead")
 		}
-		if c.Request.Method == http.MethodOptions {
-			c.Status(http.StatusOK)
-			return
-		}
-		playbackCache(c, claim.PublicPlayback, claim.ExpiresAt, time.Now())
+		noStore(c)
+		allowReadAhead(c, claim.PublicPlayback, claim.ExpiresAt)
 		c.Header("ETag", "\""+claim.Revision+"\"")
 		c.Header("Referrer-Policy", "no-referrer")
 		if contentType := mime.TypeByExtension(path.Ext(stream.Path)); contentType != "" {

@@ -1,0 +1,80 @@
+{
+  "application_commit": "b1fd60c248ac3de7c7c97e60325c1ebda3bc2666",
+  "go_test_commit": "98608a750dbace8acd9831e04c02259c6cea7f23",
+  "offline_source_sha256": "94839756efde0185141cf5651c5c67ec9042afe6b5e3f4e1b479972a71f9e471",
+  "matching_standard_and_offline_sha256": {
+    "/app/frontiercloud": "ab3c84b03c9714d0f86fe26a8a17b44c896c54990f0913e600a2b2e16c770396",
+    "/app/frontiercloud-host-security": "894dfa48130e09418c187df3d595008d63bf0b46a28bfc27feb2acb488a8dc73",
+    "/app/static/festival/christmas.wasm": "e4a9e084e48a114ecf1fd5d91be6b1c1610382405cc1ee658b271cd728419c17",
+    "/app/static/festival/christmas.webp": "4aef069c9bbda3371e3130fd30642f86a24f598096edb1aec4611ebff622633c",
+    "/app/static/festival/festival.css": "2c0fac82109782dffcb42c31805f507f0d63f82e9074e13dfc4f6ca057cc8456",
+    "/app/static/festival/manifest.json": "ad887e55962df6207ffd8341c3ba7ebc2eb6b224577d37f7e6f14b4338a64ae2",
+    "/app/static/festival/portal.js": "7a1f3ba2b332c7c9845f99775016a915cead9a6d397a6f027930cf4a52f23a4f",
+    "/app/static/festival/render.js": "89522d04879a423a35f58496ea1631d0ef40966435dae33346b54e16dfe12b54",
+    "/app/static/festival/spring.wasm": "aaa18f297cf828fe5d3faf538592c0f4f793fce2c000f7e519f39aa77d38d2c1",
+    "/app/static/festival/spring.webp": "0c3dd659ff113c2863c31f0736f0fe75892e93ee448673e51335b3641c7645b0",
+    "/app/static/festival/worker.js": "a8d0ea603b955a6ab92f409ba1d771144bf496df8eb0b6824fbd0730bd8812e4",
+    "/usr/sbin/nginx": "076aff205b20f8731fb2b0c8bc12b7365f16ddb05692f016247e56d074b1257c",
+    "/usr/local/bin/frontiercloud-tls-edge": "6fdbaef5e9ad714138220ae8b1d7b70f51cc3f6f9ddd3ae143454e979afa7fa2"
+  },
+  "default_go": {
+    "passed": 734,
+    "skipped": [
+      "TestCertificateBrowserFixture",
+      "TestAutomaticTLSIPContainerLifecycle",
+      "TestAutomaticTLSContainerLifecycle",
+      "TestCertificateFleetObserver",
+      "TestAutomaticTLSInstallFixture",
+      "TestIPInvalidCACertificateAutomaticRecoveryAcceptance",
+      "TestIPPortCompetitionAutomaticRetryAcceptance",
+      "TestCaptureLifecycleInIsolatedNetworkNamespace",
+      "TestDynamicCaptureRulesInIsolatedNetworkNamespace",
+      "TestHostExposureAgainstRunningDocker",
+      "TestPolicyExpiryDuringOutageInIsolatedNamespace",
+      "TestFirewallBlocksBothFamiliesInIsolatedNamespace",
+      "TestPolicyRestartInIsolatedNamespace",
+      "TestConsumeNFLogInIsolatedNetworkNamespace",
+      "TestPortDetectorWithKernelPacketsInIsolatedNamespace",
+      "TestConsumeNFLogIPv6InIsolatedNetworkNamespace",
+      "TestUnverifiedUDPWithKernelPacketInIsolatedNamespace",
+      "TestDirectInChromium",
+      "TestPortalInChromium",
+      "TestOwnedPlainEpochWriterProcess"
+    ]
+  },
+  "isolated_browser_runs": {
+    "https": [
+      "HTTPS anonymous denials, template aliases, enabled package digests and cold/hot off",
+      "private HTTPS, explicit storage, single and ZIP downloads, video seek and delete, audio Range, MSE transitions, linked lyrics, user recording metadata and revocation",
+      "Chromium read-only certificate facts, no manual management, inactive export disabled, port conflict text and desktop/mobile layout",
+      "real HTTP/2, home/category/player/Admin/karaoke CSP, click playback, malicious inline JS blocked, microphone scope preserved",
+      "Admin maintenance on/off, hashed maintenance script and CSS, security headers on real 503",
+      "public hit area, cached logo, queue layout, Admin order and focus, directory priority across rename, maintenance UI and public retry",
+      "private browser scenario, TLS 1.2/1.3, HTTP/2, old TLS rejected, single CSP, no version banner"
+    ],
+    "fleet": [
+      "original storage containers, owner identities and policies after Master recreation",
+      "s2.fixture.test Direct cold playback and byte-exact Range",
+      "s4.fixture.test Relay cold playback and byte-exact Range",
+      "s1.fixture.test Direct offline recovery and byte-exact Range",
+      "s3.fixture.test Relay offline recovery and byte-exact Range",
+      "Relay queue, original artwork, manual and automatic playback, hidden and deleted tracks",
+      "HTTPS anonymous denials, template aliases, enabled package digests and cold/hot off",
+      "private HTTPS, explicit storage, single and ZIP downloads, video seek and delete, audio Range, MSE transitions, linked lyrics, user recording metadata and revocation",
+      "private browser scenario, TLS 1.2/1.3, HTTP/2, old TLS rejected, single CSP, no version banner"
+    ],
+    "queue": [
+      "Local queue, original artwork, manual and automatic playback, hidden and deleted tracks",
+      "private browser scenario, TLS 1.2/1.3, HTTP/2, old TLS rejected, single CSP, no version banner"
+    ],
+    "offline-https": [
+      "HTTPS anonymous denials, template aliases, enabled package digests and cold/hot off",
+      "private HTTPS, explicit storage, single and ZIP downloads, video seek and delete, audio Range, MSE transitions, linked lyrics, user recording metadata and revocation",
+      "Chromium read-only certificate facts, no manual management, inactive export disabled, port conflict text and desktop/mobile layout",
+      "real HTTP/2, home/category/player/Admin/karaoke CSP, click playback, malicious inline JS blocked, microphone scope preserved",
+      "Admin maintenance on/off, hashed maintenance script and CSS, security headers on real 503",
+      "public hit area, cached logo, queue layout, Admin order and focus, directory priority across rename, maintenance UI and public retry",
+      "private browser scenario, TLS 1.2/1.3, HTTP/2, old TLS rejected, single CSP, no version banner"
+    ]
+  }
+}

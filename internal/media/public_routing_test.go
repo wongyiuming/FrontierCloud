@@ -113,7 +113,7 @@ func TestNativeDeliveryFollowsAppliedRelationWithoutFallback(t *testing.T) {
 	if err = db.Nodes().ActivateRelationship(ctx, relation.ID, store.NodeAudit{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Database().Exec("UPDATE node_relationships SET status='online',last_heartbeat=? WHERE relationship_id=?", time.Now().Unix(), relation.ID); err != nil {
+	if _, err = db.Database().Exec(`UPDATE node_relationships SET status='online',summary='{"capabilities":["session-delivery-v1","media-v2","recordings-v2","storage-v2","native-transport-apply-v1"]}',last_heartbeat=? WHERE relationship_id=?`, time.Now().Unix(), relation.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Database().Exec("UPDATE cluster_storage_members SET health='online' WHERE member_id=?", relation.PeerID); err != nil {
@@ -208,7 +208,7 @@ func TestNativeDeliveryFollowsAppliedRelationWithoutFallback(t *testing.T) {
 			RecordNativeDirectApplication(context.Context, string, int64, string) error
 			RecordNativeTransportApplication(context.Context, string, int64, string) error
 		})
-		if _, err := db.Database().Exec("UPDATE node_relationships SET summary=? WHERE relationship_id=?", `{"native_resource_origin":"https://resource.test"}`, relation.ID); err != nil {
+		if _, err := db.Database().Exec("UPDATE node_relationships SET summary=? WHERE relationship_id=?", `{"native_resource_origin":"https://resource.test","capabilities":["media-v2","session-delivery-v1"]}`, relation.ID); err != nil {
 			t.Fatal(err)
 		}
 		if err := applications.RecordNativeDirectApplication(ctx, relation.ID, policy.Revision, "https://resource.test"); err != nil {
@@ -277,7 +277,7 @@ func TestNativeDeliveryFollowsAppliedRelationWithoutFallback(t *testing.T) {
 		if _, err := svc.Delivery(peer, name, resourceID, "", "", false, true); !errors.Is(err, node.ErrCapability) {
 			t.Fatal("ingress-only peer received a media capability", err)
 		}
-		if _, err := db.Database().Exec("UPDATE node_relationships SET summary=? WHERE relationship_id=?", `{"public_ingress_candidate_origin":"https://entry.test","capabilities":["public-ingress-proxy-v1","media-v2"]}`, relation.ID); err != nil {
+		if _, err := db.Database().Exec("UPDATE node_relationships SET summary=? WHERE relationship_id=?", `{"public_ingress_candidate_origin":"https://entry.test","capabilities":["public-ingress-proxy-v1","media-v2","session-delivery-v1"]}`, relation.ID); err != nil {
 			t.Fatal(err)
 		}
 		result, err := svc.Delivery(peer, name, resourceID, "", "", false, true)

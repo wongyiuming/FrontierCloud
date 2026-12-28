@@ -86,3 +86,13 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; c
 }
 @media (prefers-reduced-motion: reduce) { .card { will-change: auto; } * { transition: none !important; } }
 html { overscroll-behavior-x: none; }
+
+#personal-entry {
+    flex: 0 0 44px; height: 44px; margin-left: auto; display: grid; place-items: center;
+    border: 1px solid #ffffff18; border-radius: 50%; color: #a7b3b8;
+}
+#personal-entry:hover, #personal-entry:focus-visible { color: var(--orbit-mint); border-color: var(--orbit-mint); }
+@media (max-width: 380px) {
+    .header { gap: 8px; }
+    .page-brand img { max-width: 100%; }
+}

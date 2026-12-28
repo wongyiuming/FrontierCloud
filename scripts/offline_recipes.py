@@ -25,6 +25,12 @@ def _split(root: Path) -> tuple[dict[str, str], dict[str, str]]:
         raise ValueError("Dockerfile and Dockerfile.gin differ")
     edge = (root / "nginx/Dockerfile").read_text(encoding="utf-8")
 
+    rust = _one(web, r"^FROM (rust:\S+) AS festival-builder$")
+    target = "RUN rustup target add wasm32-unknown-unknown\n"
+    acquire = f"FROM {rust} AS festival-builder\n" + target
+    web = _replace(web, acquire, "FROM rust AS festival-builder\n")
+    edge = _replace(edge, acquire, "FROM rust AS festival-builder\n")
+
     # Both builders share a module cache. Never seed a Go build or test cache.
     go = _one(web, r"^FROM (golang:\S+) AS build$")
     web = _replace(web, f"FROM {go} AS build\n", "FROM go AS build\n")
@@ -52,6 +58,7 @@ def _split(root: Path) -> tuple[dict[str, str], dict[str, str]]:
     edge = _replace(edge, fetch + continuation + check, "RUN " + check)
 
     dependencies = {
+        "rust": f"FROM {rust}\n" + target,
         "go": (f"FROM {go}\nWORKDIR /src\nCOPY go.mod go.sum ./\n"
                "ENV GOTOOLCHAIN=local\nRUN go mod download && go mod verify\n"),
         "web-runtime": f"FROM {debian}\n{packages}\n",

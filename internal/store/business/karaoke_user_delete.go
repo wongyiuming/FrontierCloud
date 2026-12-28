@@ -14,7 +14,7 @@ func (r *Repository) StageUserDeletion(ctx context.Context, id string, expected 
 		return false, store.ErrUserMissing
 	}
 	err = r.write(ctx, func(q queryer) error {
-		if err := r.accountMaster(ctx, q); err != nil {
+		if err := r.identityAuthority(ctx, q); err != nil {
 			return err
 		}
 		v, err := scanUser(q.QueryRowContext(ctx, "SELECT "+userColumns+" FROM karaoke_users WHERE user_id=?"+r.lock(), id))
@@ -39,6 +39,27 @@ func (r *Repository) StageUserDeletion(ctx context.Context, id string, expected 
 		if v.Status == "deleting" {
 			return nil
 		}
+		// A password match alone does not identify the factor generation.
+		// Consume the owner's authenticated epoch in the same transaction
+		// that stages the account and recordings. Admin actions use their
+		// independent authority and have no public session.
+		stmt := "UPDATE public_auth SET revision=revision+1,epoch=epoch+1,grant_digest='',grant_until=0 WHERE user_id=?"
+		args := []any{id}
+		if expected != nil {
+			stmt += " AND epoch=?"
+			args = append(args, expected.SessionEpoch)
+		}
+		change, err := q.ExecContext(ctx, stmt, args...)
+		if err != nil {
+			return err
+		}
+		changed, err := change.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if changed != 1 {
+			return store.ErrAccountConflict
+		}
 		now := time.Now().Unix()
 		if _, err := q.ExecContext(ctx, "UPDATE karaoke_users SET status='deleting',updated_at=? WHERE user_id=?", now, id); err != nil {
 			return err
@@ -54,7 +75,7 @@ func (r *Repository) StageUserDeletion(ctx context.Context, id string, expected 
 func (r *Repository) FinishUserDeletion(ctx context.Context, id string, a store.KaraokeAudit) (complete bool, err error) {
 	err = r.write(ctx, func(q queryer) error {
 		complete = false
-		if err := r.accountMaster(ctx, q); err != nil {
+		if err := r.identityAuthority(ctx, q); err != nil {
 			return err
 		}
 		v, err := scanUser(q.QueryRowContext(ctx, "SELECT "+userColumns+" FROM karaoke_users WHERE user_id=?"+r.lock(), id))
@@ -83,6 +104,9 @@ func (r *Repository) FinishUserDeletion(ctx context.Context, id string, a store.
 		if err := r.karaokeAudit(ctx, q, a); err != nil {
 			return err
 		}
+		if _, err := q.ExecContext(ctx, "DELETE FROM public_auth WHERE user_id=?", id); err != nil {
+			return err
+		}
 		if _, err := q.ExecContext(ctx, "DELETE FROM karaoke_users WHERE user_id=?", id); err != nil {
 			return err
 		}
@@ -96,7 +120,7 @@ func (r *Repository) DeletingUsers(ctx context.Context, limit int) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	if n.Role != "Master" {
+	if n.Role != "Master" && n.Role != "Standalone" {
 		return nil, nil
 	}
 	if limit < 1 || limit > 500 {

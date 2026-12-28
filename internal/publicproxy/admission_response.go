@@ -26,7 +26,7 @@ func admissionLimit(path string) (int, bool) {
 		return maxBusinessResponse, true
 	}
 	switch path {
-	case "/", "/api/v1/media/refresh", "/api/v1/media/admin-handoff/authorize":
+	case "/api/v1/media/festival-renderer", "/", "/api/v1/media/refresh", "/api/v1/media/admin-handoff/authorize":
 		return maxControlResponse, true
 	case "/api/v1/media/catalog/categories", "/api/v1/media/catalog/media", "/api/v1/media/catalog/artwork", "/api/v1/media/metadata", "/api/v1/media/lyrics/content", "/api/v1/karaoke/context", "/api/v1/karaoke/lyrics":
 		return maxBusinessResponse, true

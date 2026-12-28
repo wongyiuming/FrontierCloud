@@ -78,6 +78,7 @@ func TestMusicCatalogTagsCoverAndCategoryArtwork(t *testing.T) {
 		r := httptest.NewRequest("GET", track.Cover, nil)
 		r.Header.Set("If-None-Match", etag)
 		w := httptest.NewRecorder()
+		withViewer(r)
 		router.ServeHTTP(w, r)
 		return w
 	}
@@ -332,6 +333,7 @@ func TestMusicMetadataRequestContextFailureIsRetryable(t *testing.T) {
 			for _, endpoint := range []string{"metadata", "cover"} {
 				req := httptest.NewRequest("GET", "/api/v1/media/"+endpoint+"?file_path=music/artist/song.mp3", nil).WithContext(ctx)
 				response := httptest.NewRecorder()
+				withViewer(req)
 				router.ServeHTTP(response, req)
 				if response.Code != 503 || response.Header().Get("Retry-After") != "2" || !strings.Contains(response.Header().Get("Cache-Control"), "no-store") {
 					t.Fatal("request context failure became permanent missing metadata", endpoint, response.Code, response.Header(), response.Body.String())

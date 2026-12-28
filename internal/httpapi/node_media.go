@@ -9,7 +9,6 @@ import (
 	"os"
 	"path"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -83,19 +82,6 @@ func mediaOriginAllowed(ctx context.Context, requested string, relation store.Re
 	return err == nil && ingress.PublicOrigin == requested && current.ID == relation.ID && current.PeerID == relation.PeerID && current.Endpoint == relation.Endpoint && current.PublicKey == relation.PublicKey && current.Credential == relation.Credential && current.CreatedAt == relation.CreatedAt
 }
 
-// Only a signed public playback grant can opt into private reuse. Never
-// extend a cached response beyond the original grant or the page budget.
-func playbackCache(c *gin.Context, public bool, expires int64, now time.Time) {
-	remaining := min(int64(300), expires-now.Unix()-1)
-	if !public || remaining <= 0 {
-		noStore(c)
-		return
-	}
-	c.Writer.Header().Del("Pragma")
-	c.Writer.Header().Del("Expires")
-	c.Header("Cache-Control", "private, max-age="+strconv.FormatInt(remaining, 10)+", must-revalidate")
-}
-
 func RegisterNodeMedia(router *gin.Engine, settings config.Config, resolver *network.Resolver, control *node.Service, volume *media.Service) {
 	serve := func(c *gin.Context) {
 		if !nodeHTTPS(c, settings, resolver) {
@@ -147,11 +133,14 @@ func RegisterNodeMedia(router *gin.Engine, settings config.Config, resolver *net
 		if len(origins) == 1 {
 			c.Header("Access-Control-Allow-Origin", origins[0])
 			c.Header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-			c.Header("Access-Control-Allow-Headers", "Range, If-Range, If-None-Match, If-Modified-Since")
-			c.Header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified")
+			c.Header("Access-Control-Allow-Headers", "X-Media-Holder, Range, If-Range, If-None-Match, If-Modified-Since")
+			c.Header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified, X-Media-Read-Ahead")
 		}
 		if c.Request.Method == "OPTIONS" {
 			c.Status(200)
+			return
+		}
+		if !ownerAdmission(c, control, relation, token, payload["kind"]) {
 			return
 		}
 		stream, err := volume.OwnedStream(c.Request.Context(), c.Param("object"))
@@ -180,9 +169,11 @@ func RegisterNodeMedia(router *gin.Engine, settings config.Config, resolver *net
 		if contentType == "" {
 			contentType = "application/octet-stream"
 		}
-		expiry, _ := payload["e"].(json.Number)
-		expires, _ := expiry.Int64()
-		playbackCache(c, payload["public_playback"] == true, expires, time.Now())
+		if n, ok := payload["e"].(json.Number); ok {
+			if expiry, err := n.Int64(); err == nil && expiry > 0 {
+				allowReadAhead(c, payload["public_playback"] == true, expiry)
+			}
+		}
 		c.Header("Content-Type", contentType)
 		if settings.NginxMedia {
 			prefix := "/_protected_media/"

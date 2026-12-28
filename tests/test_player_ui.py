@@ -165,7 +165,13 @@ class PlayerUIContractTests(unittest.TestCase):
         ]
 
         self.assertIn("sha256.Sum256(content)", api)
-        self.assertIn("requestIdleCallback", browser)
+        self.assertNotIn("requestIdleCallback", templates[0])
+        self.assertNotIn("data-catalog-prefetch", templates[0])
+        self.assertNotIn("{{MEDIA_BROWSER_JS_URL}}", templates[0])
+        self.assertIn("/api/v1/karaoke/account/status", templates[0])
+        self.assertIn("const catalog = new Map()", browser)
+        self.assertIn("public-session-ended", browser)
+        self.assertNotIn("frontier:plain:catalog:v1:", browser)
         self.assertIn("sessionStorage", browser)
         self.assertNotIn("eval(", browser)
         self.assertNotIn("new Function", browser)

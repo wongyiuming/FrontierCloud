@@ -2,6 +2,7 @@
 <html lang="zh-CN" class="frontier-covers">
 <head>
     <meta charset="UTF-8">
+    <meta name="public-session-scope" content="{{PUBLIC_SESSION_SCOPE}}">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{PAGE_TITLE}}</title>
     <link rel="stylesheet" href="{{DIRECTORY_GLOBE_CSS_URL}}">
@@ -13,6 +14,11 @@
                 <img id="pageBrandLogo" alt="">
                 <span id="pageBrandSuffix" class="page-brand-suffix"></span>
             </div>
+            <a id="personal-entry" href="/account" aria-label="个人中心" title="个人中心">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                    <circle cx="12" cy="8" r="4"/><path d="M4.5 21v-1a7.5 5.5 0 0 1 15 0v1"/>
+                </svg>
+            </a>
             <a href="{{BACK_URL}}" class="back-btn">← 返回上级</a>
         </div>
         <main class="orbit-layout">
@@ -39,6 +45,8 @@
             </section>
         </main>
     </div>
+    <script src="{{DIRECT_JS_URL}}"></script>
+    <script src="{{PUBLIC_SESSION_JS_URL}}"></script>
     <script>
         const pageBrand = document.getElementById('pageBrand');
         const pageTitle = pageBrand.dataset.pageTitle || '';

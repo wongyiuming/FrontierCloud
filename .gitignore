@@ -93,3 +93,6 @@ certs/*.pem
 /plain-storage-data/
 /.cache/
 /.plain-test.*/
+
+/static/festival/
+/festival/target/

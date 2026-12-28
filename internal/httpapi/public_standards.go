@@ -11,7 +11,7 @@ import (
 func (p *Public) registerPublicStandards(router *gin.Engine) {
 	// Explicitly advertise landing pages only, never an inventory of media,
 	// recordings, signed capabilities or administrative paths.
-	public := []string{"/api/v1/media", "/api/v1/media/music", "/api/v1/media/video"}
+	public := []string{"/api/v1/media"}
 	// LoadFrom validates this configured origin, including published ports.
 	origin, _ := url.Parse(p.settings.PublicOrigin)
 	readyOrigin := func(c *gin.Context) bool {
@@ -25,7 +25,7 @@ func (p *Public) registerPublicStandards(router *gin.Engine) {
 		if !readyOrigin(c) {
 			return
 		}
-		body := "User-agent: *\nDisallow: /api/\nDisallow: /internal/\nDisallow: /static/media/\nDisallow: /karaoke/\nDisallow: /docs\nDisallow: /redoc\nDisallow: /openapi.json\nDisallow: /metrics\nDisallow: /health\n"
+		body := "User-agent: *\nDisallow: /api/\nDisallow: /internal/\nDisallow: /static/media/\nDisallow: /karaoke/\nDisallow: /auth\nDisallow: /account\nDisallow: /docs\nDisallow: /redoc\nDisallow: /openapi.json\nDisallow: /metrics\nDisallow: /health\n"
 		for _, path := range public {
 			body += "Allow: " + path + "$\n"
 		}

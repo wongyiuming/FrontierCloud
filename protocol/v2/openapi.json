@@ -13,7 +13,8 @@
                 "type": "null"
               }
             ],
-            "title": "Captcha"
+            "title": "Captcha",
+            "writeOnly": true
           },
           "challenge": {
             "anyOf": [
@@ -30,8 +31,8 @@
           "password": {
             "maxLength": 128,
             "minLength": 1,
-            "title": "Password",
-            "type": "string"
+            "type": "string",
+            "writeOnly": true
           },
           "username": {
             "maxLength": 64,
@@ -46,6 +47,12 @@
             "maxItems": 8,
             "title": "Webrtc Addresses",
             "type": "array"
+          },
+          "confirm_password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true
           }
         },
         "required": [
@@ -408,22 +415,35 @@
           "current_password": {
             "maxLength": 128,
             "minLength": 1,
-            "title": "Current Password",
-            "type": "string"
+            "type": "string",
+            "writeOnly": true
           },
           "new_password": {
             "maxLength": 128,
-            "minLength": 1,
-            "title": "New Password",
-            "type": "string"
+            "minLength": 10,
+            "type": "string",
+            "writeOnly": true
+          },
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "type": "string",
+            "writeOnly": true
+          },
+          "confirm_password": {
+            "maxLength": 128,
+            "minLength": 10,
+            "type": "string",
+            "writeOnly": true
           }
         },
         "required": [
           "current_password",
-          "new_password"
+          "code",
+          "new_password",
+          "confirm_password"
         ],
-        "title": "PasswordPayload",
-        "type": "object"
+        "type": "object",
+        "additionalProperties": false
       },
       "PlaybackReport": {
         "properties": {
@@ -643,9 +663,16 @@
       "UserAction": {
         "properties": {
           "action": {
-            "pattern": "^(ban|unban|delete|quota)$",
-            "title": "Action",
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "ban",
+              "unban",
+              "delete",
+              "quota",
+              "unlock",
+              "revoke",
+              "rebind"
+            ]
           },
           "quota_mib": {
             "anyOf": [
@@ -659,13 +686,24 @@
               }
             ],
             "title": "Quota Mib"
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
           }
         },
         "required": [
           "action"
         ],
         "title": "UserAction",
-        "type": "object"
+        "type": "object",
+        "description": "Quota changes require quota_mib. All other actions require confirmed=true and a nonempty reason. Rebinding also requires verified=true after independent ownership verification."
       },
       "ValidationError": {
         "properties": {
@@ -814,6 +852,307 @@
             "description": "Immediate preceding sibling after removing the moved item; empty means start of scope."
           }
         }
+      },
+      "ActionProof": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "type": "string",
+            "writeOnly": true
+          },
+          "current_password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "current_password",
+          "code"
+        ],
+        "type": "object"
+      },
+      "FestivalSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "revision": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "RecoveryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "captcha": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "type": "string",
+            "writeOnly": true
+          },
+          "mode": {
+            "enum": [
+              "lost",
+              "forgot",
+              "assisted"
+            ],
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true
+          },
+          "recovery_code": {
+            "type": "string",
+            "writeOnly": true,
+            "description": "One unused recovery code or, for assisted rebind only, the one-use grant delivered by the administrator."
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "mode",
+          "challenge",
+          "captcha",
+          "recovery_code"
+        ],
+        "type": "object",
+        "if": {
+          "properties": {
+            "mode": {
+              "const": "forgot"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "code"
+          ]
+        },
+        "else": {
+          "required": [
+            "password"
+          ]
+        }
+      },
+      "RegistrationPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "captcha": {
+            "anyOf": [
+              {
+                "maxLength": 12,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captcha",
+            "writeOnly": true
+          },
+          "challenge": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challenge"
+          },
+          "confirm_password": {
+            "maxLength": 128,
+            "minLength": 10,
+            "type": "string",
+            "writeOnly": true
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 10,
+            "type": "string",
+            "writeOnly": true
+          },
+          "username": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Username",
+            "type": "string"
+          },
+          "webrtc_addresses": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Webrtc Addresses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "username",
+          "password",
+          "confirm_password",
+          "captcha",
+          "challenge"
+        ],
+        "type": "object"
+      },
+      "ResetRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm_password": {
+            "maxLength": 128,
+            "minLength": 10,
+            "type": "string",
+            "writeOnly": true
+          },
+          "new_password": {
+            "maxLength": 128,
+            "minLength": 10,
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "new_password",
+          "confirm_password"
+        ],
+        "type": "object"
+      },
+      "VerifyCode": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "PublicFlow": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-karaoke_flow",
+        "description": "HTTPS pre-session for a server-selected authentication step. It grants no business access."
+      },
+      "PublicSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-karaoke_session",
+        "description": "HTTPS public session issued after password and authenticator verification."
+      },
+      "AdminSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-admin_session",
+        "description": "Independent HTTPS administrator session."
+      }
+    },
+    "headers": {
+      "FlowExpired": {
+        "description": "On 1, request a new flow without replaying the old submission.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "parameters": {
+      "PublicWriteCSRF": {
+        "in": "header",
+        "name": "X-Karaoke-CSRF",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Use the paired __Host-karaoke_csrf cookie value and a matching Origin for this public session write."
+      },
+      "MediaHolder": {
+        "in": "header",
+        "name": "X-Media-Holder",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "description": "Required for Direct and Master Direct. Use 32 fresh random bytes encoded as unpadded base64url. Preserve this header on the redirect and omit cross-origin cookies."
+      },
+      "KaraokeHandle": {
+        "in": "query",
+        "name": "media",
+        "required": true,
+        "schema": {
+          "maxLength": 512,
+          "minLength": 80,
+          "pattern": "^[A-Za-z0-9_-]+={0,2}$",
+          "title": "Media",
+          "type": "string"
+        }
+      },
+      "RecordingID": {
+        "in": "path",
+        "name": "recording_id",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
+        }
+      }
+    },
+    "responses": {
+      "ReadGranted": {
+        "description": "Authorized resource bytes",
+        "content": {
+          "*/*": {}
+        }
+      },
+      "ReadRange": {
+        "description": "Authorized byte range",
+        "content": {
+          "*/*": {}
+        }
+      },
+      "ReadRedirect": {
+        "description": "Temporary Direct URL bound to the holder, method and active session. Retain X-Media-Holder on this redirect only."
+      },
+      "ReadDenied": {
+        "description": "The public session or the required Direct holder is missing or invalid."
+      },
+      "ReadForbidden": {
+        "description": "Entry or resource access denied"
+      },
+      "ReadMissing": {
+        "description": "Resource unavailable"
+      },
+      "ReadOffline": {
+        "description": "Verification or delivery unavailable"
       }
     }
   },
@@ -844,17 +1183,59 @@
         "operationId": "delete_account_api_v1_karaoke_account_delete",
         "responses": {
           "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
           }
         },
-        "summary": "Delete Account",
+        "summary": "Request account deletion",
         "tags": [
           "KaraokeUsers"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Karaoke-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use the paired __Host-karaoke_csrf cookie value and a matching Origin for this public session write."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -863,17 +1244,82 @@
         "operationId": "captcha_api_v1_karaoke_account_captcha_get",
         "responses": {
           "200": {
+            "description": "Latest challenge for this flow and purpose",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "challenge": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
+                    "image_url": {
+                      "type": "string"
+                    },
+                    "audio_url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "challenge",
+                    "image_url",
+                    "audio_url"
+                  ]
+                }
               }
-            },
-            "description": "Successful Response"
+            }
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired",
+            "headers": {
+              "X-Public-Flow-Expired": {
+                "$ref": "#/components/headers/FlowExpired"
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
           }
         },
-        "summary": "Captcha",
+        "summary": "Request a challenge for this flow",
         "tags": [
           "KaraokeUsers"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "purpose",
+            "required": true,
+            "schema": {
+              "enum": [
+                "register",
+                "login",
+                "recover"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "PublicFlow": []
+          }
         ]
       }
     },
@@ -892,27 +1338,68 @@
         },
         "responses": {
           "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
+            "description": "Success"
           },
           "422": {
-            "content": {
-              "application/json": {
+            "description": "Invalid input"
+          },
+          "400": {
+            "description": "Malformed request",
+            "headers": {
+              "X-Captcha-Required": {
+                "description": "A value of 1 requires a fresh login challenge.",
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "type": "string"
                 }
               }
-            },
-            "description": "Validation Error"
+            }
+          },
+          "401": {
+            "description": "Authorization missing or expired",
+            "headers": {
+              "X-Captcha-Required": {
+                "description": "A value of 1 requires a fresh login challenge.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Public-Flow-Expired": {
+                "$ref": "#/components/headers/FlowExpired"
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
           }
         },
-        "summary": "Login",
+        "summary": "Verify first factor",
         "tags": [
           "KaraokeUsers"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Karaoke-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use csrf from the current flow and send the matching Origin."
+          }
+        ],
+        "security": [
+          {
+            "PublicFlow": []
+          }
         ]
       }
     },
@@ -921,17 +1408,49 @@
         "operationId": "logout_api_v1_karaoke_account_logout_post",
         "responses": {
           "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
           }
         },
-        "summary": "Logout",
+        "summary": "End current session",
         "tags": [
           "KaraokeUsers"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Karaoke-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use the paired __Host-karaoke_csrf cookie value and a matching Origin for this public session write."
+          }
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -950,27 +1469,49 @@
         },
         "responses": {
           "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
+            "description": "Success"
           },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "Invalid input"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
           }
         },
-        "summary": "Change Password",
+        "summary": "Change password",
         "tags": [
           "KaraokeUsers"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Karaoke-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use the paired __Host-karaoke_csrf cookie value and a matching Origin for this public session write."
+          }
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -985,11 +1526,25 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
           }
         },
         "summary": "Recordings",
         "tags": [
           "KaraokeUsers"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -1008,12 +1563,45 @@
         },
         "responses": {
           "200": {
+            "description": "For Direct PUT, send capability in X-Recording-Capability and holder in X-Media-Holder without cookies. For same-origin PUT use the public session and CSRF pair.",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "recording_id": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
+                    "filename": {
+                      "type": "string"
+                    },
+                    "upload_url": {
+                      "type": "string"
+                    },
+                    "direct": {
+                      "type": "boolean"
+                    },
+                    "capability": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "holder": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "recording_id",
+                    "filename",
+                    "upload_url",
+                    "direct",
+                    "capability"
+                  ]
+                }
               }
-            },
-            "description": "Successful Response"
+            }
           },
           "422": {
             "content": {
@@ -1024,11 +1612,30 @@
               }
             },
             "description": "Validation Error"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
           }
         },
         "summary": "Create Ticket",
         "tags": [
           "KaraokeUsers"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PublicWriteCSRF"
+          }
         ]
       }
     },
@@ -1044,6 +1651,9 @@
               "title": "Recording Id",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/PublicWriteCSRF"
           }
         ],
         "responses": {
@@ -1064,11 +1674,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
           }
         },
         "summary": "Delete Recording",
         "tags": [
           "KaraokeUsers"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -1084,6 +1708,9 @@
               "title": "Recording Id",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/PublicWriteCSRF"
           }
         ],
         "responses": {
@@ -1104,11 +1731,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
           }
         },
         "summary": "Relay Upload",
         "tags": [
           "KaraokeUsers"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -1124,6 +1765,9 @@
               "title": "Recording Id",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/PublicWriteCSRF"
           }
         ],
         "responses": {
@@ -1144,11 +1788,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
           }
         },
         "summary": "Finalize",
         "tags": [
           "KaraokeUsers"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -1164,6 +1822,9 @@
               "title": "Recording Id",
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/PublicWriteCSRF"
           }
         ],
         "responses": {
@@ -1184,11 +1845,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
           }
         },
         "summary": "Cancel Pending",
         "tags": [
           "KaraokeUsers"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -1199,7 +1874,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AuthPayload"
+                "$ref": "#/components/schemas/RegistrationPayload"
               }
             }
           },
@@ -1207,27 +1882,54 @@
         },
         "responses": {
           "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
+            "description": "Success"
           },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
+            "description": "Invalid input"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired",
+            "headers": {
+              "X-Public-Flow-Expired": {
+                "$ref": "#/components/headers/FlowExpired"
               }
-            },
-            "description": "Validation Error"
+            }
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
           }
         },
-        "summary": "Register",
+        "summary": "Create a public account without signing in",
         "tags": [
           "KaraokeUsers"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Karaoke-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use csrf from the current flow and send the matching Origin."
+          }
+        ],
+        "security": [
+          {
+            "PublicFlow": []
+          }
         ]
       }
     },
@@ -1236,15 +1938,53 @@
         "operationId": "status_api_v1_karaoke_account_status_get",
         "responses": {
           "200": {
+            "description": "Anonymous or signed-in state. Only signed-in responses include the non-authorizing scope.",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "authenticated": {
+                      "type": "boolean"
+                    },
+                    "scope": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "available",
+                    "authenticated"
+                  ]
+                }
               }
-            },
-            "description": "Successful Response"
+            }
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
           }
         },
-        "summary": "Status",
+        "summary": "Read minimal session status",
         "tags": [
           "KaraokeUsers"
         ]
@@ -1287,11 +2027,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
           }
         },
         "summary": "Context",
         "tags": [
           "Karaoke"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -3193,6 +3947,21 @@
               "title": "Page Size",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "",
+                "active",
+                "banned",
+                "deleting",
+                "locked"
+              ]
+            }
           }
         ],
         "responses": {
@@ -3213,11 +3982,28 @@
               }
             },
             "description": "Validation Error"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
+          },
+          "409": {
+            "description": "Invalid status or account conflict"
           }
         },
         "summary": "List Users",
         "tags": [
           "MediaAdmin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
         ]
       }
     },
@@ -3231,6 +4017,14 @@
             "required": true,
             "schema": {
               "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
               "type": "string"
             }
           }
@@ -3263,11 +4057,35 @@
               }
             },
             "description": "Validation Error"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
+          },
+          "400": {
+            "description": "Missing confirmation, reason or ownership verification"
+          },
+          "404": {
+            "description": "User not found"
+          },
+          "409": {
+            "description": "Account or quota conflict"
           }
         },
         "summary": "Mutate User",
         "tags": [
           "MediaAdmin"
+        ],
+        "description": "Except for quota, send a reason and confirmation. A controlled rebind also requires verified ownership.",
+        "security": [
+          {
+            "AdminSession": []
+          }
         ]
       }
     },
@@ -3314,11 +4132,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
           }
         },
         "summary": "Get Media Categories Data",
         "tags": [
           "MediaCenter"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -3387,11 +4219,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
           }
         },
         "summary": "Get Media Catalog Data",
         "tags": [
           "MediaCenter"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -3447,11 +4293,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "303": {
+            "description": "Sign in at the same-origin portal"
+          },
+          "403": {
+            "description": "Entry not authorized"
+          },
+          "503": {
+            "description": "Verification unavailable"
           }
         },
         "summary": "Get Lyrics Page",
         "tags": [
           "MediaCenter"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -3505,11 +4365,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
           }
         },
         "summary": "Get Lyrics Content",
         "tags": [
           "MediaCenter"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -3548,11 +4422,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "303": {
+            "description": "Sign in at the same-origin portal"
+          },
+          "403": {
+            "description": "Entry not authorized"
+          },
+          "503": {
+            "description": "Verification unavailable"
           }
         },
         "summary": "Get Music Categories Page",
         "tags": [
           "MediaCenter"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -3610,11 +4498,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "303": {
+            "description": "Sign in at the same-origin portal"
+          },
+          "403": {
+            "description": "Entry not authorized"
+          },
+          "503": {
+            "description": "Verification unavailable"
           }
         },
         "summary": "Get Music Player Page",
         "tags": [
           "MediaCenter"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -3688,11 +4590,30 @@
               }
             },
             "description": "Validation Error"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
           }
         },
         "summary": "Report Playback",
         "tags": [
           "MediaCenter"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PublicWriteCSRF"
+          }
         ]
       }
     },
@@ -3700,18 +4621,35 @@
       "post": {
         "operationId": "submit_api_v1_media_playback_continuity_diagnostics_post",
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
+          "202": {
+            "description": "Report accepted"
+          },
+          "410": {
+            "description": "Retired before reading a report"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
           }
         },
-        "summary": "Submit",
+        "summary": "Submit a playback diagnostic while enabled",
         "tags": [
           "MediaCenter"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PublicWriteCSRF"
+          }
         ]
       }
     },
@@ -3769,32 +4707,123 @@
               ],
               "title": "Resource Id"
             }
+          },
+          {
+            "$ref": "#/components/parameters/MediaHolder"
           }
         ],
         "responses": {
           "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
+            "$ref": "#/components/responses/ReadGranted"
+          },
+          "206": {
+            "$ref": "#/components/responses/ReadRange"
+          },
+          "307": {
+            "$ref": "#/components/responses/ReadRedirect"
+          },
+          "401": {
+            "$ref": "#/components/responses/ReadDenied"
+          },
+          "403": {
+            "$ref": "#/components/responses/ReadForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ReadMissing"
+          },
+          "503": {
+            "$ref": "#/components/responses/ReadOffline"
           },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "Invalid media identifier"
           }
         },
         "summary": "Stream Media File",
         "tags": [
           "MediaCenter"
+        ],
+        "description": "Supply file_path or resource_id. Direct reads require a fresh holder for every new request, including a seek.",
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
+      },
+      "head": {
+        "operationId": "head_media_stream",
+        "summary": "Inspect media",
+        "tags": [
+          "MediaCenter"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "file_path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "File Path"
+            }
+          },
+          {
+            "in": "query",
+            "name": "resource_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resource Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/MediaHolder"
+          }
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized headers only"
+          },
+          "206": {
+            "description": "Authorized range headers only"
+          },
+          "307": {
+            "$ref": "#/components/responses/ReadRedirect"
+          },
+          "401": {
+            "$ref": "#/components/responses/ReadDenied"
+          },
+          "403": {
+            "$ref": "#/components/responses/ReadForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ReadMissing"
+          },
+          "503": {
+            "$ref": "#/components/responses/ReadOffline"
+          },
+          "422": {
+            "description": "Invalid media identifier"
+          }
+        },
+        "description": "Supply file_path or resource_id. Direct reads require a fresh holder for every new request, including a seek."
       }
     },
     "/api/v1/media/video": {
@@ -3832,11 +4861,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "303": {
+            "description": "Sign in at the same-origin portal"
+          },
+          "403": {
+            "description": "Entry not authorized"
+          },
+          "503": {
+            "description": "Verification unavailable"
           }
         },
         "summary": "Get Video Categories Page",
         "tags": [
           "MediaCenter"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -3894,11 +4937,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "303": {
+            "description": "Sign in at the same-origin portal"
+          },
+          "403": {
+            "description": "Entry not authorized"
+          },
+          "503": {
+            "description": "Verification unavailable"
           }
         },
         "summary": "Get Video Player Page",
         "tags": [
           "MediaCenter"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
         ]
       }
     },
@@ -3965,25 +5022,25 @@
         ],
         "parameters": [
           {
-            "name": "scope",
             "in": "query",
+            "name": "scope",
             "required": true,
             "schema": {
-              "type": "string",
+              "maxLength": 1024,
               "minLength": 1,
-              "maxLength": 1024
+              "type": "string"
             }
           },
           {
-            "name": "kind",
             "in": "query",
+            "name": "kind",
             "required": true,
             "schema": {
-              "type": "string",
               "enum": [
                 "media",
                 "directory"
-              ]
+              ],
+              "type": "string"
             }
           }
         ],
@@ -4029,8 +5086,8 @@
         ],
         "parameters": [
           {
-            "name": "X-CSRF-Token",
             "in": "header",
+            "name": "X-CSRF-Token",
             "required": true,
             "schema": {
               "type": "string"
@@ -4158,8 +5215,8 @@
         },
         "parameters": [
           {
-            "name": "upload_id",
             "in": "path",
+            "name": "upload_id",
             "required": true,
             "schema": {
               "type": "string"
@@ -4184,8 +5241,8 @@
         },
         "parameters": [
           {
-            "name": "upload_id",
             "in": "path",
+            "name": "upload_id",
             "required": true,
             "schema": {
               "type": "string"
@@ -4210,14 +5267,1441 @@
         },
         "parameters": [
           {
-            "name": "upload_id",
             "in": "path",
+            "name": "upload_id",
             "required": true,
             "schema": {
               "type": "string"
             }
           }
         ]
+      }
+    },
+    "/api/v1/karaoke/account/cancel": {
+      "post": {
+        "operationId": "cancel_a_challenge",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Karaoke-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use csrf from the current flow and send the matching Origin."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired",
+            "headers": {
+              "X-Public-Flow-Expired": {
+                "$ref": "#/components/headers/FlowExpired"
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "summary": "Cancel a challenge",
+        "tags": [
+          "PublicAccount"
+        ],
+        "security": [
+          {
+            "PublicFlow": []
+          }
+        ]
+      }
+    },
+    "/api/v1/karaoke/account/flow": {
+      "get": {
+        "operationId": "start_or_resume_a_public_challenge",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired",
+            "headers": {
+              "X-Public-Flow-Expired": {
+                "$ref": "#/components/headers/FlowExpired"
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "summary": "Start or resume a public challenge",
+        "tags": [
+          "PublicAccount"
+        ],
+        "description": "Start or resume a pre-session. An active voluntary rebind also requires the original public session. The response may contain enrollment material. Never store or log it."
+      }
+    },
+    "/api/v1/karaoke/account/logout-all": {
+      "post": {
+        "operationId": "end_all_sessions",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Karaoke-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use the paired __Host-karaoke_csrf cookie value and a matching Origin for this public session write."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "summary": "End all sessions",
+        "tags": [
+          "PublicAccount"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/karaoke/account/profile": {
+      "get": {
+        "operationId": "read_own_profile",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Unexpected profile query"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "summary": "Read own profile",
+        "tags": [
+          "PublicAccount"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "description": "Return the current account only. The storage_available hint is independent of authentication. Query parameters are rejected."
+      }
+    },
+    "/api/v1/karaoke/account/rebind": {
+      "post": {
+        "operationId": "start_authenticator_replacement",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Karaoke-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use the paired __Host-karaoke_csrf cookie value and a matching Origin for this public session write."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired",
+            "headers": {
+              "X-Public-Flow-Expired": {
+                "$ref": "#/components/headers/FlowExpired"
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "summary": "Start authenticator replacement",
+        "tags": [
+          "PublicAccount"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/karaoke/account/recover": {
+      "post": {
+        "operationId": "prove_account_ownership",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Karaoke-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use csrf from the current flow and send the matching Origin."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired",
+            "headers": {
+              "X-Public-Flow-Expired": {
+                "$ref": "#/components/headers/FlowExpired"
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "summary": "Prove account ownership",
+        "tags": [
+          "PublicAccount"
+        ],
+        "security": [
+          {
+            "PublicFlow": []
+          }
+        ]
+      }
+    },
+    "/api/v1/karaoke/account/recovery-codes": {
+      "post": {
+        "operationId": "replace_recovery_codes",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Karaoke-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use the paired __Host-karaoke_csrf cookie value and a matching Origin for this public session write."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "summary": "Replace recovery codes",
+        "tags": [
+          "PublicAccount"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/karaoke/account/reset": {
+      "post": {
+        "operationId": "reset_password_using_recovery_flow",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Karaoke-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use csrf from the current flow and send the matching Origin."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired",
+            "headers": {
+              "X-Public-Flow-Expired": {
+                "$ref": "#/components/headers/FlowExpired"
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "summary": "Reset password using recovery flow",
+        "tags": [
+          "PublicAccount"
+        ],
+        "security": [
+          {
+            "PublicFlow": []
+          }
+        ]
+      }
+    },
+    "/api/v1/karaoke/account/verify": {
+      "post": {
+        "operationId": "verify_second_factor",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Karaoke-CSRF",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Use csrf from the current flow and send the matching Origin."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired",
+            "headers": {
+              "X-Public-Flow-Expired": {
+                "$ref": "#/components/headers/FlowExpired"
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "summary": "Verify second factor",
+        "tags": [
+          "PublicAccount"
+        ],
+        "security": [
+          {
+            "PublicFlow": []
+          }
+        ],
+        "description": "Binding and verification can issue a public session. Rebinding returns to login. A voluntary rebind also requires the original public session. Save newly issued recovery codes once."
+      }
+    },
+    "/api/v1/media/admin/site/festival-renderer": {
+      "get": {
+        "operationId": "inspect_portal_rendering_settings",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "summary": "Inspect portal rendering settings",
+        "tags": [
+          "MediaAdmin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "set_portal_rendering_mode",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FestivalSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "summary": "Set portal rendering mode",
+        "tags": [
+          "MediaAdmin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/media/admin/users/{user_id}/audit": {
+      "get": {
+        "operationId": "read_redacted_account_audit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "summary": "Read redacted account audit",
+        "tags": [
+          "MediaAdmin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/media/festival-renderer": {
+      "get": {
+        "operationId": "read_effective_portal_mode",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authorization missing or expired"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "409": {
+            "description": "State changed"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "summary": "Read effective portal mode",
+        "tags": [
+          "PublicAccount"
+        ]
+      }
+    },
+    "/api/v1/karaoke/account/captcha/{challenge}": {
+      "get": {
+        "operationId": "read_captcha_media",
+        "summary": "Read the current challenge image or audio",
+        "tags": [
+          "KaraokeUsers"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "challenge",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            }
+          },
+          {
+            "in": "query",
+            "name": "audio",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PNG by default or WAV for audio=1",
+            "content": {
+              "image/png": {},
+              "audio/wav": {}
+            }
+          },
+          "404": {
+            "description": "Unavailable or expired challenge"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
+          }
+        },
+        "security": [
+          {
+            "PublicFlow": []
+          }
+        ]
+      }
+    },
+    "/api/v1/media/metadata": {
+      "get": {
+        "operationId": "read_music_metadata",
+        "summary": "Read music metadata",
+        "tags": [
+          "MediaCenter"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "file_path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          {
+            "in": "query",
+            "name": "resource_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Music metadata"
+          },
+          "404": {
+            "description": "Resource unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
+          }
+        },
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/media/cover": {
+      "get": {
+        "operationId": "read_music_cover",
+        "summary": "Read music cover",
+        "tags": [
+          "MediaCenter"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "file_path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "resource_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Music cover"
+          },
+          "404": {
+            "description": "Resource unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
+          }
+        },
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/media/catalog/artwork": {
+      "get": {
+        "operationId": "read_directory_artwork",
+        "summary": "Read directory artwork",
+        "tags": [
+          "MediaCenter"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_hidden",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Directory artwork"
+          },
+          "404": {
+            "description": "Resource unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
+          }
+        },
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/karaoke/lyrics": {
+      "get": {
+        "operationId": "read_karaoke_lyrics",
+        "summary": "Read karaoke lyrics",
+        "tags": [
+          "Karaoke"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/KaraokeHandle"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Karaoke lyrics"
+          },
+          "404": {
+            "description": "Resource unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "503": {
+            "description": "Verification or service unavailable"
+          }
+        },
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ]
+      }
+    },
+    "/api/v1/karaoke/stream": {
+      "get": {
+        "operationId": "get_karaoke_stream",
+        "summary": "Read karaoke",
+        "tags": [
+          "Karaoke"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/KaraokeHandle"
+          },
+          {
+            "$ref": "#/components/parameters/MediaHolder"
+          }
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ReadGranted"
+          },
+          "206": {
+            "$ref": "#/components/responses/ReadRange"
+          },
+          "307": {
+            "$ref": "#/components/responses/ReadRedirect"
+          },
+          "401": {
+            "$ref": "#/components/responses/ReadDenied"
+          },
+          "403": {
+            "$ref": "#/components/responses/ReadForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ReadMissing"
+          },
+          "503": {
+            "$ref": "#/components/responses/ReadOffline"
+          },
+          "422": {
+            "description": "Invalid media identifier"
+          }
+        }
+      },
+      "head": {
+        "operationId": "head_karaoke_stream",
+        "summary": "Inspect karaoke",
+        "tags": [
+          "Karaoke"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/KaraokeHandle"
+          },
+          {
+            "$ref": "#/components/parameters/MediaHolder"
+          }
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized headers only"
+          },
+          "206": {
+            "description": "Authorized range headers only"
+          },
+          "307": {
+            "$ref": "#/components/responses/ReadRedirect"
+          },
+          "401": {
+            "$ref": "#/components/responses/ReadDenied"
+          },
+          "403": {
+            "$ref": "#/components/responses/ReadForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ReadMissing"
+          },
+          "503": {
+            "$ref": "#/components/responses/ReadOffline"
+          },
+          "422": {
+            "description": "Invalid media identifier"
+          }
+        }
+      }
+    },
+    "/api/v1/karaoke/account/recordings/{recording_id}/stream": {
+      "get": {
+        "operationId": "get_recording_stream",
+        "summary": "Read recording",
+        "tags": [
+          "KaraokeUsers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RecordingID"
+          },
+          {
+            "$ref": "#/components/parameters/MediaHolder"
+          }
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ReadGranted"
+          },
+          "206": {
+            "$ref": "#/components/responses/ReadRange"
+          },
+          "307": {
+            "$ref": "#/components/responses/ReadRedirect"
+          },
+          "401": {
+            "$ref": "#/components/responses/ReadDenied"
+          },
+          "403": {
+            "$ref": "#/components/responses/ReadForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ReadMissing"
+          },
+          "503": {
+            "$ref": "#/components/responses/ReadOffline"
+          }
+        }
+      },
+      "head": {
+        "operationId": "head_recording_stream",
+        "summary": "Inspect recording",
+        "tags": [
+          "KaraokeUsers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RecordingID"
+          },
+          {
+            "$ref": "#/components/parameters/MediaHolder"
+          }
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized headers only"
+          },
+          "206": {
+            "description": "Authorized range headers only"
+          },
+          "307": {
+            "$ref": "#/components/responses/ReadRedirect"
+          },
+          "401": {
+            "$ref": "#/components/responses/ReadDenied"
+          },
+          "403": {
+            "$ref": "#/components/responses/ReadForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ReadMissing"
+          },
+          "503": {
+            "$ref": "#/components/responses/ReadOffline"
+          }
+        }
+      }
+    },
+    "/api/v1/karaoke/account/recordings/{recording_id}/download": {
+      "get": {
+        "operationId": "get_recording_download_stream",
+        "summary": "Read recording download",
+        "tags": [
+          "KaraokeUsers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RecordingID"
+          },
+          {
+            "$ref": "#/components/parameters/MediaHolder"
+          }
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ReadGranted"
+          },
+          "206": {
+            "$ref": "#/components/responses/ReadRange"
+          },
+          "307": {
+            "$ref": "#/components/responses/ReadRedirect"
+          },
+          "401": {
+            "$ref": "#/components/responses/ReadDenied"
+          },
+          "403": {
+            "$ref": "#/components/responses/ReadForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ReadMissing"
+          },
+          "503": {
+            "$ref": "#/components/responses/ReadOffline"
+          }
+        }
+      },
+      "head": {
+        "operationId": "head_recording_download_stream",
+        "summary": "Inspect recording download",
+        "tags": [
+          "KaraokeUsers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RecordingID"
+          },
+          {
+            "$ref": "#/components/parameters/MediaHolder"
+          }
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized headers only"
+          },
+          "206": {
+            "description": "Authorized range headers only"
+          },
+          "307": {
+            "$ref": "#/components/responses/ReadRedirect"
+          },
+          "401": {
+            "$ref": "#/components/responses/ReadDenied"
+          },
+          "403": {
+            "$ref": "#/components/responses/ReadForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ReadMissing"
+          },
+          "503": {
+            "$ref": "#/components/responses/ReadOffline"
+          }
+        }
+      }
+    },
+    "/api/v1/media/master-direct/{resource_id}": {
+      "get": {
+        "operationId": "get_master_direct",
+        "summary": "Read from the configured Master resource origin",
+        "tags": [
+          "MediaCenter"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "writeOnly": true
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Media-Holder",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "description": "The holder sent with the original request."
+          }
+        ],
+        "description": "Use only the returned URL. Do not send account cookies to this origin.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ReadGranted"
+          },
+          "206": {
+            "$ref": "#/components/responses/ReadRange"
+          },
+          "401": {
+            "description": "Missing, expired or revoked authorization"
+          },
+          "403": {
+            "$ref": "#/components/responses/ReadForbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ReadOffline"
+          }
+        }
+      },
+      "head": {
+        "operationId": "head_master_direct",
+        "summary": "Read from the configured Master resource origin",
+        "tags": [
+          "MediaCenter"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "writeOnly": true
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Media-Holder",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "description": "The holder sent with the original request."
+          }
+        ],
+        "description": "Use only the returned URL. Do not send account cookies to this origin.",
+        "responses": {
+          "200": {
+            "description": "Authorized headers only"
+          },
+          "206": {
+            "description": "Authorized range headers only"
+          },
+          "401": {
+            "description": "Missing, expired or revoked authorization"
+          },
+          "403": {
+            "$ref": "#/components/responses/ReadForbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ReadOffline"
+          }
+        }
+      },
+      "options": {
+        "operationId": "options_master_direct",
+        "summary": "Master Direct preflight",
+        "tags": [
+          "MediaCenter"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "writeOnly": true
+            }
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Use only the returned URL. Do not send account cookies to this origin.",
+        "responses": {
+          "204": {
+            "description": "Preflight only"
+          },
+          "401": {
+            "description": "Unapproved origin or URL"
+          }
+        }
+      }
+    },
+    "/internal/v1/delivery-admission": {
+      "post": {
+        "operationId": "check_delivery_admission",
+        "summary": "Check a browser transfer bound to an authenticated session",
+        "description": "Signed HTTPS control request from an active downstream owner only. A successful response authorizes this request only when allowed is true. See protocol section 8 for the proof encoding.",
+        "tags": [
+          "Node"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "properties": {
+                  "proof": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "proof"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Live decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "allowed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid proof"
+          },
+          "401": {
+            "description": "Node authentication required"
+          },
+          "503": {
+            "description": "Session verification unavailable"
+          }
+        }
       }
     }
   }

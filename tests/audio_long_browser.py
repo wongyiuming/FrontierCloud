@@ -8,6 +8,8 @@ from urllib.parse import urlencode
 
 from playwright.sync_api import sync_playwright
 
+from browser_public_account import sign_in
+
 from media_browser_helpers import choose_files
 
 
@@ -79,8 +81,9 @@ def run(args):
             upload(admin, folder)
             admin.close()
 
-            # Playback must work in a separate guest context without Admin cookies.
+            # Playback must work in a separate public context without Admin cookies.
             page = browser.new_page(viewport={'width': 1400, 'height': 1000})
+            sign_in(page.context, args.base_url)
             page.on('pageerror', lambda e: record['errors'].append(str(e)))
             page.goto(args.base_url + '/api/v1/media/music/category?' + urlencode({'path': category}),
                       wait_until='domcontentloaded')

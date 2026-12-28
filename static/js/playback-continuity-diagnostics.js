@@ -135,16 +135,12 @@
             timeline: timeline.slice(-MAX_TIMELINE),
         };
         const body = JSON.stringify(payload);
+        const csrf = window.FrontierPublicSession?.csrf();
+        if (!csrf) return;
         try {
-            if (navigator.sendBeacon) {
-                const blob = new Blob([body], {type: 'application/json'});
-                if (navigator.sendBeacon(ENDPOINT, blob)) return;
-            }
-        } catch (_error) {}
-        try {
-            fetch(ENDPOINT, {
+            window.FrontierPublicSession.fetch(ENDPOINT, {
                 method: 'POST',
-                headers: {'Content-Type': 'application/json'},
+                headers: {'Content-Type': 'application/json', 'X-Karaoke-CSRF': csrf},
                 body,
                 keepalive: true,
                 cache: 'no-store',

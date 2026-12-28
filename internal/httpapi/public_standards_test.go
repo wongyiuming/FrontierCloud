@@ -78,7 +78,7 @@ func TestPublicStandardsDoNotEnumeratePrivateResourcesOrTrustHost(t *testing.T) 
 			Location string `xml:"loc"`
 		} `xml:"url"`
 	}
-	if err := xml.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body.URLs) != 3 {
+	if err := xml.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body.URLs) != 1 {
 		t.Fatal("invalid public-only sitemap", err, w.Body.String())
 	}
 	for _, item := range body.URLs {

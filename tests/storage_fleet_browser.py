@@ -9,6 +9,8 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import sync_playwright
+
+from browser_public_account import sign_in
 from media_browser_helpers import choose_files, storage_owners, stream_path
 
 
@@ -37,15 +39,20 @@ def publish(admin, node, folder):
     print('Published to', node['host'], flush=True)
 
 
-def play(browser, node, folder, output, offline=False):
-    context = browser.new_context(service_workers='block')
+def play(browser, node, folder, output, cookies, offline=False):
+    context = browser.new_context()
+    context.add_cookies(cookies)
     assert context.request.get(MEDIA + '/admin/storage-pool', max_redirects=0).status in (401, 403)
     player = context.new_page()
     direct = node['transport'] == 'Direct'
     mode = node['transport'].lower()
-    master, owners = [], []
+    master, owners, served = [], [], []
 
     def response(reply):
+        # A response returned by the worker mirrors the authorized network
+        # read. Count only the actual network transfer at each endpoint.
+        if reply.from_service_worker or reply.request.method == 'OPTIONS':
+            return
         route = urlsplit(reply.url)
         origin = route.scheme + '://' + route.netloc
         if origin + route.path == MEDIA + '/stream':
@@ -55,6 +62,8 @@ def play(browser, node, folder, output, offline=False):
             fields = parse_qs(route.query, keep_blank_values=True)
             valid = set(fields) == {'token'} and len(fields['token']) == 1 and bool(fields['token'][0])
             owners.append((origin, route.path, reply.status, valid))
+            if reply.status == 206:
+                served.append(reply.request)
 
     context.on('response', response)
     if offline:
@@ -92,6 +101,23 @@ def play(browser, node, folder, output, offline=False):
         assert any(status == 206 for _, _, status, _ in owners)
         assert all(origin == node['origin'] and path == '/internal/v1/media/' + entry['object_id'] and valid
                    for origin, path, _, valid in owners)
+        # A copied final URL has no holder. Test against the actual owner,
+        # keeping the short-lived ticket out of evidence and error traces.
+        anonymous = browser.new_context()
+        try:
+            try:
+                request = served[-1]
+                headers = request.all_headers()
+                assert re.fullmatch(r'[A-Za-z0-9_-]{43}', headers.get('x-media-holder', ''))
+                assert not {'cookie', 'authorization', 'x-karaoke-csrf'} & headers.keys()
+                copied = anonymous.request.get(request.url, headers={'Range': 'bytes=1-31'}, max_redirects=0)
+                head = anonymous.request.head(request.url, max_redirects=0)
+            except Exception:
+                raise AssertionError('Unable to validate private delivery headers and copied URL') from None
+            assert copied.status in (401, 403) and head.status in (401, 403)
+            assert 'content-range' not in copied.headers
+        finally:
+            anonymous.close()
     else:
         assert not owners and 307 not in master and 206 in master
     context.close()
@@ -123,11 +149,14 @@ def main():
         for node, folder in cases:
             publish(admin, node, folder)
         manager.close()
+        visitor = browser.new_context()
+        cookies = sign_in(visitor, BASE)
+        visitor.close()
         switch(args.output, 'recreate-master')
         for node, folder in cases[1::2]:
-            play(browser, node, folder, args.output)
+            play(browser, node, folder, args.output, cookies)
         for node, folder in cases[::2]:
-            play(browser, node, folder, args.output, offline=True)
+            play(browser, node, folder, args.output, cookies, offline=True)
         browser.close()
 
 

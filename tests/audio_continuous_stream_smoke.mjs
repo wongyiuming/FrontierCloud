@@ -46,6 +46,7 @@ let selectedIndex = null;
 let querySelectorCalls = 0;
 const activatedTracks = [];
 const windowObject = {
+    addEventListener(name, listener) { this[name] = listener; },
     setTimeout() { return 1; },
     clearTimeout() {},
 };

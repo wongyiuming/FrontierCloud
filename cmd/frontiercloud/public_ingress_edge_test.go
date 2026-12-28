@@ -248,6 +248,8 @@ func TestMasterIngressEdgeSignedRoundTripAndTrustedProxyBoundary(t *testing.T) {
 
 type edgeCatalogPrepare func(*http.Request) (publicproxy.PreparedCatalog, error)
 
+func (edgeCatalogPrepare) AuthorizeCatalog(*http.Request) (bool, error) { return true, nil }
+
 func (f edgeCatalogPrepare) PrepareCatalog(r *http.Request) (publicproxy.PreparedCatalog, error) {
 	return f(r)
 }

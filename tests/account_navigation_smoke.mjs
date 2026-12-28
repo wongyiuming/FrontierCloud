@@ -61,36 +61,39 @@ function excerpt(src,begin,end) {
     };
     let user = {user_id: 'a', username: 'A', used_bytes: 4, quota_bytes: 9};
     let failStatus = false, failList = false;
+    const handlers = new Map();
     const cx = vm.createContext({
         console, location: {search: '?media=fixture'}, navigator: {mediaDevices: {addEventListener() {}}},
         requestAnimationFrame() {}, document: {getElementById: get, createElement: node},
-        addEventListener() {}, Option: class {}, URL, URLSearchParams, TextEncoder, Blob,
+        addEventListener(name, handler) { handlers.set(name, handler); }, Option: class {}, URL, URLSearchParams, TextEncoder, Blob,
     });
     cx.window=cx;
     vm.runInContext(js('karaoke').split('\nrequestAnimationFrame(lyricClock);')[0],cx);
     cx.karaokeHeaders=()=>({});
     cx.accountApi=async path=>{
-      if(path==='/status'){if(failStatus)throw Error('status offline');return {user,storage_available:true,};}
+      if(path==='/profile'){if(failStatus)throw Error('status offline');return {user,storage_available:true,};}
       if(path==='/recordings'){if(failList)throw Error('list offline');return {items:[{recording_id:'a'.repeat(32),filename:'A-recording.webm',size_bytes:4,created_at:1}]};}
       if(path==='/logout'){user=null;return {};}
       throw Error('unexpected endpoint');
     };
     await cx.refreshAccount();
     vm.runInContext("state.recordingPreviewID='a'.repeat(32);elements.preview.paused=false",cx);
-    for (const id of ['authPassword', 'currentPassword', 'newPassword']) get(id).value = 'fixture';
+    const karaokeTemplate = fs.readFileSync('static/media/karaoke.html', 'utf8');
+    assert.doesNotMatch(karaokeTemplate, /id="(?:authPassword|currentPassword|newPassword)"/);
+    get('uploadFileInput').value = 'fixture';
     const first=cx.accountApi;
     let resolveStatus;
     cx.accountApi=path=>new Promise(resolve=>{resolveStatus=resolve;});
     const pending=cx.refreshAccount();
     cx.accountApi=first;
     failStatus=true;
-    await get('logoutAccount').onclick();
+    handlers.get('public-session-ended')();
     resolveStatus({user:{user_id:'a',username:'A'}});
     await pending;
     assert.equal(get('profile').hidden, true);
     assert.equal(get('recordingList').children.length, 0);
     assert.equal(get('preview').paused, true);
-    for (const id of ['authPassword', 'currentPassword', 'newPassword']) assert.equal(get(id).value, '');
+    assert.equal(get('uploadFileInput').value, '');
     failStatus=false;
     user={user_id:'a',username:'A'};
     await cx.refreshAccount();
@@ -148,7 +151,7 @@ function excerpt(src,begin,end) {
     assert.equal(started, 1);
     get('profile').hidden = false;
     get('profileSummary').textContent = 'private';
-    get('currentPassword').value = 'fixture';
+    get('uploadFileInput').value = 'fixture';
     handlers.get('pagehide')({persisted:true});
     previous.dispatchEvent(Object.assign(new Event('dataavailable'), {data:new Blob(['private'])}));
     previous.dispatchEvent(new Event('stop'));
@@ -156,7 +159,7 @@ function excerpt(src,begin,end) {
     assert.equal(released, 2);
     assert.equal(get('profile').hidden, true);
     assert.equal(get('profileSummary').textContent, '');
-    assert.equal(get('currentPassword').value, '');
+    assert.equal(get('uploadFileInput').value, '');
     assert.equal(run('state.chunks.length'), 0);
     assert.equal(run('state.recordedBlob'), null, 'a delayed stop cannot recreate a private preview');
     assert.equal(get('previewCard').hidden, true);
