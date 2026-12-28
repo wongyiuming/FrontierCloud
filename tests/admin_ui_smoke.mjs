@@ -31,6 +31,7 @@ function makeElement() {
             this.children.push(child);
             this.scrollHeight = this.children.length * 20;
         },
+        replaceChildren(...children) { this.children = children; },
         append(...children) { children.forEach(child => this.appendChild(child)); },
         setAttribute(name, value) { this[name] = String(value); },
         getAttribute(name) { return this[name] ?? null; },
@@ -101,7 +102,12 @@ const context = {
         send() {}
         abort() { this.onabort?.(); this.listeners.get('loadend')?.(); }
     },
-    window: {addEventListener(name, callback) { documentListeners.set(`window:${name}`, callback); }},
+    window: {addEventListener(name, callback) {
+        const key = 'window:' + name;
+        const previous = documentListeners.get(key);
+        documentListeners.set(key, (...args) => { previous?.(...args); callback(...args); });
+    }},
+    clearTimeout,
     setInterval: () => 1,
     clearInterval: () => {},
     console,

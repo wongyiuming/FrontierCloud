@@ -6,6 +6,8 @@ import urllib.parse
 
 from playwright.sync_api import sync_playwright
 
+from browser_public_account import sign_in
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -61,6 +63,7 @@ def main():
             print('PASS: Admin maintenance on/off, hashed maintenance script and CSS, security headers on real 503')
             browser.close()
             return
+        sign_in(context, base)
         for route in ('/api/v1/media', '/api/v1/media/music'):
             response = page.goto(base + route, wait_until='networkidle')
             assert response.status == 200

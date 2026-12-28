@@ -11,6 +11,8 @@ import uuid
 import zlib
 
 from playwright.sync_api import sync_playwright
+
+from browser_public_account import sign_in
 from media_native_browser import regular
 from media_browser_helpers import choose_files, delete_file, isolated_origin, stream_path
 
@@ -72,7 +74,8 @@ def run(args):
         browser = runtime.chromium.launch(executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE'), headless=True,
             args=['--no-sandbox', '--disable-background-networking', '--autoplay-policy=no-user-gesture-required', '--no-proxy-server'])
         admin_context = browser.new_context()
-        context = browser.new_context(service_workers='block', viewport={'width': 1400, 'height': 1100})
+        context = browser.new_context(viewport={'width': 1400, 'height': 1100})
+        sign_in(context, base)
         if args.starve_artwork:
             context.add_init_script('window.requestIdleCallback=()=>1;window.cancelIdleCallback=()=>{}')
         page = context.new_page()

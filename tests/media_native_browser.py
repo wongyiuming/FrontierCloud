@@ -186,10 +186,11 @@ def verify_lyric_gestures(page):
             'horizontal_delta_seconds': page.evaluate('()=>art.currentTime')-before}
 
 
-def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record):
+def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record, cookies):
     if base != 'https://business.fixture.test' or not __debug__:
         raise ValueError('Private TLS fixture and Python assertions required')
-    context = browser.new_context(service_workers='block', viewport={'width': 390, 'height': 844}, has_touch=True)
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True)
+    context.add_cookies(cookies)
     page = context.new_page()
     geometry = []
     try:
@@ -231,11 +232,12 @@ def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record):
         record['shared_lyrics_verified'] = True
     finally:
         context.close()
-    context = browser.new_context(service_workers='block', viewport={'width': 1360, 'height': 900})
+    context = browser.new_context(viewport={'width': 1360, 'height': 900})
+    context.add_cookies(cookies)
     context.add_init_script('''window.nativeKaraoke={context200:false,account200:false,accountStatus:0,prematureEnable:false,microphoneCalls:0};
         const savedFetch=window.fetch.bind(window);window.fetch=(...args)=>{const result=savedFetch(...args);result.then(response=>{
             const path=new URL(response.url).pathname;if(path==='/api/v1/karaoke/context')nativeKaraoke.context200=response.status===200;
-            if(path==='/api/v1/karaoke/account/status'){nativeKaraoke.account200=response.status===200;
+            if(path==='/api/v1/karaoke/account/profile'){nativeKaraoke.account200=response.status===200;
                 nativeKaraoke.accountStatus=response.status;}},()=>{});return result;};
         const media=navigator.mediaDevices;if(media?.getUserMedia){const original=media.getUserMedia.bind(media);
             media.getUserMedia=(...args)=>{nativeKaraoke.microphoneCalls++;return original(...args);};}
@@ -258,17 +260,20 @@ def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record):
         page.screenshot(path=str(Path(record['output']) / 'karaoke-ready.png'))
         def account_failure(route):
             route.fulfill(status=503, content_type='application/json', body='{"detail":"Account unavailable in fault injection"}')
-        context.route('**/api/v1/karaoke/account/status', account_failure)
-        guest = context.new_page()
-        guest.goto(base + '/karaoke/?' + urlencode({'media': karaoke_id}), wait_until='domcontentloaded')
-        guest.wait_for_function('() => (typeof state!=="undefined" && state.ready && nativeKaraoke.accountStatus===503 && !elements.record.disabled)', timeout=30000)
-        guest_state = guest.evaluate('''({...nativeKaraoke,ready:state.ready,disabled:elements.record.disabled,
-            guest:state.account===null,uploadDisabled:elements.upload.disabled})''')
-        assert guest_state['context200'] and not guest_state['account200'] and not guest_state['prematureEnable']
-        assert guest_state['ready'] and not guest_state['disabled'] and guest_state['guest'] and guest_state['uploadDisabled']
-        assert guest_state['microphoneCalls'] == 0
-        guest.close()
-        context.unroute('**/api/v1/karaoke/account/status', account_failure)
+        context.route('**/api/v1/karaoke/account/profile', account_failure)
+        # The public session remains valid. Only the optional recording
+        # profile fails, so local capture stays usable and upload is disabled.
+        assert context.request.get(base + '/api/v1/karaoke/account/status').json()['authenticated']
+        degraded = context.new_page()
+        degraded.goto(base + '/karaoke/?' + urlencode({'media': karaoke_id}), wait_until='domcontentloaded')
+        degraded.wait_for_function('() => (typeof state!=="undefined" && state.ready && nativeKaraoke.accountStatus===503 && !elements.record.disabled)', timeout=30000)
+        fallback = degraded.evaluate('''({...nativeKaraoke,ready:state.ready,disabled:elements.record.disabled,
+            profileUnavailable:state.account===null,uploadDisabled:elements.upload.disabled})''')
+        assert fallback['context200'] and not fallback['account200'] and not fallback['prematureEnable']
+        assert fallback['ready'] and not fallback['disabled'] and fallback['profileUnavailable'] and fallback['uploadDisabled']
+        assert fallback['microphoneCalls'] == 0
+        degraded.close()
+        context.unroute('**/api/v1/karaoke/account/profile', account_failure)
         failed = context.new_page()
         failed.goto(base + '/karaoke/', wait_until='domcontentloaded')
         failed.wait_for_function('() => (typeof state!=="undefined" && document.getElementById("status").textContent.includes("初始化失败"))', timeout=30000)
@@ -277,7 +282,7 @@ def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record):
         assert refused == {'ready': False, 'disabled': True, 'phase': 'idle', 'microphoneCalls': 0}
         failed.close()
         record['karaoke'] = {'valid': actual, 'invalid_media_refused': refused, 'lyrics': karaoke_geometry,
-                             'guest_account_503': guest_state, 'account_fault_injection': True,
+                             'profile_503': fallback, 'account_fault_injection': True,
                              'microphone_or_recording_tested': False, 'response_observation_only': True}
         record['karaoke_readiness_verified'] = True
     finally:

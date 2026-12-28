@@ -31,7 +31,7 @@ const context = {
     AudioContext: class {}, MediaRecorder: class {}, requestAnimationFrame() {}, addEventListener() {}, Option: class {},
     async fetch(target, options = {}) {
         calls.push({target, options});
-        if (target.endsWith('/status')) return Response.json({user, storage_available: true});
+        if (target.endsWith('/profile')) return Response.json({user, storage_available: true});
         if (target.startsWith('/api/v1/karaoke/context?'))
             return Response.json({title: 'Recording', type: 'audio', stream_url: '/stream', has_lyrics: true, lyrics_url: '/lyrics'});
         if (target === '/lyrics') return Response.json({entries: lyrics});
@@ -39,7 +39,7 @@ const context = {
         if (target.endsWith('/ticket')) {
             if (quota) return Response.json({detail: '录音超出个人配额'}, {status: quota});
             return Response.json({recording_id: recordingID, filename: 'voice.webm', direct: Boolean(direct),
-                upload_url: direct || path + '/content', capability: direct ? 'signed.fixture' : null});
+                upload_url: direct || path + '/content', capability: direct ? 'signed.fixture' : null, holder: direct ? 'proof.fixture' : null});
         }
         if (target === directUrl || target === path + '/content') return new Response('', {status: failUpload ? 503 : 200});
         if (target === path + '/finalize' || target === path + '/pending') return Response.json({});
@@ -78,6 +78,7 @@ for (direct of [false, directUrl]) {
     assert.equal(upload.options.method, 'PUT');
     assert.equal(upload.options.body, audio, 'upload sends the original recording with its captured lyrics');
     assert.equal(upload.options.headers['X-Recording-Capability'], direct ? 'signed.fixture' : undefined);
+    assert.equal(upload.options.headers['X-Media-Holder'], direct ? 'proof.fixture' : undefined);
     assert.equal(upload.options.headers['X-Karaoke-CSRF'], direct ? undefined : 'test-csrf');
     assert.equal(upload.options.credentials, direct ? 'omit' : 'same-origin');
     assert.equal(upload.options.redirect, 'error');
@@ -115,7 +116,7 @@ assert.equal(vm.runInContext('state.recordingPreviewID', context), null);
 const karaokeSource = fs.readFileSync('static/js/karaoke.js', 'utf8');
 const karaokeTemplate = fs.readFileSync('static/media/karaoke.html', 'utf8');
 assert.match(karaokeTemplate, /<button id="record"[^>]* disabled>/);
-for (const first of ['media', 'account', 'media-failure', 'account-failure', 'account-late-failure']) {
+for (const first of ['media', 'account', 'media-failure', 'account-failure', 'account-late-failure', 'revoked']) {
     const controls = new Map();
     const control = id => {
         if (!controls.has(id)) controls.set(id, {...node(), disabled: id === 'record'});
@@ -132,6 +133,12 @@ for (const first of ['media', 'account', 'media-failure', 'account-failure', 'ac
         fetch: path => path.startsWith('/api/v1/karaoke/context?') ? mediaReply : accountReply,
     };
     fixture.window = fixture;
+    const lifetime = new AbortController();
+    let connect;
+    if (first === 'revoked') {
+        fixture.publicMediaReady = new Promise(resolve => {connect = resolve;});
+        fixture.FrontierPublicSession = {fetch:fixture.fetch, signal:lifetime.signal, takeResume() {}};
+    }
     vm.createContext(fixture);
     vm.runInContext(karaokeSource, fixture);
     const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
@@ -140,6 +147,19 @@ for (const first of ['media', 'account', 'media-failure', 'account-failure', 'ac
     assert.equal(microphoneCalls, 0, 'pre-ready calls cannot open the microphone');
     const media = () => releaseMedia(Response.json({title: 'Ready track', type: 'audio', stream_url: '/stream', has_lyrics: false}));
     const account = () => releaseAccount(Response.json({user: null}));
+    if (first === 'revoked') {
+        media();
+        account();
+        await flush();
+        assert.equal(control('title').textContent, 'Ready track');
+        lifetime.abort();
+        connect(true);
+        await flush();
+        assert.equal(control('media').src, undefined, 'late worker activation cannot restart a retired player');
+        assert.equal(control('record').disabled, true);
+        assert.equal(vm.runInContext('state.ready', fixture), false);
+        continue;
+    }
     if (first === 'media' || first === 'account-late-failure') {
         media(); await flush();
         assert.equal(vm.runInContext('state.ready', fixture), true, 'media readiness does not wait for an optional account response');
