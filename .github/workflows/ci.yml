@@ -1,6 +1,6 @@
 name: Plain CI
 
-on: [push, pull_request, workflow_dispatch]
+on: [push, pull_request, merge_group, workflow_dispatch]
 
 permissions:
   contents: read
@@ -8,7 +8,7 @@ permissions:
 jobs:
   source:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,7 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: bash scripts/test-ci-source.sh
+      - name: Check source, English documentation and comments, and browser scripts
+        run: timeout --signal=TERM --kill-after=5s 150s bash scripts/test-ci-source.sh
   go:
     runs-on: ubuntu-latest
     timeout-minutes: 15

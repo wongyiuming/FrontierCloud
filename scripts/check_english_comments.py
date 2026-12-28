@@ -10,7 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+INLINE_CODE = re.compile(r"`+[^`]*`+")
 HASH_COMMENT_SUFFIXES = {
+    ".Dockerfile",
     ".awk",
     ".conf",
     ".hcl",
@@ -21,6 +23,7 @@ HASH_COMMENT_SUFFIXES = {
     ".yml",
 }
 SLASH_COMMENT_SUFFIXES = {".css", ".html", ".htm", ".go", ".js", ".mjs", ".cjs", ".ts"}
+EXPLANATORY_SUFFIXES = {".md"}
 
 
 def tracked_files() -> list[Path]:
@@ -64,7 +67,29 @@ def comment_markers(path: Path) -> tuple[tuple[str, ...], tuple[tuple[str, str],
     return (), ()
 
 
+def markdown_violations(path: Path) -> list[tuple[int, str]]:
+    violations: list[tuple[int, str]] = []
+    fence: str | None = None
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        stripped = line.lstrip()
+        marker = next((value for value in ("```", "~~~") if stripped.startswith(value)), None)
+        if marker is not None:
+            if fence is None:
+                fence = marker
+            elif fence == marker:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        explanatory = INLINE_CODE.sub("", line)
+        if CJK.search(explanatory):
+            violations.append((line_number, line.strip()))
+    return violations
+
+
 def text_violations(path: Path) -> list[tuple[int, str]]:
+    if path.suffix in EXPLANATORY_SUFFIXES:
+        return markdown_violations(path)
     line_markers, block_markers = comment_markers(path)
     if not line_markers and not block_markers:
         return []
@@ -148,7 +173,7 @@ def main() -> int:
 
     if violations:
         print(
-            "Source comments and docstrings must use English:",
+            "Comments, docstrings, and explanatory documents must use English:",
             file=sys.stderr,
         )
         print("\n".join(violations), file=sys.stderr)
