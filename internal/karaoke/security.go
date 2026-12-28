@@ -27,7 +27,7 @@ func (s *Service) Sensitive(ctx context.Context, user store.KaraokeUser, action,
 	if err != nil {
 		return nil, unavailable()
 	}
-	if state.Factor != "bound" {
+	if state.Factor != "bound" || state.Epoch != user.SessionEpoch {
 		return nil, invalidChallenge()
 	}
 	if err = admitState(state); err != nil {

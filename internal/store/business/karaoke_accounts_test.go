@@ -117,6 +117,11 @@ func TestKaraokeRegistrationQuotaConcurrencyPasswordAndDurableDeletion(t *testin
 	if err != nil || current == nil {
 		t.Fatal(err)
 	}
+	v, err = repo.AuthState(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.SessionEpoch = v.Epoch
 	stale := *current
 	stale.PasswordHash = u.PasswordHash
 	if _, err := repo.StageUserDeletion(ctx, u.ID, &stale, store.KaraokeAudit{Action: "account-delete", IP: ip}); !errors.Is(err, store.ErrAccountConflict) {
@@ -125,6 +130,19 @@ func TestKaraokeRegistrationQuotaConcurrencyPasswordAndDurableDeletion(t *testin
 	if _, err := repo.StageUserDeletion(ctx, u.ID, nil, store.KaraokeAudit{Action: "account-delete", IP: ip}); !errors.Is(err, store.ErrAccountConflict) {
 		t.Fatal("missing account deletion identity accepted", err)
 	}
+	// A logout-all between proof and staging changes only the credential
+	// epoch. An old proof must leave the account and its quota untouched.
+	v.Epoch++
+	if err := repo.UpdateAuth(ctx, *current, v, "", store.KaraokeAudit{Action: "logout-all", IP: ip}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.StageUserDeletion(ctx, u.ID, current, store.KaraokeAudit{Action: "account-delete", IP: ip}); !errors.Is(err, store.ErrAccountConflict) {
+		t.Fatal("stale account deletion after logout-all", err)
+	}
+	if live, err := repo.UserByID(ctx, u.ID); err != nil || live == nil || live.Status != "active" || live.Used != current.Used {
+		t.Fatal("rejected deletion changed account state", err)
+	}
+	current.SessionEpoch = v.Epoch
 	if found, err := repo.StageUserDeletion(ctx, u.ID, current, store.KaraokeAudit{Action: "account-delete", IP: ip}); err != nil || !found {
 		t.Fatal(found, err)
 	}

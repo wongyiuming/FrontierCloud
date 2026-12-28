@@ -22,6 +22,8 @@ type KaraokeUser struct {
 	Used         int64  `json:"used_bytes"`
 	CreatedAt    int64  `json:"created_at"`
 	UpdatedAt    int64  `json:"-"`
+	// Session resolution pins the credential version for later owner writes.
+	SessionEpoch int64 `json:"-"`
 }
 
 // AuthState is versioned independently of recording and account lifecycle state.

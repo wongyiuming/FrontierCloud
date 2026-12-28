@@ -39,11 +39,29 @@ func (r *Repository) StageUserDeletion(ctx context.Context, id string, expected 
 		if v.Status == "deleting" {
 			return nil
 		}
-		now := time.Now().Unix()
-		if _, err := q.ExecContext(ctx, "UPDATE karaoke_users SET status='deleting',updated_at=? WHERE user_id=?", now, id); err != nil {
+		// A password match alone does not identify the factor generation.
+		// Consume the owner's authenticated epoch in the same transaction
+		// that stages the account and recordings. Admin actions use their
+		// independent authority and have no public session.
+		stmt := "UPDATE public_auth SET revision=revision+1,epoch=epoch+1,grant_digest='',grant_until=0 WHERE user_id=?"
+		args := []any{id}
+		if expected != nil {
+			stmt += " AND epoch=?"
+			args = append(args, expected.SessionEpoch)
+		}
+		change, err := q.ExecContext(ctx, stmt, args...)
+		if err != nil {
 			return err
 		}
-		if _, err := q.ExecContext(ctx, "UPDATE public_auth SET revision=revision+1,epoch=epoch+1,grant_digest='',grant_until=0 WHERE user_id=?", id); err != nil {
+		changed, err := change.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if changed != 1 {
+			return store.ErrAccountConflict
+		}
+		now := time.Now().Unix()
+		if _, err := q.ExecContext(ctx, "UPDATE karaoke_users SET status='deleting',updated_at=? WHERE user_id=?", now, id); err != nil {
 			return err
 		}
 		if _, err := q.ExecContext(ctx, "UPDATE karaoke_recordings SET state='deleting',updated_at=? WHERE user_id=? AND state IN ('pending','ready')", now, id); err != nil {

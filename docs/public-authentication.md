@@ -34,6 +34,12 @@ telemetry or client-side persistent storage.
 | POST `/recovery-codes` | Full session, `current_password` and `code` | Replaces all codes and shows the new set once |
 | DELETE base path | Full session, `current_password` and `code` | Starts the existing durable deletion of the account and recordings. Returns `deleting` or `deleted` |
 
+Owner deletion carries the authenticated session generation into the
+storage transaction. Staging consumes that generation atomically with
+the change to the account and its recordings. If another device first
+signs out everywhere or replaces the factor, the older deletion request
+fails without revoking a subsequent login.
+
 Deletion blocks sign-in as soon as the request is staged. Master reclaims
 recordings before finalizing the account. Standalone can finalize an empty
 account without recording privileges. Both paths require zero remaining

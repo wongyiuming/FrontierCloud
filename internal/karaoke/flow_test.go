@@ -168,6 +168,41 @@ func (a *authFixture) active(token string, want bool) {
 	}
 }
 
+func TestPublicFlowRevocationBetweenDeletionProofAndStage(t *testing.T) {
+	a := newAuthFixture(t)
+	ctx := t.Context()
+	bind := a.login()
+	seed, _, err := a.Enrollment(ctx, bind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := a.Verify(ctx, bind, authenticatorCode(t, seed, time.Now().Add(-30*time.Second)), a.info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := a.CurrentUser(ctx, initial.Session.Token, initial.Session.CSRF, initial.Session.CSRF, true, false)
+	if err != nil || owner == nil {
+		t.Fatal("missing authenticated owner", err)
+	}
+	if _, err := a.Sensitive(ctx, *owner, "account-delete", a.password, authenticatorCode(t, seed, time.Now()), "", "", nil, a.info); err != nil {
+		t.Fatal("deletion proof", err)
+	}
+	// Another device revokes the proof and signs back in before staging.
+	if err := a.LogoutAll(ctx, *owner, a.info); err != nil {
+		t.Fatal(err)
+	}
+	latest, err := a.Verify(ctx, a.login(), authenticatorCode(t, seed, time.Now().Add(30*time.Second)), a.info)
+	if err != nil {
+		t.Fatal("second login", err)
+	}
+	var conflict *Error
+	if _, _, err := a.DeleteUser(ctx, owner.ID, a.info, "", owner); !errors.As(err, &conflict) || conflict.Status != 409 {
+		t.Fatal("stale deletion accepted", err)
+	}
+	a.active(initial.Session.Token, false)
+	a.active(latest.Session.Token, true)
+}
+
 func TestPublicFlowConcurrentBindingVerificationAndRevocation(t *testing.T) {
 	a := newAuthFixture(t)
 	ctx := t.Context()

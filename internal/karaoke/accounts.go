@@ -398,6 +398,7 @@ func (s *Service) resolveSession(ctx context.Context, digest, cookieCSRF, suppli
 	if !valid {
 		return unauth("登录已失效")
 	}
+	user.SessionEpoch = state.Epoch
 	return user, nil
 }
 func (s *Service) Logout(ctx context.Context, user store.KaraokeUser, token string, info RequestInfo) error {
@@ -460,12 +461,14 @@ func (s *Service) DeleteUser(ctx context.Context, id string, info RequestInfo, a
 	if actor == "" && (expected == nil || expected.ID != id || expected.Status != "active") {
 		return false, false, publicError(store.ErrAccountConflict)
 	}
-	if err := s.cache.RevokeUser(ctx, id); err != nil {
-		return false, false, unavailable()
-	}
 	found, err := s.repo.StageUserDeletion(ctx, id, expected, a)
 	if err != nil || !found {
 		return found, !found, publicError(err)
+	}
+	// Only a committed deletion may revoke sessions. The durable status and
+	// epoch already deny access if Redis fails during this cleanup.
+	if err := s.cache.RevokeUser(ctx, id); err != nil {
+		return true, false, nil
 	}
 	if s.recoverRecordings != nil {
 		if err := s.recoverRecordings(ctx, id); err != nil {

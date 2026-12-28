@@ -117,6 +117,11 @@ func TestStandaloneAccountDeletion(t *testing.T) {
 	if err != nil || current == nil {
 		t.Fatal("second account missing", err)
 	}
+	state, err := db.Karaoke().AuthState(ctx, owner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.SessionEpoch = state.Epoch
 	if found, err := db.Karaoke().StageUserDeletion(ctx, owner.ID, current, store.KaraokeAudit{Action: "account-delete"}); err != nil || !found {
 		t.Fatal("stage interrupted deletion", err)
 	}
