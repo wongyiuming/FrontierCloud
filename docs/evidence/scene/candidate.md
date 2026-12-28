@@ -40,3 +40,17 @@ latency. A headless 4K viewport cannot certify a television, phone or
 vehicle browser. See [earlier endurance data](hardware.md) for the
 separate first build and the [scenario matrix](../../portal-acceptance.md)
 for the limits of the application checks.
+
+## Still and motion comparison
+
+The [capture measurements](comparison.json) compare the shipped posters
+to fresh 3840 × 2160 first frames on the accelerated Linux browser. The
+WebP files differ at byte level. Across all RGB channels, mean absolute
+errors on the 0–255 scale were 0.424 for Christmas and 0.635 for Spring.
+The 95th percentiles were 2 and 3 channel levels respectively. Compare
+decoded channels at identical coordinates without cropping or scaling.
+
+The separate `--record --compact --egl` run captured one continuous
+silent 1280 × 720 loop of each shader timeline, including its wrap. The
+files accompany the local evidence. Neither the compact capture nor
+the separate offline 4K60 export measures real-time 4K presentation.

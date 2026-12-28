@@ -85,7 +85,7 @@ appendices distinguish backend, browser and simulated fault checks.
 | A05 | Pass | `TestPublicFlowConcurrentBindingVerificationAndRevocation` and `TestPublicFlowResetRacesOldPassword` exercised competing proofs and an old login across reset. The store admitted one winner. Expired or invalidated challenges could not issue sessions. |
 | A06 | Partial | `TestPublicHumanChallengeScopeRefreshAndSingleConsumption` and the real Redis account tests covered scoped challenges, refresh, consumption, throttles and outages. Simultaneous first visits shared a flow on Edge. `TestKaraokeRegistrationQuotaConcurrencyPasswordAndDurableDeletion` exercised 16 simultaneous registrations from one test IP on a fixed day. It observed exactly three successes and a failure counter capped at 20. In `TestPublicIndependentAccountsAtOneAddress` the fourth registration received 429, created no account and left two users able to sign in. No carrier gateway or day-long observation. |
 | A07 | Pass | The three `TestRecordingPlainLyricsHTTP` variants swapped request headers and cookies across users, including a matching foreign pair. They saw 403, no reservation or quota change and the valid owner's data remained available. |
-| A08 | Partial | Chromium played Local, Direct and Relay media. Two owners of each remote mode covered cold and offline recovery with exact ranges. An independent unauthenticated browser received 401 on a copied Direct URL before the owner logged out. The selected peer served Master Relay and Master Direct GET 206, HEAD 200 and denied the copied final URL in a second browser context. A paired Direct recording owner accepted the authorized PUT and returned exact stream and download bytes. The full four-owner fleet was not repeated through a live secondary public entry. |
+| A08 | Partial | Chromium played Local, Direct and Relay media. Two owners of each remote mode covered cold and offline recovery with exact ranges. An independent unauthenticated browser received 401 on a copied Direct URL before the owner logged out. The selected peer served Master Relay and Master Direct GET 206, HEAD 200 and denied the copied final URL in a second browser context. Two additional remote owners passed [selected entry playback checks](#browser-delivery-through-a-selected-entry). Through both the Master and the selected entry, a paired Direct recording owner accepted a synthetic PUT, finalized it, served a HEAD, exact 206 bytes and an attachment download, and accepted deletion. Both copied final links returned 401 before deletion. This transfer check used opaque bytes without a microphone or audio decoding. The full four-owner fleet was not repeated through a live secondary public entry. |
 | A09 | Partial | `TestDirectInChromium` replayed GET and HEAD after logout and saw 401. Entry reselection killed the previous binding. A real two-account history test checked both directions. Revocation while waiting for worker activation was reproduced with deferred JavaScript promises. Native BFCache retention was unavailable. Already delivered bytes cannot be recalled. |
 | A10 | Pass | `TestPublicRecoveryRequiresTwoProofsRotatesAndNeverSignsIn` and `TestPublicAssistedRecoveryBanLockAndLostKey` exercised lost factor, password recovery, proof reuse and insufficient evidence. The browser had to rebind and log in again. Operator identity verification remains a human responsibility. |
 | A11 | Pass | `TestHandoffHTTPDirectManagementAndAuthenticatedIngress`, `TestIngressRecoveryUsesActualAdminAuthentication` and the portal browser tested role boundaries. Admin remained signed in after public revocation. Admin-only profile and public-only management calls failed. |
@@ -153,3 +153,24 @@ fixture](portal-browser.md). Direct requires service workers and correct
 CORS. These playback checks did not use public DNS, real CA issuance, NAT,
 a vehicle browser or a multi-day run. The [public preview](evidence/scene/preview.md)
 covers anonymous portal navigation and rendering only.
+
+## Browser delivery through a selected entry
+
+Another three Edge runs per path used the Direct browser command above
+with `-count=3`. The [individual measurements](evidence/portal/delivery.json)
+use generated silent MP3 files and disposable HTTPS origins.
+
+| Path | First play (ms) | Seek (ms) | Same source restart (ms) |
+| --- | ---: | ---: | ---: |
+| Master to remote Direct | 78.5 | 2.2 | 9.5 |
+| Selected entry to remote Direct | 74.1 | 1.2 | 7.9 |
+| Selected entry to remote Relay | 73.4 | 1.3 | 8.5 |
+
+Each run played the audio, reached 66 seconds, restarted, read HEAD 200
+and compared bytes 4000 through 4100 from the 206 response to the source.
+In a second context the copied URL returned 401 while the first was still
+signed in. The selected entry used distinct paired Direct and Relay owners.
+The Relay fixture emulated the Nginx internal redirect and invoked the
+actual owner handler. The separate four-owner Compose run used real Nginx
+with a Master entry. These medians apply only to the fixtures. They cannot
+be compared to the earlier baseline across different machine loads.
