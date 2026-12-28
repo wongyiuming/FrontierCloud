@@ -102,7 +102,7 @@ func (r *Repository) DeletingUsers(ctx context.Context, limit int) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	if n.Role != "Master" {
+	if n.Role != "Master" && n.Role != "Standalone" {
 		return nil, nil
 	}
 	if limit < 1 || limit > 500 {

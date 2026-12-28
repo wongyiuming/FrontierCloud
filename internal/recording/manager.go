@@ -384,8 +384,17 @@ func (s *Manager) Delete(ctx context.Context, user, id string, pendingOnly bool,
 	return e
 }
 func (s *Manager) RecoverUser(ctx context.Context, user string) error {
-	if _, e := s.master(ctx); e != nil {
+	n, e := s.nodes.ReadIdentity(ctx)
+	if e != nil {
 		return e
+	}
+	// Standalone hosts accounts but cannot allocate recordings. The caller's
+	// FinishUserDeletion still requires both an empty inventory and zero usage.
+	if n.Role == "Standalone" {
+		return nil
+	}
+	if n.Role != "Master" {
+		return store.ErrNodeState
 	}
 	rows, e := s.repo.ListRecordings(ctx, user, "deleting", 500)
 	if e != nil {
@@ -399,12 +408,29 @@ func (s *Manager) RecoverUser(ctx context.Context, user string) error {
 	}
 	return errors.Join(failures...)
 }
+
+func (s *Manager) finishDeletingUsers(ctx context.Context) {
+	users, err := s.accounts.DeletingUsers(ctx, 20)
+	if err != nil {
+		slog.Error("account deletion queue unavailable", "error_type", logsafe.ErrorType(err))
+		return
+	}
+	for _, user := range users {
+		if _, err = s.accounts.FinishUserDeletion(ctx, user, store.KaraokeAudit{Action: "account-delete"}); err != nil {
+			slog.Warn("account deletion deferred", "user_id", user, "error_type", logsafe.ErrorType(err))
+		}
+	}
+}
+
 func (s *Manager) Run(ctx context.Context) {
 	tick := func() {
 		n, e := s.nodes.ReadIdentity(ctx)
 		if e != nil {
 			slog.Error("recording cleanup identity unavailable", "error_type", logsafe.ErrorType(e))
 			return
+		}
+		if n.Role == "Standalone" {
+			s.finishDeletingUsers(ctx)
 		}
 		if e = s.volume.Ready(ctx); e != nil {
 			if e = s.volume.Recover(ctx); e != nil {
@@ -446,16 +472,7 @@ func (s *Manager) Run(ctx context.Context) {
 			})
 		}
 		wg.Wait()
-		users, e := s.accounts.DeletingUsers(ctx, 20)
-		if e != nil {
-			slog.Error("account deletion queue unavailable", "error_type", logsafe.ErrorType(e))
-			return
-		}
-		for _, user := range users {
-			if _, e = s.accounts.FinishUserDeletion(ctx, user, store.KaraokeAudit{Action: "account-delete"}); e != nil {
-				slog.Warn("account deletion deferred", "user_id", user, "error_type", logsafe.ErrorType(e))
-			}
-		}
+		s.finishDeletingUsers(ctx)
 	}
 	tick()
 	timer := time.NewTicker(30 * time.Second)
