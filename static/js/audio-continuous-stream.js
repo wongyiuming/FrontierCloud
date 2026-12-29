@@ -318,7 +318,7 @@
         return true;
     }
 
-    function estimateMp3Duration(bytes, contentLength) {
+    function estimateMp3Duration(bytes, contentLength, requireIndex = false) {
         if (!(bytes instanceof Uint8Array) || bytes.length < 4) return 0;
         const start = Math.min(id3v2Size(bytes), bytes.length - 4);
         const limit = Math.min(bytes.length - 4, start + DURATION_PROBE_BYTES);
@@ -372,6 +372,9 @@
             if (Number.isFinite(duration) && duration > 0) return duration;
         }
 
+        // The first frame's bitrate cannot disprove a saved duration on
+        // an unindexed VBR stream. Only indexed frame counts can do so.
+        if (requireIndex) return 0;
         const bitrate = bitrateTable[bitrateIndex] * 1000;
         if (bitrate > 0 && Number(contentLength) > 0) {
             const duration = Math.max(0, (Number(contentLength) - start) * 8 / bitrate);
@@ -423,6 +426,32 @@
         };
     }
 
+    // The bitrate estimate is only a read-ahead hint. Locate a real MPEG
+    // frame and sum its predecessors' samples before using an offset. With
+    // no authorized complete buffer, decode from the start in bounded
+    // windows. In particular, a cold VBR resume never guesses by file size.
+    function indexedSeek(seek, bytes) {
+        const start = {...seek, localOffset:0, rangeStart:0};
+        if (!bytes || !(seek.duration > 0) || !(seek.totalBytes > 0)) return start;
+        const hint = seekRangePlan(seek.seekSeconds, seek.totalBytes, seek.duration);
+        const rates = [44100, 48000, 32000];
+        const high = [0,32,40,48,56,64,80,96,112,128,160,192,224,256,320];
+        const low = [0,8,16,24,32,40,48,56,64,80,96,112,128,144,160];
+        let offset = id3v2Size(bytes), time = 0;
+        while (offset < hint.rangeStart && time < hint.localOffset && time < seek.seekSeconds - 0.5) {
+            const version = (bytes[offset + 1] >> 3) & 3;
+            if (bytes[offset] !== 0xff || (bytes[offset + 1] & 0xe6) !== 0xe2 || version === 1) return start;
+            const rate = rates[(bytes[offset + 2] >> 2) & 3] / (version === 3 ? 1 : version === 2 ? 2 : 4);
+            const bitrate = (version === 3 ? high : low)[bytes[offset + 2] >> 4] * 1000;
+            if (!rate || !bitrate) return start;
+            const samples = version === 3 ? 1152 : 576;
+            offset += Math.floor(samples * bitrate / (8 * rate)) + ((bytes[offset + 2] >> 1) & 1);
+            time += samples / rate;
+        }
+        if (!(time > 0) || offset >= bytes.length) return start;
+        return {...seek, rangeStart:offset, localOffset:time};
+    }
+
     class ContinuousAudioSession {
         constructor(options = {}) {
             this.generation = ++sessionGeneration;
@@ -441,10 +470,9 @@
             const seekSeconds = Number(options.seekSeconds);
             const totalBytes = Number(options.totalBytes);
             const duration = Number(options.duration);
+            this.resume = options.resume;
             this.initialSeek = Number.isFinite(seekSeconds) && seekSeconds >= 0
-                && Number.isFinite(totalBytes) && totalBytes > 0
-                && Number.isFinite(duration) && duration > 0
-                ? {seekSeconds: Math.min(seekSeconds, duration), totalBytes, duration}
+                ? {seekSeconds, totalBytes, duration}
                 : null;
             this.initialSeekConsumed = false;
         }
@@ -487,9 +515,11 @@
 
         seekLocal(value) {
             if (!art?.video || !this.activeSegment) return;
+            if (this.resume && this.resume === musicResume) return;
             const next = Number(value);
             if (!Number.isFinite(next)) return;
             window.clearTimeout(this.seekTimer);
+            this.seekTimer = null;
             const segment = this.activeSegment;
             const duration = this.localDuration();
             const local = duration > 0 ? Math.min(duration, Math.max(0, next)) : Math.max(0, next);
@@ -503,6 +533,7 @@
                     if (target >= low && target < high) {
                         const pending = Number.isFinite(segment.pendingSeekGlobal);
                         segment.pendingSeekLocal = segment.pendingSeekGlobal = null;
+                        art._positioning = false;
                         art.video.currentTime = Math.max(low, Math.min(high - 0.01, target));
                         if (pending && art.playRequested) void art.play();
                         return;
@@ -562,6 +593,7 @@
                 for (let i = 0; i < video.buffered.length; i++) {
                     if (segment.start < video.buffered.start(i) || segment.start >= video.buffered.end(i)) continue;
                     window.clearTimeout(this.seekTimer);
+                    this.seekTimer = null;
                     video.currentTime = segment.start;
                     this.activeSegment = segment;
                     activateBusinessTrack(index);
@@ -580,18 +612,33 @@
             const video = art?.video;
             const ranges = video?.buffered;
             if (!ranges?.length) return;
+            if (this.resume && segment.end !== null && segment.pendingSeekGlobal >= segment.end) {
+                finishMusicResume(new Error('Resume position beyond decoded stream'));
+                return;
+            }
             // The byte-to-time estimate can exceed the final decoded frame.
             // Only a complete response proves that no later frames can arrive.
-            const target = segment.end === null ? segment.pendingSeekGlobal
+            const target = segment.end === null || this.resume ? segment.pendingSeekGlobal
                 : Math.min(segment.pendingSeekGlobal, segment.end - 0.01);
             for (let i = 0; i < ranges.length; i++) {
                 const low = ranges.start(i), high = ranges.end(i);
                 if (target < low || target >= high) continue;
                 segment.pendingSeekLocal = segment.pendingSeekGlobal = null;
-                video.currentTime = Math.max(low, Math.min(high - 0.01, target));
-                art._syncTime?.();
-                art._syncBuffered?.();
-                if (art.playRequested) void art.play();
+                const ready = () => {
+                    if (this.closed || session !== this || this.activeSegment !== segment) return;
+                    if (this.resume && Math.abs(video.currentTime - target) > 0.1) {
+                        finishMusicResume(new Error('Decoder did not reach the resume position'));
+                        return;
+                    }
+                    art._positioning = false;
+                    art._syncTime?.();
+                    art._syncBuffered?.();
+                    if (typeof sampleMusic === 'function') sampleMusic('seeked');
+                    if (art.playRequested) void art.play();
+                };
+                video.currentTime = target;
+                if (video.seeking) video.addEventListener('seeked', ready, {once:true, signal:this.fetchController.signal});
+                else ready();
                 return;
             }
             // A low bitrate can place the aligned decode start more than one
@@ -778,20 +825,18 @@
 
         async readTrack(request) {
             const media = currentMediaList[request.index];
-
+            const key = mediaSourceKey(media);
+            if (window.FrontierPublicSession && !window.FrontierPublicSession.canReuse()) keepPreloads(null, null);
+            const resident = preloads.get(key);
             let seek = null;
             if (this.initialSeek && !this.initialSeekConsumed) {
                 this.initialSeekConsumed = true;
-                seek = seekRangePlan(
-                    this.initialSeek.seekSeconds,
-                    this.initialSeek.totalBytes,
-                    this.initialSeek.duration,
-                );
+                const bytes = !this.resume && resident?.ready && resident.expires > Date.now() ? resident.bytes : null;
+                seek = indexedSeek(this.initialSeek, bytes);
             }
 
             let response;
-            const headers = seek?.rangeStart > 0 ? {Range: `bytes=${seek.rangeStart}-`} : undefined;
-            const key = mediaSourceKey(media);
+            const headers = seek && !this.resume ? {Range: `bytes=${seek.rangeStart}-`} : undefined;
             if (this.prefetch?.key === key && !headers) await this.prefetch.done;
             if (request.controller.signal.aborted) return false;
             keepPreloads(currentMediaList[currentIndex], currentMediaList[nextCompatibleIndex(currentIndex, 1)]);
@@ -818,6 +863,10 @@
 
             const responseLength = Number(response.headers.get('Content-Length') || 0);
             const range = responseContentRange(response.headers);
+            if ((range?.start || 0) !== (seek?.rangeStart || 0)) {
+                void response.body.cancel().catch(() => {});
+                throw new Error('Unexpected audio range');
+            }
             const totalBytes = range?.total || seek?.totalBytes || responseLength;
             const contentType = String(response.headers.get('Content-Type') || '').split(';', 1)[0].trim().toLowerCase();
             if (contentType && !['audio/mpeg', 'audio/mp3', 'application/octet-stream'].includes(contentType)) {
@@ -870,9 +919,12 @@
                 pending = [];
                 pendingBytes = 0;
                 pendingSince = 0;
-                if (!presentationDuration(segment)) {
-                    const estimate = estimateMp3Duration(merged, totalBytes);
+                if (!presentationDuration(segment) || (firstAppend && seek && this.resume)) {
+                    const estimate = estimateMp3Duration(merged, totalBytes, Boolean(this.resume && seek));
                     if (estimate > 0) {
+                        if (this.resume && seek?.duration && Math.abs(estimate - seek.duration) > 1) {
+                            throw new Error('Audio duration changed');
+                        }
                         segment.durationHint = estimate;
                         latchPresentationDuration(segment, estimate);
                         if (segment === this.activeSegment || (!this.activeSegment && this.segments[0] === segment)) {
@@ -997,20 +1049,18 @@
             const globalTime = Number(art.video.currentTime) || 0;
             let candidate = this.activeSegment;
             for (const segment of this.segments) {
-                if (globalTime + BOUNDARY_EPSILON < segment.start) break;
-                if (segment.end === null || globalTime < segment.end - BOUNDARY_EPSILON) {
-                    candidate = segment;
-                } else if (globalTime >= segment.end - BOUNDARY_EPSILON) {
-                    candidate = segment;
-                }
+                if (globalTime < segment.start) break;
+                candidate = segment;
             }
             if (candidate && candidate !== this.activeSegment) {
                 const previousIndex = this.activeSegment?.index ?? currentIndex;
                 // The player's duration refers to the active segment. Settle
                 // the outgoing track before handing that clock to its successor.
                 void reportValidPlayback();
+                if (typeof sampleMusic === 'function') sampleMusic('switch');
                 this.activeSegment = candidate;
                 activateBusinessTrack(candidate.index, skippedBetween(previousIndex, candidate.index));
+                if (art.playing && typeof sampleMusic === 'function') sampleMusic('playing');
                 this.preloadNext();
                 void this.ensureLookahead().catch(error => this.fail(error));
             }
@@ -1028,6 +1078,11 @@
 
         fail(error) {
             if (this.closed || session !== this || this.blockedError) return;
+            if (this.resume && this.resume === musicResume &&
+                (!this.activeSegment || Number.isFinite(this.activeSegment.pendingSeekGlobal))) {
+                finishMusicResume(error);
+                return;
+            }
             const media = currentMediaList?.[currentIndex];
             // Once MSE is open, a rejected stream (even before its first byte)
             // must never trigger a second, native playback attempt.
@@ -1106,6 +1161,14 @@
             return session?.owns(this) ? session.localDuration() : baseDuration.get.call(this);
         },
     });
+    Object.defineProperty(FrontierAudioPlayer.prototype, 'confirmedTime', {
+        get() {
+            if (this._positioning) return null;
+            if (session?.owns(this) && (!session.activeSegment || session.seekTimer != null ||
+                Number.isFinite(session.activeSegment.pendingSeekGlobal))) return null;
+            return this.currentTime;
+        },
+    });
     FrontierAudioPlayer.prototype._syncTime = function continuousSyncTime() {
         if (session?.owns(this)) session.syncTimeUi(this);
         else baseSyncTime.call(this);
@@ -1136,6 +1199,7 @@
         } else {
             art = new FrontierAudioPlayer({
                 container: '#artplayer',
+                video: options.video,
                 url: next.objectUrl,
                 title: middleEllipsis(media.title, 54),
             });
@@ -1143,6 +1207,12 @@
         }
         activeObjectUrl = next.objectUrl;
         next.player = art;
+        if (options.resume) {
+            options.resume.stop = () => next.stop();
+            options.resume.complete = () => { next.resume = null; };
+        }
+        art._positioning = Boolean(next.initialSeek);
+        if (next.initialSeek && !options.preserveBusinessState) art._playRequested = true;
         if (!options.preserveBusinessState) activateBusinessTrack(index);
 
         if (!next.initialSeek) void art.play();
@@ -1153,32 +1223,37 @@
         }
     }
 
-    applyMediaCatalog = function applyContinuousAudioCatalog(entries) {
+    applyMediaCatalog = function applyContinuousAudioCatalog(entries, request) {
         const previous = currentMediaList;
         const active = session;
         annotateCatalog(entries);
         if (Array.isArray(entries) && !entries.length) {
-            active?.stop();
             keepPreloads(null, null);
         }
-        legacy.applyMediaCatalog(entries);
+        legacy.applyMediaCatalog(entries, request);
+        if (active && active === session && !art?.url) active.stop();
         if (active && active === session && entries === currentMediaList && previous !== entries) {
             active.reconcileCatalog(previous);
         }
         decoratePlaylist();
     };
 
-    initPlayer = function initContinuousAwarePlayer(media, index) {
-        if (!streamCompatible(media)) {
+    initPlayer = function initContinuousAwarePlayer(media, index, options = {}) {
+        if (!streamCompatible(media) || currentMediaList.length === 1) {
             session?.stop();
             keepPreloads(null, null);
-            legacy.initPlayer(media, index);
-            if (browserSupportsContinuousAudio() && media?.type === 'audio') {
+            legacy.initPlayer(media, index, options);
+            if (!streamCompatible(media) && browserSupportsContinuousAudio() && media?.type === 'audio' && !options.resume) {
                 showNotice('Single-track playback only. This track will be skipped in continuous playback.');
             }
             return;
         }
-        if (!session?.playBuffered(index)) void startContinuous(index);
+        if (Number.isFinite(options.seekSeconds) || !session?.playBuffered(index)) {
+            void startContinuous(index, options).catch(error => {
+                if (options.resume && options.resume === musicResume) finishMusicResume(error);
+                else art?.showPlaybackStop();
+            });
+        }
     };
 
     checkAndPreloadNext = function continuousTimeupdate(currentTime) {

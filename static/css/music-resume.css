@@ -1,0 +1,47 @@
+dialog.music-resume {
+    box-sizing: border-box;
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(28rem, calc(100vw - 1.5rem));
+    max-width: none;
+    max-height: calc(100dvh - 2rem);
+    padding: clamp(1rem, 5vw, 1.75rem);
+    border: 1px solid #ffffff30;
+    border-radius: 1.2rem;
+    box-shadow: 0 1.5rem 5rem #0009;
+    color: var(--resume-ink, #f8fbff);
+    background: var(--resume-background, #151f2f);
+    font: 1rem/1.6 system-ui, "Microsoft YaHei", sans-serif;
+    text-align: left;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+dialog.music-resume::backdrop { background: #03070fb8; }
+dialog.music-resume h2 { margin: 0 2.25rem 1rem 0; font: 650 clamp(1.15rem, 4.8vw, 1.45rem)/1.4 system-ui; }
+dialog.music-resume p { margin: .45rem 0; line-height: 1.5; }
+dialog.music-resume strong { color: var(--resume-action, #6cb3ff); font: 650 1.2rem/1.5 ui-monospace, monospace; }
+dialog.music-resume .resume-path,
+dialog.music-resume [role="status"] { color: var(--resume-secondary, #c6d7e9); font-size: .93rem; }
+dialog.music-resume .resume-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.6rem; }
+dialog.music-resume button {
+    flex: 1 0 auto;
+    margin: 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: .65rem 1rem;
+    border: 1px solid #ffffff4d;
+    border-radius: .75rem;
+    font: 600 1rem/1.4 system-ui;
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+dialog.music-resume button:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+dialog.music-resume .resume-confirm { background: var(--resume-action, #6cb3ff); border-color: transparent; color: #071424; }
+dialog.music-resume button:disabled { opacity: .65; cursor: progress; }
+dialog.music-resume .resume-close { position: absolute; top: .6rem; right: .6rem; padding: 0; width: 44px; border: 0; font-size: 1.6rem; }
+@media (max-width: 380px) {
+    dialog.music-resume .resume-actions { flex-direction: column; }
+}

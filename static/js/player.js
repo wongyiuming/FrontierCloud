@@ -7,6 +7,9 @@ let playerSwitchSequence = 0;
 let clickTimer = null;
 let playbackState = null;
 let playbackReporter = null;
+let heardTrack = null;
+let musicResume = null;
+let playerPageBound = false;
 let inlineLyricsRequest = null;
 let inlineLyricsSequence = 0;
 let remoteRetrySequence = -1;
@@ -122,6 +125,13 @@ class FrontierMediaPlayer {
         `);
         this.root = this.container.querySelector('.art-video-player');
         this.video = this.container.querySelector('.art-video');
+        if (options.video) {
+            options.video.classList.add('art-video');
+            options.video.playsInline = true;
+            options.video.preload = 'metadata';
+            this.video.replaceWith(options.video);
+            this.video = options.video;
+        }
         this.titleElement = this.container.querySelector('.art-title');
         this.maskElement = this.container.querySelector('.art-mask');
         this.loadingElement = this.container.querySelector('.art-loading');
@@ -144,7 +154,17 @@ class FrontierMediaPlayer {
         this.mask = playerVisibilityState(this.maskElement, 'grid');
         this.controls = playerVisibilityState(this.bottomElement);
 
-        this.video.volume = Number.isFinite(Number(options.volume)) ? Number(options.volume) : 1;
+        if (!options.video) this.video.volume = Number.isFinite(Number(options.volume)) ? Number(options.volume) : 1;
+        if (options.audio && !this.video.muted && this.video.volume === 1) {
+            try {
+                const preference = JSON.parse(localStorage.getItem('frontier:music:volume'));
+                if (typeof preference?.muted === 'boolean' && Number.isFinite(preference.volume)
+                    && preference.volume >= 0 && preference.volume <= 1) {
+                    this.video.muted = preference.muted;
+                    this.video.volume = preference.volume;
+                }
+            } catch { /* Device preferences are optional. */ }
+        }
         this.volumeRange.value = String(this.video.volume);
         this._bindNativeEvents();
         this._bindControls();
@@ -183,7 +203,7 @@ class FrontierMediaPlayer {
     _bindControls() {
         const togglePlayback = event => {
             event?.stopPropagation();
-            if (this.video.paused || this.video.ended) void this.play();
+            if (this.video.paused || this.video.ended) requestPlayback();
             else this.pause();
         };
         this.playButton.addEventListener('click', togglePlayback);
@@ -194,14 +214,23 @@ class FrontierMediaPlayer {
             event.stopPropagation();
             this.toggleFullscreen();
         });
+        const rememberVolume = () => {
+            if (!(this instanceof FrontierAudioPlayer)) return;
+            try {
+                const {volume, muted} = this.video;
+                localStorage.setItem('frontier:music:volume', JSON.stringify({volume, muted}));
+            } catch { /* Storage can be disabled. */ }
+        };
         this.volumeButton.addEventListener('click', event => {
             event.stopPropagation();
             this.video.muted = !this.video.muted;
+            rememberVolume();
         });
         this.volumeRange.addEventListener('input', event => {
             event.stopPropagation();
             this.video.volume = Number(this.volumeRange.value);
             if (this.video.volume > 0) this.video.muted = false;
+            rememberVolume();
         });
         this.webFullscreenButton.addEventListener('click', event => {
             event.stopPropagation();
@@ -227,6 +256,7 @@ class FrontierMediaPlayer {
             if (!this._draggingProgress) return;
             this._draggingProgress = false;
             this.progressControl.releasePointerCapture?.(event.pointerId);
+            sampleMusic('seeked');
             event.preventDefault();
         };
         this.progressControl.addEventListener('pointerup', finishProgress);
@@ -346,13 +376,21 @@ class FrontierMediaPlayer {
 
     async play() {
         this._playRequested = true;
+        if (this._positioning) return false;
         const sequence = playerSwitchSequence;
-        const pending = this.video.play();
-        this._pendingPlay = pending;
+        let pending;
         try {
+            pending = this.video.play();
+            this._pendingPlay = pending;
             await pending;
-            return this._pendingPlay === pending && sequence === playerSwitchSequence;
+            const started = this._pendingPlay === pending && sequence === playerSwitchSequence;
+            if (started && musicResume) musicResume.accepted = true;
+            return started;
         } catch (error) {
+            if (musicResume && sequence === playerSwitchSequence && (!pending || this._pendingPlay === pending)) {
+                finishMusicResume(error);
+                return false;
+            }
             // A media error is handled by the source owner, including its
             // recovery attempt. A rejected play promise must not override it.
             if (this._pendingPlay !== pending || sequence !== playerSwitchSequence
@@ -380,6 +418,7 @@ class FrontierMediaPlayer {
     }
 
     get currentTime() { return Number(this.video.currentTime) || 0; }
+    get confirmedTime() { return this._positioning ? null : this.currentTime; }
     set currentTime(value) {
         const next = Number(value);
         if (Number.isFinite(next)) this.video.currentTime = Math.max(0, next);
@@ -396,7 +435,7 @@ class FrontierMediaPlayer {
 
 class FrontierAudioPlayer extends FrontierMediaPlayer {
     constructor(options) {
-        super(options);
+        super({...options, audio:true});
         this.root.classList.add('frontier-audio-player');
         this.controls.show = true;
     }
@@ -500,11 +539,36 @@ function updateMediaSession(media) {
             album: typeof PAGE_TITLE !== 'undefined' ? PAGE_TITLE : '前沿娱乐',
         });
 
-        navigator.mediaSession.setActionHandler('play', () => { if (art) art.play(); });
+        navigator.mediaSession.setActionHandler('play', requestPlayback);
         navigator.mediaSession.setActionHandler('pause', () => { if (art) art.pause(); });
         navigator.mediaSession.setActionHandler('previoustrack', () => { playPrev(); });
         navigator.mediaSession.setActionHandler('nexttrack', () => { playNext(); });
+        if (media.type === 'audio') {
+            try {
+                navigator.mediaSession.setActionHandler('seekto', event => {
+                    if (art && Number.isFinite(event.seekTime)) art.currentTime = event.seekTime;
+                });
+                navigator.mediaSession.setPositionState?.();
+            } catch { /* The platform may only support basic playback controls. */ }
+        }
     }
+}
+
+function beginMusic() {
+    if (typeof PLAYER_KIND !== 'undefined' && PLAYER_KIND === 'audio') window.FrontierMusicProgress?.begin();
+}
+
+function requestPlayback() {
+    if (!art || musicResume) return;
+    if (art.video.paused) {
+        beginMusic();
+        // A new writer must prove advancement, even when replaying a
+        // previously heard song or retrying a blocked play request.
+        if (typeof PLAYER_KIND !== 'undefined' && PLAYER_KIND === 'audio' && currentMediaList[currentIndex]) {
+            heardTrack = musicClock(currentMediaList[currentIndex]);
+        }
+    }
+    void art.play();
 }
 
 function checkAndPreloadNext(currentTime) {
@@ -541,7 +605,13 @@ function playbackThreshold(duration) {
     return Math.max(5, Math.min(30, duration * 0.5));
 }
 
+function musicClock(media) {
+    return {media, anchor:null, sent:null, heard:false, flowing:false};
+}
+
 function resetPlaybackAccounting(media) {
+    heardTrack = typeof PLAYER_KIND !== 'undefined' && PLAYER_KIND === 'audio' && media.type === 'audio'
+        ? musicClock(media) : null;
     playbackState = {
         mediaId: media.media_id,
         accumulated: 0,
@@ -552,6 +622,60 @@ function resetPlaybackAccounting(media) {
         reporting: false,
         reported: false,
     };
+}
+
+// Only decoded, track-relative time may be published. A seek target can
+// already be visible on the slider while the decoder is still working.
+function sampleMusic(action = 'tick') {
+    const point = heardTrack, video = art?.video;
+    if (!point || !video || video.error || window.FrontierPublicSession?.signal.aborted) return;
+    if (action === 'waiting' || action === 'seeking') {
+        point.anchor = null;
+        if (action === 'waiting') point.flowing = false;
+        return;
+    }
+    const position = art.confirmedTime, duration = art.duration;
+    if (video.seeking || art._draggingProgress || !Number.isFinite(position) || position < 0) return;
+    let positionMS = Math.floor(position * 1000 + 1e-6);
+    const durationMS = Math.round(duration * 1000);
+    if (action === 'playing') {
+        point.flowing = true;
+        point.anchor = positionMS;
+        return;
+    }
+    const ended = action === 'completed';
+    if (action === 'seeked') {
+        point.anchor = positionMS;
+        updateSynchronizedLyrics(position, true);
+    }
+    const advancing = point.flowing && (action === 'pause' || (!video.paused && video.readyState >= 3))
+        && point.anchor !== null && positionMS > point.anchor;
+    if (action === 'pause') point.flowing = false;
+    if (musicResume && !musicResume.accepted) return;
+    if (advancing) point.heard = true;
+    if (point.flowing && !video.paused) point.anchor = positionMS;
+    if (!point.heard || !Number.isSafeInteger(durationMS) || durationMS <= 0) return;
+    if (ended) {
+        if (!video.ended || positionMS < durationMS - 1) return;
+    } else if (positionMS >= durationMS) {
+        // The first observable tick beyond a continuous boundary belongs
+        // to the next track. Preserve the last valid outgoing observation.
+        if (action !== 'switch' || point.last === undefined) return;
+        positionMS = point.last;
+    }
+    point.last = positionMS;
+    if (advancing && musicResume) finishMusicResume();
+    const urgent = action !== 'tick';
+    if (!urgent && (!advancing || (point.sent !== null && positionMS - point.sent < 1000))) return;
+    const state = ended ? 'completed' : video.paused ? 'paused' : 'playing';
+    point.sent = ended ? durationMS : positionMS;
+    try {
+        navigator.mediaSession?.setPositionState?.({duration, position:Math.min(position, duration), playbackRate:video.playbackRate});
+    } catch { /* Position controls are optional. */ }
+    window.FrontierMusicProgress?.sample({
+        media:point.media, position_ms:point.sent, duration_ms:durationMS, state,
+    }, urgent);
+    if (ended) heardTrack = null;
 }
 
 function accountPlaybackTime() {
@@ -847,10 +971,14 @@ function bindPlayerBusinessEvents() {
     art.on('video:playing', () => {
         remoteRetrySequence = -1;
         accountPlaybackTime();
+        sampleMusic('playing');
     });
     art.on('video:seeking', () => {
         if (playbackState) playbackState.lastTick = null;
+        sampleMusic('seeking');
     });
+    art.on('video:seeked', () => sampleMusic('seeked'));
+    art.on('video:waiting', () => sampleMusic('waiting'));
     art.on('play', () => {
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
         startLyricClock();
@@ -858,12 +986,14 @@ function bindPlayerBusinessEvents() {
 
     art.on('pause', () => {
         accountPlaybackTime();
+        sampleMusic('pause');
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
         stopLyricClock();
     });
 
     art.on('video:timeupdate', () => {
         checkAndPreloadNext(art.currentTime);
+        sampleMusic();
         if (typeof PLAYER_KIND !== 'undefined' && PLAYER_KIND === 'audio') {
             updateSynchronizedLyrics(art.currentTime);
             startLyricClock();
@@ -876,6 +1006,10 @@ function bindPlayerBusinessEvents() {
         const sequence = playerSwitchSequence;
         const video = art.video;
         if (!video.error || video.error.code === 1) return;
+        if (musicResume) {
+            finishMusicResume(new Error('Resume stream unavailable'));
+            return;
+        }
         art._pendingPlay = null;
         if (!media?.resource_id || activeObjectUrl || remoteRetrySequence === sequence
             || video.error.code === 3) {
@@ -894,22 +1028,69 @@ function bindPlayerBusinessEvents() {
         const position = video.currentTime;
         const resume = art.playRequested;
         art.loading.show = true;
+        art._positioning = true;
         video.addEventListener('loadedmetadata', () => {
             if (playerSwitchSequence !== sequence || video.error) return;
             video.currentTime = Math.min(position, Math.max(0, video.duration - 0.1));
-            if (resume && art.playRequested) void art.play();
+            const ready = () => {
+                if (playerSwitchSequence !== sequence || video.error) return;
+                art._positioning = false;
+                if (resume && art.playRequested) void art.play();
+            };
+            if (video.seeking) video.addEventListener('seeked', ready, {once:true});
+            else ready();
         }, {once: true});
         video.src = media.url;
         video.load();
     });
 
     art.on('video:ended', () => {
+        if (art.video && (!art.video.ended || art.video.error)) return;
         stopLyricClock();
-        playNext();
+        if (musicResume) {
+            finishMusicResume(new Error('Resume position outside the playable range'));
+            return;
+        }
+        if (heardTrack && currentIndex === currentMediaList.length - 1) {
+            sampleMusic('completed');
+            return;
+        }
+        if (currentMediaList.length) selectMedia(nextMediaIndex(), false);
     });
 }
 
-function initPlayer(media, index) {
+function playNativeFrom(seconds, sequence, expectedDuration, autoplay = true) {
+    const video = art.video;
+    art._positioning = true;
+    art._playRequested = autoplay;
+    const fail = () => {
+        if (musicResume) finishMusicResume(new Error('Invalid resume position'));
+        else {
+            art._positioning = false;
+            art.showPlaybackStop();
+        }
+    };
+    const seek = () => {
+        if (sequence !== playerSwitchSequence || video.error) return;
+        if (!Number.isFinite(video.duration) || seconds >= video.duration ||
+            (expectedDuration && Math.abs(video.duration - expectedDuration) > 1)) return fail();
+        const ready = () => {
+            if (sequence !== playerSwitchSequence || video.error) return;
+            if (Math.abs(video.currentTime - seconds) > 0.1) return fail();
+            art._positioning = false;
+            art._syncTime();
+            updateSynchronizedLyrics(art.currentTime, true);
+            if (art.playRequested) void art.play();
+        };
+        if (seconds === video.currentTime && !video.seeking) return ready();
+        video.addEventListener('seeked', ready, {once:true});
+        try { video.currentTime = seconds; } catch { fail(); }
+    };
+    if (video.readyState >= 1) seek();
+    else video.addEventListener('loadedmetadata', seek, {once:true});
+}
+
+function initPlayer(media, index, options = {}) {
     accountPlaybackTime();
     currentIndex = index;
     const sequence = ++playerSwitchSequence;
@@ -922,7 +1103,7 @@ function initPlayer(media, index) {
     if (activeObjectUrl) nextPreload.objectUrl = null;
     discardNextPreload();
     const playbackUrl = activeObjectUrl || media.url;
-    resetPlaybackAccounting(media);
+    if (!options.preserveBusinessState) resetPlaybackAccounting(media);
     const lyricsLink = document.getElementById('lyricsLink');
 
     showSynchronizedLyrics([]);
@@ -936,11 +1117,17 @@ function initPlayer(media, index) {
 
     if (art) {
         art.notice.show = false;
+        art._positioning = false;
         if (art.url !== playbackUrl) art.url = playbackUrl;
         else if (art.video?.error) art.video.load();
-        else art.currentTime = 0;
+        else if (!options.seekSeconds) art.currentTime = 0;
         if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
         art.title = middleEllipsis(media.title, 54);
+        if (Number.isFinite(options.seekSeconds)) {
+            updateMediaSession(media);
+            playNativeFrom(options.seekSeconds, sequence, options.duration, options.autoplay);
+            return;
+        }
         Promise.resolve(art.play()).then(started => {
             if (started === false || sequence !== playerSwitchSequence) return;
             updateMediaSession(media);
@@ -954,18 +1141,22 @@ function initPlayer(media, index) {
         : FrontierVideoPlayer;
     art = new PlayerClass({
         container: '#artplayer',
+        video: options.video,
         url: playbackUrl,
         title: middleEllipsis(media.title, 54),
     });
     bindPlayerBusinessEvents();
     updateMediaSession(media);
-    void art.play();
+    if (Number.isFinite(options.seekSeconds)) playNativeFrom(options.seekSeconds, sequence, options.duration);
+    else void art.play();
 }
 
 function formatTime(seconds) {
-    const m = Math.floor(seconds / 60);
-    const s = Math.floor(seconds % 60);
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
+    const time = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+    const h = Math.floor(time / 3600);
+    const m = String(Math.floor(time / 60) % 60).padStart(2, '0');
+    const s = String(Math.floor(time % 60)).padStart(2, '0');
+    return h ? `${h}:${m}:${s}` : `${m}:${s}`;
 }
 
 function isGestureControl(target) {
@@ -1273,7 +1464,7 @@ function mediaIdentity(item) {
 function mediaSourceKey(item) {
     if (!item) return null;
     return JSON.stringify([mediaIdentity(item), item.media_id, item.url, item.type, item.size_bytes,
-        item.object_id, item.transport, item.source_identity_version]);
+        item.object_id, item.transport, item.source_identity_version, item.content_version]);
 }
 
 function showCatalogUnavailable() {
@@ -1281,18 +1472,21 @@ function showCatalogUnavailable() {
     document.getElementById('mediaList').textContent = 'Unable to load tracks. Reload the page to retry.';
 }
 
-function applyMediaCatalog(entries) {
+function applyMediaCatalog(entries, request) {
     if (window.FrontierPublicSession?.signal.aborted) return;
+    if (musicResume && musicResume !== request) return;
     if (!Array.isArray(entries)) return;
     if (entries.some(media => typeof media?.url !== 'string' || !media.url)) {
         showCatalogUnavailable();
         return;
     }
-    const selected = currentMediaList?.[currentIndex];
+    const selected = !request && currentMediaList?.[currentIndex];
     const selectedIdentity = mediaIdentity(selected);
     currentMediaList = entries;
     if (!entries.length) {
         if (art && selected) {
+            sampleMusic('switch');
+            heardTrack = null;
             ++playerSwitchSequence;
             art.pause();
             art.title = '';
@@ -1305,29 +1499,124 @@ function applyMediaCatalog(entries) {
             showSynchronizedLyrics([]);
             if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
         }
-        document.getElementById('mediaList').innerHTML = '<li style="padding:20px;color:#666;text-align:center;">该分类下暂无媒体数据</li>';
+        document.getElementById('mediaList').innerHTML = '<li class="catalog-state catalog-empty">该分类下暂无媒体数据</li>';
         return;
     }
     const matched = selectedIdentity
         ? entries.findIndex(item => mediaIdentity(item) === selectedIdentity)
         : -1;
-    const resume = !art && window.FrontierPublicSession?.takeResume();
-    const track = !art && window.FrontierPublicSession && new URLSearchParams(location.search).get('track');
-    const requested = entries.findIndex(item => resume?.track
+    const resume = !request && !art && window.FrontierPublicSession?.takeResume();
+    const track = !request && !art && window.FrontierPublicSession && new URLSearchParams(location.search).get('track');
+    const requested = request ? request.index : entries.findIndex(item => resume?.track
         ? mediaIdentity(item) === resume.track
         : track && [item.resource_id, item.media_id, item.media_path].includes(track));
     currentIndex = matched >= 0 ? matched : Math.max(0, requested);
     renderPlaylist();
+    if (request) {
+        const media = entries[currentIndex];
+        request.loading = true;
+        document.querySelector('.media-item.active')?.scrollIntoView({block:'nearest'});
+        initPlayer(media, currentIndex, {
+            video:request.video, seekSeconds:request.position.position_ms / 1000,
+            duration:request.position.duration_ms / 1000, totalBytes:media.size_bytes,
+            resume:request,
+        });
+        return;
+    }
     if (!art || mediaSourceKey(selected) !== mediaSourceKey(entries[currentIndex])) {
-        initPlayer(currentMediaList[currentIndex], currentIndex);
-        if (requested >= 0 && Number.isFinite(resume?.time) && resume.time > 0 && art?.video) {
-            const sequence = playerSwitchSequence;
-            art.video.addEventListener('canplay', () => {
-                if (sequence === playerSwitchSequence) art.currentTime = resume.time;
-            }, {once: true});
+        const refresh = Boolean(art && selected?.content_version);
+        if (refresh) {
+            sampleMusic('switch');
+            if (matched < 0 || selected.content_version !== entries[matched].content_version ||
+                !Number.isFinite(art.confirmedTime) || art.video.seeking) {
+                ++playerSwitchSequence;
+                art.pause();
+                art.url = '';
+                heardTrack = playbackState = null;
+                discardNextPreload();
+                if (activeObjectUrl) URL.revokeObjectURL(activeObjectUrl);
+                activeObjectUrl = null;
+                art.title = '';
+                document.querySelector('.media-item.active')?.classList.remove('active');
+                inlineLyricsRequest?.abort();
+                showSynchronizedLyrics([]);
+                if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+                art.notice.show = '当前曲目已更改，请重新选择';
+                return;
+            }
         }
+        const seekSeconds = requested >= 0 && Number.isFinite(resume?.time) && resume.time > 0
+            ? resume.time : refresh ? art.confirmedTime : undefined;
+        if (!art) beginMusic();
+        initPlayer(currentMediaList[currentIndex], currentIndex, {
+            seekSeconds, preserveBusinessState:refresh, autoplay:!refresh || art.playRequested,
+        });
     }
 }
+
+function finishMusicResume(error) {
+    const request = musicResume;
+    if (!request) return;
+    musicResume = null;
+    clearTimeout(request.timeout);
+    request.signal.removeEventListener('abort', request.abort);
+    if (!error) {
+        request.complete?.();
+        request.resolve();
+        return;
+    }
+    if (request.loading) {
+        ++playerSwitchSequence;
+        request.stop?.();
+        heardTrack = playbackState = null;
+        inlineLyricsRequest?.abort();
+        discardNextPreload();
+        art?.pause();
+        if (art) art.url = '';
+    }
+    request.reject(error);
+}
+
+// The dialog owns authentication and the click. Reuse its media element
+// in this document and wait for both play() and actual clock advancement.
+window.FrontierStartMusic = function ({record, signal, video}) {
+    if (musicResume) return musicResume.result;
+    const position = record?.position;
+    const config = window.frontierCloudPlayerCatalogConfig;
+    if (signal.aborted || PLAYER_KIND !== 'audio' || !config?.url || !record?.scope ||
+        record.scope !== window.FrontierPublicSession?.scope || !position?.resource_id ||
+        !position.content_version || !Number.isSafeInteger(position.position_ms) ||
+        !Number.isSafeInteger(position.duration_ms) || position.position_ms < 0 ||
+        position.position_ms >= position.duration_ms) {
+        return Promise.reject(new Error('No valid music position'));
+    }
+    const request = musicResume = {position, signal, video};
+    request.result = new Promise((resolve, reject) => Object.assign(request, {resolve, reject}));
+    request.abort = () => finishMusicResume(new DOMException('Resume cancelled', 'AbortError'));
+    signal.addEventListener('abort', request.abort, {once:true});
+    request.timeout = setTimeout(() => finishMusicResume(new Error('Music resume timeout')), 45000);
+    void (async () => {
+        bindPlayerPage();
+        const [fresh] = await Promise.all([
+            window.FrontierCatalogCache.fetch(config.url, config.cacheKey), window.publicMediaReady,
+        ]);
+        if (request !== musicResume) return;
+        const entries = fresh.entries;
+        const matches = entries.filter(media => mediaIdentity(media) === position.resource_id);
+        if (matches.length !== 1 || matches[0].type !== 'audio' ||
+            matches[0].content_version !== position.content_version ||
+            entries.some(media => typeof media?.url !== 'string' || !media.url) ||
+            record.scope !== window.FrontierPublicSession.scope || window.FrontierPublicSession.signal.aborted) {
+            throw new Error('Resume track unavailable');
+        }
+        request.index = entries.indexOf(matches[0]);
+        window.FrontierPublicSession.takeResume();
+        applyMediaCatalog(entries, request);
+    })().catch(error => {
+        if (request === musicResume) finishMusicResume(error);
+    });
+    return request.result;
+};
 
 async function loadPlayerCatalog() {
     const config = window.frontierCloudPlayerCatalogConfig;
@@ -1342,7 +1631,9 @@ async function loadPlayerCatalog() {
     }
 }
 
-window.addEventListener('DOMContentLoaded', () => {
+function bindPlayerPage() {
+    if (playerPageBound) return;
+    playerPageBound = true;
     const listContainer = document.getElementById('mediaList');
     // Delegation survives asynchronous catalog refreshes and strict script CSP.
     listContainer.addEventListener('click', event => {
@@ -1351,25 +1642,43 @@ window.addEventListener('DOMContentLoaded', () => {
         const index = Number(item.dataset.index);
         if (Number.isInteger(index) && index >= 0 && index < currentMediaList.length) selectMedia(index);
     });
-    listContainer.innerHTML = '<li style="padding:20px;color:#888;text-align:center;">正在加载媒体目录…</li>';
+    listContainer.innerHTML = '<li class="catalog-state">正在加载媒体目录…</li>';
     document.getElementById('lyricsLink')?.addEventListener('click', openFullscreenLyrics);
     document.getElementById('karaokeLink')?.addEventListener('click', openKaraoke);
     document.getElementById('fullscreenLyrics')?.addEventListener('click', closeFullscreenLyrics);
     initGestureControl();
     initKaraokeGesture();
     playbackReporter = setInterval(reportValidPlayback, 1000);
-    if (typeof currentMediaList !== 'undefined' && currentMediaList.length) {
-        applyMediaCatalog(currentMediaList);
-    }
     document.getElementById('personal-entry')?.addEventListener('click', () => {
         const track = currentMediaList[currentIndex];
-        if (art && track) window.FrontierPublicSession?.saveResume({track: mediaIdentity(track), time: art.currentTime});
+        if (art && track && !art.video.seeking && Number.isFinite(art.confirmedTime)) {
+            window.FrontierPublicSession?.saveResume({track: mediaIdentity(track), time: art.confirmedTime});
+        }
     });
+}
+
+window.FrontierInitPlayer = function () {
+    if (playerPageBound || musicResume || window.FrontierPublicSession?.signal.aborted) return;
+    bindPlayerPage();
+    if (typeof currentMediaList !== 'undefined' && currentMediaList.length) applyMediaCatalog(currentMediaList);
     void loadPlayerCatalog();
+};
+
+window.addEventListener('DOMContentLoaded', () => {
+    if (!window.FrontierPlayerDeferred) window.FrontierInitPlayer();
+});
+window.addEventListener('frontier-music-flush', () => sampleMusic('flush'));
+document.addEventListener?.('visibilitychange', () => {
+    if (document.hidden) {
+        musicResume?.abort();
+        sampleMusic('flush');
+    }
 });
 
 window.addEventListener('public-session-buffer-clear', discardNextPreload);
 window.addEventListener('public-session-ended', () => {
+    musicResume?.abort();
+    heardTrack = null;
     ++playerSwitchSequence;
     clearInterval(playbackReporter);
     stopLyricClock();
@@ -1384,6 +1693,8 @@ window.addEventListener('public-session-ended', () => {
 });
 
 window.addEventListener('pagehide', event => {
+    musicResume?.abort();
+    sampleMusic('flush');
     if (playbackReporter) clearInterval(playbackReporter);
     stopLyricClock();
     accountPlaybackTime();
@@ -1406,7 +1717,10 @@ window.addEventListener('resize', () => {
     sizeFullscreenLyrics();
 });
 
-function selectMedia(index) {
+function selectMedia(index, manual = true) {
+    musicResume?.abort();
+    sampleMusic('switch');
+    if (manual) beginMusic();
     void reportValidPlayback();
     const targetElement = document.querySelector(`.media-item[data-index="${index}"]`);
     const items = document.querySelectorAll('.media-item');
@@ -1420,7 +1734,7 @@ function selectMedia(index) {
 }
 
 window.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || !playerPageBound || musicResume || document.querySelector('dialog.music-resume[open]')) return;
     if (e.key === 'Escape' && !document.getElementById('fullscreenLyrics')?.classList.contains('hidden')) {
         e.preventDefault();
         closeFullscreenLyrics();
