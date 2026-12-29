@@ -183,7 +183,7 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; }
     border: 0;
     border-radius: .7rem;
 }
-:root:not([data-mode="off"]) #portal-stills::before {
+:root:not([data-mode="off"]):not([data-dinner]) #portal-stills::before {
     content: "";
     background: var(--still) center / cover no-repeat;
 }
@@ -217,7 +217,11 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; }
 #portal-scene canvas { opacity: 0; object-fit: cover; }
 #portal-scene canvas.painted { opacity: 1; }
 :root[data-dinner] #portal-scene img { object-fit: contain; }
-:root[data-dinner]:not([data-mode="off"]) #portal-stills::before { background-size: contain; background-position: center; }
+/* Leaving fullscreen can invalidate the composited scene layers during
+   resize. Paint the still on the document itself in presentation mode. */
+:root[data-dinner]:not([data-mode="off"]) {
+    background: var(--shade) var(--still) center / contain no-repeat;
+}
 :root:not([data-mode="off"]):not([data-dinner]) #portal-scene img,
 :root:not([data-mode="off"]):not([data-dinner]) #portal-stills::before {
     /* The wide camera's clip-space center is -0.37. Keep the still

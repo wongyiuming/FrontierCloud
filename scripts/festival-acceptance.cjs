@@ -185,8 +185,9 @@ function observePortal() {
         const panel = document.querySelector('#portal-panel, #portal .portal-status');
         const picture = document.getElementById('portal-stills');
         const scene = document.getElementById('portal-scene');
-        const posted = !!(picture?.clientWidth && picture.clientHeight &&
-            parseFloat(getComputedStyle(picture,'::before').width)>0);
+        const posted = root.hasAttribute('data-dinner') ?
+            getComputedStyle(root).backgroundImage !== 'none' :
+            !!(picture?.clientWidth && picture.clientHeight && parseFloat(getComputedStyle(picture,'::before').width)>0);
         const painted = !!scene?.querySelector('canvas.painted');
         const styled = !!getComputedStyle(root).getPropertyValue('--glass') &&
             (!panel || getComputedStyle(panel).backgroundImage !== 'none');
@@ -316,11 +317,11 @@ async function checkLiveEnable(page) {
 }
 
 async function run(){
-    const modes = ['--chunks','--display','--firefox','--freeze','--controls-only','--faults-only','--views-only'];
+    const modes = ['--chunks','--background','--display','--firefox','--freeze','--controls-only','--faults-only','--views-only'];
     assert(modes.filter(name=>process.argv.includes(name)).length<=1,'Select one acceptance suite');
     assert(!process.argv.includes('--extended') || process.argv.includes('--freeze'),'Use --extended with --freeze');
     fs.mkdirSync(destination,{recursive:true});
-    const tabs = process.argv.includes('--freeze') ? await nativeTabs() : null;
+    const tabs = (process.argv.includes('--freeze') || process.argv.includes('--background')) ? await nativeTabs() : null;
     const browser = tabs?.browser || (gecko ? await firefox.launch() :
         await chromium.launch({executablePath:process.env.EDGE || undefined,args:['--enable-unsafe-swiftshader']}));
     const origin = 'http://127.0.0.1:' + server.address().port;
@@ -377,8 +378,14 @@ async function run(){
             const poster = page.locator('#portal-stills');
             assert(await poster.isVisible());
             assert(await poster.evaluate(async el=>{
-                const value = getComputedStyle(el,'::before').backgroundImage;
-                const source = getComputedStyle(document.documentElement).getPropertyValue('--poster-'+document.documentElement.dataset.theme).trim();
+                const root = document.documentElement;
+                const dinner = root.hasAttribute('data-dinner');
+                const primary = getComputedStyle(root);
+                const still = getComputedStyle(el,'::before');
+                const value = dinner ? primary.backgroundImage : still.backgroundImage;
+                const source = primary.getPropertyValue('--poster-'+root.dataset.theme).trim();
+                if ((dinner ? still : primary).backgroundImage !== 'none') return false;
+                if (dinner && primary.backgroundSize !== 'contain') return false;
                 if (!value.startsWith('url("data:image/webp;base64,') || value!==source) return false;
                 const image = new Image();
                 image.src = value.slice(5,-2);
@@ -418,12 +425,19 @@ async function run(){
             assert.equal(overflow,false,'overflow in '+file);
             await page.screenshot({path:path.join(destination,file+'.png')});
         };
+        async function noPoster() {
+            assert(await page.locator('#portal-stills').evaluate(el=>
+                getComputedStyle(document.documentElement).backgroundImage==='none' &&
+                getComputedStyle(el,'::before').backgroundImage==='none'));
+            assert.equal(await scene.locator('img,canvas').count(),0);
+        }
         async function checkDisabled(kind,step='login') {
             activity = [];
             choose(false);
             await visit(step);
             await sleep(1550);
             assert.equal(await page.locator('html').getAttribute('data-mode'),'off');
+            await noPoster();
             const requests = await page.evaluate(()=>performance.getEntriesByType('resource').map(x=>new URL(x.name).pathname));
             assert.equal(requests.filter(x=>x.startsWith('/static/festival/')).length,0);
             assert.equal(await page.locator('canvas, #portal-tools button:visible').count(),0);
@@ -466,6 +480,84 @@ async function run(){
             }
             assert.deepEqual(errors,[]);
             record('chunks',{passed:true});
+            return;
+        }
+        if (process.argv.includes('--background')) {
+            // A fullscreen tab can lose its composited image layers during the
+            // browser's automatic resize back to the window on deactivation.
+            const other = await page.context().newPage();
+            const session = await page.context().newCDPSession(page);
+            await page.bringToFront();
+            await page.setViewportSize({width:1100,height:720});
+            await page.goto(origin+'/auth');
+            const frames = [];
+            session.on('Page.screencastFrame',event=>{
+                session.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(()=>{});
+                frames.push({at:Math.round(event.metadata.timestamp*1000),data:event.data});
+            });
+            for (const theme of ['christmas','spring']) {
+                choose(true);
+                await page.evaluate(value=>localStorage.setItem('portal.festival.theme',value),theme);
+                let release;
+                const blocked = new Promise(resolve=>{ release = resolve; });
+                let requested = false;
+                await page.route('**/static/festival/manifest.json?*',async route=>{
+                    requested = true;
+                    await blocked;
+                    await route.continue();
+                },{times:1});
+                await page.goto(origin+'/auth');
+                await page.locator('#username').waitFor();
+                await themed(theme);
+                await click('dinner');
+                await page.waitForFunction(()=>document.fullscreenElement);
+                for(let n=0;n<50&&!requested;n++)await sleep(100);
+                assert(requested,'Expected to enter presentation mode while the manifest was pending');
+                assert.equal(await scene.locator('img,canvas').count(),0);
+                await themed(theme);
+                release();
+                await page.locator('canvas.painted').waitFor();
+                await page.locator('html[data-scene-idle]').waitFor({state:'attached'});
+                frames.length = 0;
+                await session.send('Page.startScreencast',{format:'jpeg',quality:90,everyNthFrame:1});
+                await other.bringToFront();
+                await sleep(10000);
+                assert(await page.evaluate(()=>document.hidden && !document.fullscreenElement));
+                const trigger = Date.now();
+                await page.bringToFront();
+                assert(await page.evaluate(()=>!document.hidden));
+                const samples = await verifyMotion(page);
+                await sleep(3000);
+                await session.send('Page.stopScreencast');
+                const first = frames.find(f=>f.at>=trigger);
+                assert(first,'Expected a compositor frame after activation');
+                const range = await other.evaluate(async data=>{
+                    const image = new Image();
+                    image.src = 'data:image/jpeg;base64,'+data;
+                    await image.decode();
+                    const canvas = document.createElement('canvas');
+                    canvas.width = canvas.height = 64;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(image,0,0,64,64);
+                    const rgb = ctx.getImageData(5,12,25,34).data;
+                    const green = rgb.filter((_,i)=>i%4===1);
+                    return Math.max(...green)-Math.min(...green);
+                },first.data);
+                record('background-return-'+theme,{firstMs:first.at-trigger,range,samples,dom:await themed(theme)});
+                assert(range>10,'Flat background on fullscreen return');
+                await other.bringToFront();
+                choose(false);
+                await page.bringToFront();
+                await page.locator('html[data-mode=off]').waitFor();
+                await noPoster();
+                assert.equal(await page.locator('#portal-panel,input,dialog[open]').count(),0);
+                await click('dinner');
+                await page.locator('#username').waitFor();
+                await noPoster();
+            }
+            await session.detach();
+            assert.deepEqual(errors,[]);
+            record('background',{passed:true});
             return;
         }
         if (display) {
