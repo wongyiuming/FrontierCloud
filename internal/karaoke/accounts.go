@@ -47,6 +47,7 @@ type Service struct {
 	keyMu             sync.Mutex
 	nodes             store.NodeRepository
 	cache             Cache
+	sessionWrites     [256]sync.Mutex
 	recoverRecordings func(context.Context, string) error
 }
 
@@ -405,6 +406,9 @@ func (s *Service) Logout(ctx context.Context, user store.KaraokeUser, token stri
 	if s.cache == nil {
 		return unavailable()
 	}
+	lock := s.sessionWriteLock(token)
+	lock.Lock()
+	defer lock.Unlock()
 	if err := s.cache.Delete(ctx, SessionPrefix+hash(token)); err != nil {
 		return unavailable()
 	}

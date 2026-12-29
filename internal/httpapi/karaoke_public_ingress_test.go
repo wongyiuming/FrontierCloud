@@ -173,6 +173,7 @@ func TestKaraokeAccountAndRecordingTransportThroughTerminatedIngress(t *testing.
 		want int
 	}{
 		{"/api/v1/karaoke/account/status", http.StatusOK},
+		{"/api/v1/karaoke/account/listening-position", http.StatusUnauthorized},
 		{"/api/v1/karaoke/account/recordings", http.StatusUnauthorized},
 	} {
 		r := httptest.NewRequest(http.MethodGet, route.path, nil)
@@ -296,7 +297,7 @@ func TestKaraokeAccountThroughAuthenticatedPublicIngress(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &flow) != nil || flow.Step != "bind" || flow.Secret == "" || !strings.HasPrefix(flow.QR, "data:image/png;base64,") || cookies["__Host-karaoke_session"] != nil {
 		t.Fatal("first factor", w.Code)
 	}
-	for _, path := range []string{base + "/recordings", "/api/v1/media/catalog/categories?media_type=music", "/api/v1/media/stream?file_path=music%2Fartist%2Fsong.mp3", "/api/v1/karaoke/context?media=private"} {
+	for _, path := range []string{base + "/recordings", base + "/listening-position", "/api/v1/media/catalog/categories?media_type=music", "/api/v1/media/stream?file_path=music%2Fartist%2Fsong.mp3", "/api/v1/karaoke/context?media=private"} {
 		if resp := call("GET", path, "", false); resp.Code != 401 || resp.Header().Get("Location") != "" || resp.Header().Get("ETag") != "" {
 			t.Fatal("partial session", path, resp.Code)
 		}
@@ -313,6 +314,13 @@ func TestKaraokeAccountThroughAuthenticatedPublicIngress(t *testing.T) {
 	w = call(http.MethodGet, "/api/v1/karaoke/account/status", "", false)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"authenticated":true`) {
 		t.Fatalf("status: %d %s", w.Code, w.Body.String())
+	}
+	w = call(http.MethodGet, base+"/listening-position", "", false)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"position":null`) || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+		t.Fatalf("listening position: %d", w.Code)
+	}
+	if call(http.MethodPost, base+"/listening-position", "{}", false).Code != 403 || call(http.MethodPost, base+"/listening-position", "{}", true).Code != 400 {
+		t.Fatal("listening position write proof or body not checked")
 	}
 	w = call(http.MethodGet, "/api/v1/karaoke/account/recordings", "", false)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"items"`) {

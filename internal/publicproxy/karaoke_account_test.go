@@ -96,6 +96,26 @@ func TestKaraokeAccountProxyAuthenticatesAndFiltersCredentials(t *testing.T) {
 	}
 }
 
+func TestListeningPositionProxy(t *testing.T) {
+	const path = accountPrefix + "listening-position"
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		if !Eligible(incoming(method, path, nil)) || !requestCookie(method, path, "__Host-karaoke_session") ||
+			requestCookie(method, path, "__Host-karaoke_csrf") != (method == http.MethodPost) ||
+			requestCookie(method, path, "__Host-karaoke_flow") || requestCookie(method, path, "admin") ||
+			responseCookie(path, "__Host-karaoke_session") || responseCookie(path, "__Host-karaoke_csrf") {
+			t.Fatalf("%s must use only the public session and write proof", method)
+		}
+	}
+	if Eligible(incoming(http.MethodDelete, path, nil)) || Eligible(incoming(http.MethodGet, path+"/other", nil)) {
+		t.Fatal("unreviewed position route eligible")
+	}
+	for _, file := range []string{"js/music-progress.js", "js/music-resume.js", "css/music-resume.css", "js/player-layout.js"} {
+		if !Eligible(incoming(http.MethodGet, "/static/"+file+"?v=abcdef0123456789", nil)) {
+			t.Errorf("missing public playback asset %s", file)
+		}
+	}
+}
+
 func TestKaraokeCaptchaPathAndSignedAccountHeaders(t *testing.T) {
 	good := "/api/v1/karaoke/account/captcha/" + strings.Repeat("a", 32)
 	if !Eligible(incoming(http.MethodGet, good, nil)) {
