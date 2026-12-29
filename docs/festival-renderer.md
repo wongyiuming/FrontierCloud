@@ -18,8 +18,13 @@ checks the local preference `portal.festival.theme`. Only `christmas` and
 Selecting another theme decodes its matching still before updating the
 scene and controls. The preference cannot enable or disable the site setting.
 
-On login, registration or account pages, the display button requests
-fullscreen in the click handler. If the browser refuses, the scene fills the
+On login, registration or account pages, the display button removes the
+private panel immediately. The browser can retain the previous form in
+its compositor across animation callbacks. Request fullscreen only after
+the Element Timing API reports a paint of the new return label. Leaving
+display mode, hiding the controls or page, or losing the enabled state
+cancels the pending request. If paint confirmation is unavailable or the
+browser refuses fullscreen, the scene fills the
 viewport. A pending security step can suppress this button. There is no
 sound, media request or user-identifying scene state. Move the pointer, tap
 or use a key to reveal controls after three seconds of inactivity. Pause,
@@ -28,6 +33,11 @@ waking them with Enter or Space cannot activate the return button. Escape leaves
 browser fullscreen. The private form stays removed until the operator
 chooses to return and the portal checks the session again. On a display
 connected to a projector, disconnect it before returning to the portal.
+
+In display mode the document background owns the embedded theme poster.
+This keeps the poster visible when leaving fullscreen resizes the viewport
+and invalidates the scene layers. The regular form layout uses its own
+cropped poster instead. Turning the renderer off clears both backgrounds.
 
 ### First frame and authority
 
@@ -313,6 +323,7 @@ node scripts/festival-acceptance.cjs .cache/scene/evidence
 node scripts/festival-acceptance.cjs .cache/scene/evidence --display
 node scripts/festival-acceptance.cjs .cache/scene/firefox --firefox
 node scripts/festival-acceptance.cjs .cache/scene/freeze --freeze
+node scripts/festival-acceptance.cjs .cache/scene/background --background
 node scripts/festival-acceptance.cjs .cache/scene/extended --freeze --extended
 node scripts/festival-browser.cjs .cache/scene/soak christmas 3670
 node scripts/festival-browser.cjs .cache/scene/soak spring 3670
@@ -342,6 +353,11 @@ switch every four samples with a three second interval and request garbage
 collection between switches to distinguish unreachable DOM objects from
 retained state. The Firefox command checks the native fallback, controls,
 typing, reduced motion and both disabled cache states.
+
+The `--background` command exercises both display themes with delayed assets,
+fullscreen, a real tab switch and an explicit site shutdown of the renderer.
+It checks the first sampled compositor image on return and looks for new
+animated frames. Capture gaps and physical screens need independent review.
 
 The `--freeze` command switches tabs and forces Chromium's lifecycle state
 through its debugging protocol. It checks for hidden, freeze and resume

@@ -110,7 +110,7 @@ for (const kind of ['audio', 'video']) {
             activeObjectUrl = 'blob:fixture';
             session = Object.assign(Object.create(ContinuousAudioSession.prototype), {
                 objectUrl:activeObjectUrl, activeSegment:segments[0], segments,
-                preloadNext() {}, ensureLookahead:async () => {}, pruneBeforeActive() {},
+                preloadNext() {}, ensureLookahead:async () => {}, async pruneBeforeActive() {},
             });
         };
         window.frontierCloudContinuousAudio = {`));

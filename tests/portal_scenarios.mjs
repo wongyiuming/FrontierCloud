@@ -67,6 +67,7 @@ export async function checkUHD(page, origin, {account, paths, evidence, PNG}) {
         await control('dinner').click();
         await page.waitForSelector('html[data-dinner]', {state:'attached'});
         assert.equal(await page.locator('#portal *').count(), 0);
+        await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
         await page.mouse.move(1900, 2100);
         assert.equal(await control('quality').count(), 0);
         await page.mouse.move(2000, 2000);
