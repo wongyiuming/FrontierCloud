@@ -2,7 +2,24 @@
 import ipaddress
 import pathlib
 import re
+import time
 import urllib.parse
+
+
+def wait_for_target(page, ready, *, timeout=30000):
+    """Dismiss a new visit's optional resume offer within the page's readiness deadline."""
+    deadline = time.monotonic() + timeout / 1000
+    close = 'dialog.music-resume[open] .resume-close'
+
+    def remaining():
+        return max(1, int((deadline - time.monotonic()) * 1000))
+
+    result = page.wait_for_function(
+        f"""() => document.querySelector('{close}') ? 'offer' : ({ready})() && 'ready'""",
+        timeout=remaining())
+    if result.json_value() == 'offer':
+        page.locator(close).click(timeout=remaining())
+        page.wait_for_function(ready, timeout=remaining())
 
 
 def isolated_origin(value):

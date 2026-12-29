@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 from browser_public_account import check_sign_out, sign_in
 
 from media_native_browser import exercise_lyrics_and_karaoke
-from media_browser_helpers import choose_files, delete_file, post, stream_path
+from media_browser_helpers import choose_files, delete_file, post, stream_path, wait_for_target
 
 
 def download(admin, guest, paths):
@@ -110,7 +110,7 @@ def check_portal_assets(admin, browser, base):
 def check_video(admin, context, base):
     page = context.new_page()
     page.goto(base + '/api/v1/media/video/category?path=vido%2Fplain-video', wait_until='domcontentloaded')
-    page.wait_for_function('() => art && art.video.currentTime > 0.05')
+    page.wait_for_function('() => typeof art !== "undefined" && art && art.video.currentTime > 0.05')
     assert page.evaluate("new URL(art.video.src).pathname === '/api/v1/media/stream' && !art.video.error")
     page.evaluate('art.currentTime=4')
     page.wait_for_function('() => art.currentTime >= 4 && art.currentTime < 6')
@@ -120,7 +120,7 @@ def check_video(admin, context, base):
     result = post(admin, 'directory/rename', {'path': 'vido/plain-video', 'new_name': 'renamed-video'})
     assert result['new_path'] == 'vido/renamed-video'
     page.goto(base + '/api/v1/media/video/category?path=vido%2Frenamed-video', wait_until='domcontentloaded')
-    page.wait_for_function('() => art && art.video.currentTime > 0.05')
+    page.wait_for_function('() => typeof art !== "undefined" && art && art.video.currentTime > 0.05')
     after = page.evaluate('currentMediaList[0]')
     assert after['media_path'] == 'vido/renamed-video/clip.mp4' and stream_path(after)
     assert after['media_id'] == before['media_id'] and after.get('resource_id') == before.get('resource_id')
@@ -137,7 +137,7 @@ def check_audio(context, args, expected):
     player = context.new_page()
     player.goto(args.base_url + '/api/v1/media/music/category?path=music%2Fplain-fixture',
                 wait_until='domcontentloaded')
-    player.wait_for_function('() => art && art.currentTime > 0.05 && window.frontierCloudContinuousAudio?.status().active_segment')
+    player.wait_for_function('() => typeof art !== "undefined" && art && art.currentTime > 0.05 && window.frontierCloudContinuousAudio?.status().active_segment')
     entries = player.evaluate('currentMediaList')
     assert all(stream_path(item) for item in entries)
     first = entries[0]
@@ -172,7 +172,8 @@ def check_lyrics(context, base, first):
     page.wait_for_function("() => document.getElementById('lyricsBoard').textContent.includes('同步歌词第一行')")
     assert page.evaluate('window.cspViolations') == []
     page.goto(base + '/karaoke/?' + urlencode({'media': first['karaoke_id']}), wait_until='domcontentloaded')
-    page.wait_for_function("() => state.ready && state.lyrics.some(entry=>entry.text==='同步歌词第一行')")
+    wait_for_target(page, """() => typeof state !== 'undefined' && state.ready &&
+        state.lyrics.some(entry=>entry.text==='同步歌词第一行')""")
     assert page.evaluate("new URL(state.context.stream_url, location.href).pathname === '/api/v1/karaoke/stream'")
     context.grant_permissions(['microphone'], origin=base)
     page.locator('#record').click()

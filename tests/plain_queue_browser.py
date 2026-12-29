@@ -14,7 +14,7 @@ from playwright.sync_api import sync_playwright
 
 from browser_public_account import sign_in
 from media_native_browser import regular
-from media_browser_helpers import choose_files, delete_file, isolated_origin, stream_path
+from media_browser_helpers import choose_files, delete_file, isolated_origin, stream_path, wait_for_target
 
 AUDIO_CACHE_BYTES = 32 * 1024 * 1024
 
@@ -201,6 +201,8 @@ def run(args):
                 try:
                     response = view.goto(address, wait_until='domcontentloaded')
                     assert response and response.status == 200 and view.url == address, 'category discovery unavailable'
+                    wait_for_target(view, """() => window.frontierCloudCatalogConfig
+                        ? document.querySelector('a.card') : window.frontierCloudPlayerCatalogConfig""")
                     return view.evaluate("""({parent,name,folder})=>{
                         const cards=[...document.querySelectorAll('a.card')];
                         // With the only album hidden, the parent renders its own player.

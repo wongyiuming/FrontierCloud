@@ -6,6 +6,7 @@ import pathlib
 import tempfile
 from playwright.sync_api import sync_playwright
 from admin_focus_browser import verify_live_navigation
+from browser_public_account import sign_in
 from media_browser_helpers import choose_files, selected_targets
 
 parser = argparse.ArgumentParser()
@@ -130,7 +131,17 @@ with sync_playwright() as driver:
     assert names(page) == ['a.mp3', 'c.mp3', 'b.mp3', 'd.mp3']
     order = call(page, 'priority-order?scope=music/drag&kind=media')
     assert [(i['path'].split('/')[-1], i['preference']) for i in order['items']] == [('a.mp3', 101), ('c.mp3', 101), ('b.mp3', 100), ('d.mp3', 99)]
-    public_order = page.evaluate('''async () => (await api('/api/v1/media/catalog/media?media_type=music&path=music/drag&playback_session_id=20512c3b-5340-4185-b76d-20402279482a')).entries.map(item=>item.media_path.split('/').pop())''')
+    catalog = (args.base_url + '/api/v1/media/catalog/media?media_type=music&path=music/drag'
+               '&playback_session_id=20512c3b-5340-4185-b76d-20402279482a')
+    assert context.request.get(catalog, max_redirects=0).status == 401
+    visitor = browser.new_context()
+    try:
+        sign_in(visitor, args.base_url)
+        response = visitor.request.get(catalog, max_redirects=0)
+        assert response.status == 200
+        public_order = [item['media_path'].split('/')[-1] for item in response.json()['entries']]
+    finally:
+        visitor.close()
     assert public_order == ['a.mp3', 'c.mp3', 'b.mp3', 'd.mp3']
     page.reload()
     page.wait_for_function('() => !!window.FrontierPriorityDrag')

@@ -71,11 +71,18 @@ def sign_in(context, base, *, deletion_proof=None):
         page.close()
 
 
+def open_account(page):
+    # A new visit can offer the previous track after rendering the profile.
+    close = page.locator('dialog.music-resume[open] .resume-close')
+    page.add_locator_handler(close, lambda: close.click(), times=1)
+    page.goto(BASE + '/account', wait_until='domcontentloaded')
+
+
 def check_deletion(context, proof):
     """Verify the first public edge response for each distinct user action."""
     page = context.new_page()
     try:
-        page.goto(BASE + '/account', wait_until='domcontentloaded')
+        open_account(page)
         click = lambda text: page.get_by_role('button', name=text, exact=True).click()
         click('注销账号')
         click('取消')
@@ -123,7 +130,7 @@ def check_sign_out(browser, context, cookies, path):
     try:
         second.add_cookies(cookies)
         assert second.request.get(ACCOUNT + '/profile', max_redirects=0).status == 200
-        page.goto(BASE + '/account', wait_until='domcontentloaded')
+        open_account(page)
         page.get_by_role('button', name='退出登录', exact=True).click()
         page.get_by_role('button', name='确认退出登录', exact=True).click()
         page.wait_for_url(BASE + '/api/v1/media')
