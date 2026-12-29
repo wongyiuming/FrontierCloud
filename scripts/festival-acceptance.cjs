@@ -37,6 +37,7 @@ const assets = {
     MUSIC_RESUME_JS_URL:'/static/js/music-resume.js', MUSIC_RESUME_CSS_URL:'/static/css/music-resume.css',
 };
 let enabled = true, revision = 1, preparing = false, stage = 'login', fault = '', activity = [], pending, decline;
+let cutBefore = '';
 function choose(next) {
     if (next !== enabled) revision++;
     enabled = next;
@@ -85,6 +86,13 @@ function portal(response,theme=new Date().getMonth()===11?'christmas':'spring') 
     response.setHeader('Referrer-Policy','no-referrer');
     response.setHeader('X-Fc-Portal','2');
     response.setHeader('Content-Type','text/html; charset=utf-8');
+    if (cutBefore) {
+        const split = html.indexOf(cutBefore);
+        assert(split > 0, 'Missing chunk boundary '+cutBefore);
+        response.write(html.slice(0,split));
+        setTimeout(()=>response.end(html.slice(split)),650);
+        return;
+    }
     response.end(html);
 }
 const log = [];
@@ -308,7 +316,7 @@ async function checkLiveEnable(page) {
 }
 
 async function run(){
-    const modes = ['--display','--firefox','--freeze','--controls-only','--faults-only','--views-only'];
+    const modes = ['--chunks','--display','--firefox','--freeze','--controls-only','--faults-only','--views-only'];
     assert(modes.filter(name=>process.argv.includes(name)).length<=1,'Select one acceptance suite');
     assert(!process.argv.includes('--extended') || process.argv.includes('--freeze'),'Use --extended with --freeze');
     fs.mkdirSync(destination,{recursive:true});
@@ -432,6 +440,34 @@ async function run(){
             }
         }
         record('environment',{engine:gecko?'firefox':'chromium',browser:browser.version(),inputs:'synthetic',manifest:digest(manifest)});
+        if (process.argv.includes('--chunks')) {
+            // A parser yield just after <body> can paint the solid page color.
+            // A later yield can expose an incomplete card despite a valid poster.
+            await page.emulateMedia({reducedMotion:'reduce'});
+            await page.goto(origin+'/auth');
+            for (const theme of ['christmas','spring']) {
+                await page.evaluate(value=>localStorage.setItem('portal.festival.theme',value),theme);
+                for (const boundary of ['<body>', '<div id="portal-stills"', '<div id="portal-scene"',
+                    '<main id="portal"', '<h1 id="portal-title"']) {
+                    cutBefore = boundary;
+                    await page.goto(origin+'/auth');
+                    await page.waitForFunction(()=>performance.getEntriesByName('first-contentful-paint').length>0);
+                    const timing = await page.evaluate(()=>({
+                        first:performance.getEntriesByName('first-paint')[0].startTime,
+                        content:performance.getEntriesByName('first-contentful-paint')[0].startTime,
+                        responseEnd:performance.getEntriesByType('navigation')[0].responseEnd
+                    }));
+                    record('chunked-login',{theme,boundary,...timing});
+                    assert.equal(timing.first,timing.content,'Paint before content at '+boundary);
+                    assert(timing.first>=timing.responseEnd,'Paint before the last chunk at '+boundary);
+                    assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
+                    assert(await page.locator('#username').isEditable());
+                }
+            }
+            assert.deepEqual(errors,[]);
+            record('chunks',{passed:true});
+            return;
+        }
         if (display) {
             // Open directly at each display size. A slow software compositor can
             // still be showing the previous size during the resize stress test.

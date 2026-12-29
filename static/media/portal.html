@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="referrer" content="no-referrer">
+  <!-- Keep streamed HTML from painting a partial scene or card. -->
+  <link rel="expect" href="#portal-ready-anchor" blocking="render">
   <title>前沿娱乐</title>
   <style nonce="{{PORTAL_NONCE}}">
     :root {
@@ -56,6 +58,7 @@
       <noscript>请启用 JavaScript 后刷新，或<a href="/api/v1/media">返回首页</a>。</noscript>
     </section>
   </main>
+  <span id="portal-ready-anchor" hidden></span>
   <script>{{PORTAL_SHELL}}</script>
 </body>
 </html>
