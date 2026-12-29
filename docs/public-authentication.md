@@ -58,6 +58,14 @@ recordings and zero charged bytes. The startup sweep retries incomplete
 work and repeats every 30 seconds. Preserve inconsistent inventory for
 reconciliation with a verified backup. Never clear a quota to force deletion.
 
+After physical cleanup the follower keeps a `deleted` ownership row to
+reject replay of an old upload ticket. For new deletions the same transaction
+that releases charged or reserved bytes replaces the original filename with
+the recording ID plus `.bin`, sets a generic content type and clears the
+length, digest, title and lyrics. This applies to both Direct and Relay
+storage. Earlier tombstones are unchanged. Check the owner inventory,
+accounting and deletion audit separately when verifying an upgrade.
+
 Writes require the matching origin and a single `X-Karaoke-CSRF` header.
 Use the value from the flow for pre-session writes. For full-session writes
 use the paired `__Host-karaoke_csrf` cookie. HTTPS session and flow cookies

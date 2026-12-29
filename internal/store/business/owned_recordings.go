@@ -263,9 +263,12 @@ func (r *Repository) completeOwnedRecordingDeletion(ctx context.Context, q query
 	if _, e = q.ExecContext(ctx, "UPDATE cluster_storage_members SET "+column+"="+column+"-?,physical_free_bytes=?,updated_at=? WHERE member_id=?", v.Bytes, free, now, n.ID); e != nil {
 		return e
 	}
-	// Keep an ownership tombstone. A still-valid upload capability must not
-	// recreate a recording whose physical deletion was already acknowledged.
-	if _, e = q.ExecContext(ctx, "UPDATE karaoke_recordings SET state='deleted',lyrics='[]',updated_at=? WHERE recording_id=?", now, id); e != nil {
+	// Keep the same ownership tombstone as an unused ticket to deny replay.
+	// The original filename can contain both the song title and username.
+	if _, e = q.ExecContext(ctx, `UPDATE karaoke_recordings
+		SET state='deleted',filename=recording_id||'.bin',content_type='application/octet-stream',
+		    size_bytes=0,sha256=NULL,title='',lyrics='[]',updated_at=?
+		WHERE recording_id=?`, now, id); e != nil {
 		return e
 	}
 	detail := map[string]any{"recording_id": id, "user_id": user, "size_bytes": v.Bytes}

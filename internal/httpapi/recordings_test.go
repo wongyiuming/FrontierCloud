@@ -241,8 +241,12 @@ func TestRecordingClusterPrimaryDirectRelayRangeFinalizeOfflineDeleteAndTokenRep
 			}
 			if site.follower != nil {
 				tombstone, e := site.follower.db.Recordings().Recording(ctx, ticket.ID)
-				if e != nil || tombstone.State != "deleted" {
-					t.Fatal(tombstone, e)
+				if e != nil || tombstone == nil || tombstone.State != "deleted" || tombstone.UserID != u.ID {
+					t.Fatal("missing recording ownership tombstone", e)
+				}
+				if tombstone.Filename != ticket.ID+".bin" || tombstone.ContentType != "application/octet-stream" ||
+					tombstone.Bytes != 0 || tombstone.SHA256 != nil || tombstone.Title != "" || len(tombstone.Lyrics) != 0 {
+					t.Fatal("follower retained recording metadata")
 				}
 				if site.name == "direct" {
 					r := httptest.NewRequest("PUT", ticket.URL, bytes.NewReader(data))
