@@ -256,12 +256,17 @@
             credentials:'same-origin', redirect:'error', cache:'no-store',
         });
         if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) throw new Error();
-        const source = new DOMParser().parseFromString(await response.text(), 'text/html');
+        // Parse in a template's inert owner document. Some browsers process
+        // even a detached DOMParser document's styles against the portal CSP.
+        const source = document.createElement('template').content.ownerDocument.createElement('html');
+        source.innerHTML = await response.text();
+        const head = source.querySelector(':scope > head');
+        const body = source.querySelector(':scope > body');
         const meta = source.querySelector(scopeTag);
-        if (!live(task) || signal.aborted || meta?.content !== task.scope || !source.body.classList.contains('audio-player-page')) {
+        if (!live(task) || signal.aborted || meta?.content !== task.scope || !body?.classList.contains('audio-player-page')) {
             throw new Error();
         }
-        const config = JSON.parse(source.getElementById('player-config').textContent);
+        const config = JSON.parse(body.querySelector('#player-config').textContent);
         const catalog = new URL(config.url, location.href);
         if (catalog.origin !== location.origin || catalog.pathname !== home + '/catalog/media' ||
             catalog.searchParams.get('path') !== p.path || catalog.searchParams.get('media_type') !== 'music' ||
@@ -304,8 +309,8 @@
         const reuse = document.body.classList.contains('audio-player-page');
         if (!mounted) {
             const controls = ['a#personal-entry', 'div#playerSection', 'div#playerSidebar', 'section#fullscreenLyrics']
-                .map(selector => source.body.querySelector(':scope > ' + selector));
-            const urls = [...source.head.querySelectorAll('link[rel=stylesheet]')].map(link => link.getAttribute('href'));
+                .map(selector => body.querySelector(':scope > ' + selector));
+            const urls = [...head.querySelectorAll('link[rel=stylesheet]')].map(link => link.getAttribute('href'));
             const styles = ['player','lyrics-window'].map(name => urls.find(href => asset(href, '/static/css/' + name + '.css')));
             const excluded = 'script,style,link,meta,iframe,object,embed,[nonce],[style]';
             if (!reuse && (styles.some(href => !href) ||
@@ -337,7 +342,7 @@
         if (back) document.querySelector('a.back-btn').setAttribute('href', back.getAttribute('href'));
         const label = document.getElementById('playerDirectoryLabel');
         if (label) label.textContent = p.path.split('/').slice(1).join('/');
-        document.title = source.title;
+        document.title = head.querySelector('title').textContent;
         Object.assign(window, {
             PLAYER_KIND:'audio', PAGE_TITLE:document.title, currentMediaList:[], FrontierPlayerDeferred:true,
             frontierCloudPlayerCatalogConfig:config, playbackSessionId:catalog.searchParams.get('playback_session_id'),
