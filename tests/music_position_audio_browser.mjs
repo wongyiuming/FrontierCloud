@@ -17,7 +17,7 @@ const durationMs = 275000;
 // A decoder that loses even a few MPEG frames on seek can cross the
 // requested second despite a perfectly positioned HTML media clock.
 const rollover = process.env.FC_AUDIO_ROLLOVER === '1';
-const positions = rollover ? [137980, 188980, 42980] : [137420, 188600, 42300];
+const positions = rollover ? [137980, 188980, 42980, 137000, 188001, 42005] : [137420, 188600, 42300];
 const files = new Map();
 let entries, starts;
 const server = createServer((req, res) => {

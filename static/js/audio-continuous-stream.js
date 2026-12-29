@@ -318,6 +318,9 @@
         return true;
     }
 
+    const MPEG1_RATES = [44100, 48000, 32000];
+    const MPEG1_KBPS = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0];
+
     function estimateMp3Duration(bytes, contentLength, requireIndex = false) {
         if (!(bytes instanceof Uint8Array) || bytes.length < 4) return 0;
         const start = Math.min(id3v2Size(bytes), bytes.length - 4);
@@ -347,9 +350,9 @@
         const hasCrc = (byte1 & 0x01) === 0;
         const mpeg1 = version === 3;
         const bitrateTable = mpeg1
-            ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0]
+            ? MPEG1_KBPS
             : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0];
-        const baseRates = [44100, 48000, 32000];
+        const baseRates = MPEG1_RATES;
         const sampleRate = version === 3 ? baseRates[sampleIndex]
             : version === 2 ? baseRates[sampleIndex] / 2
                 : baseRates[sampleIndex] / 4;
@@ -434,8 +437,8 @@
         const start = {...seek, localOffset:0, rangeStart:0};
         if (!bytes || !(seek.duration > 0) || !(seek.totalBytes > 0)) return start;
         const hint = seekRangePlan(seek.seekSeconds, seek.totalBytes, seek.duration);
-        const rates = [44100, 48000, 32000];
-        const high = [0,32,40,48,56,64,80,96,112,128,160,192,224,256,320];
+        const rates = MPEG1_RATES;
+        const high = MPEG1_KBPS;
         const low = [0,8,16,24,32,40,48,56,64,80,96,112,128,144,160];
         let offset = id3v2Size(bytes), time = 0;
         while (offset < hint.rangeStart && time < hint.localOffset && time < seek.seekSeconds - 0.5) {
@@ -450,6 +453,97 @@
         }
         if (!(time > 0) || offset >= bytes.length) return start;
         return {...seek, rangeStart:offset, localOffset:time};
+    }
+
+    // The LAME extension follows the optional Xing fields. Its first
+    // 12-bit gapless value is the encoder delay in PCM samples.
+    function encoderDelay(frame, side) {
+        if (!asciiAt(frame, side, 'Xing') && !asciiAt(frame, side, 'Info')) return 0;
+        const flags = readUint32(frame, side + 4);
+        if (flags & ~15) return 0;
+        const tag = side + 8 + (flags & 1 ? 4 : 0) + (flags & 2 ? 4 : 0)
+            + (flags & 4 ? 100 : 0) + (flags & 8 ? 4 : 0);
+        if (tag + 24 > frame.length || !(asciiAt(frame, tag, 'LAME') || asciiAt(frame, tag, 'Lavc'))) return 0;
+        const delay = frame[tag + 21] * 16 + (frame[tag + 22] >>> 4);
+        return delay === 4095 ? 0 : delay;
+    }
+
+    // An MSE seek resets the MP3 decoder. MPEG-1 Layer III frames can
+    // point back into 511 bytes of earlier main data. Make the packet at
+    // the seek (and its neighbors for timestamp rounding) independent.
+    // Preserve every coded sample and the suffix referenced by the next
+    // packet. Only the temporary decoder input changes, never cached bytes.
+    class ResumeFrames {
+        constructor(seconds) {
+            this.seconds = seconds;
+            this.index = 0;
+            this.tail = new Uint8Array(0);
+            this.history = new Uint8Array(511);
+            this.filled = 0;
+        }
+
+        independent(frame, side, next) {
+            const back = frame[4] * 2 + (frame[5] >>> 7);
+            if (!back || back > this.filled || next > back + frame.length - side) return frame;
+            const padding = (frame[2] >>> 1) & 1;
+            const size = kbps => Math.floor(144000 * kbps / this.rate) + padding;
+            const code = MPEG1_KBPS.findIndex(kbps => size(kbps) >= back + frame.length);
+            if (code < 0) return frame;
+            const main = concatChunks([this.history.subarray(511 - back), frame.subarray(side)], back + frame.length - side);
+            const out = new Uint8Array(size(MPEG1_KBPS[code]));
+            out.set(frame.subarray(0, side));
+            out[2] = (code << 4) | (frame[2] & 15);
+            out[4] = 0;
+            out[5] &= 127;
+            out.set(main.subarray(0, main.length - next), side);
+            out.set(main.subarray(main.length - next), out.length - next);
+            return out;
+        }
+
+        prepare(chunk, final) {
+            if (this.done) return chunk;
+            const data = this.tail.length ? concatChunks([this.tail, chunk], this.tail.length + chunk.length) : chunk;
+            this.tail = new Uint8Array(0);
+            let offset = this.index ? 0 : id3v2Size(data);
+            let from = 0;
+            const pieces = [];
+            while (offset + 4 <= data.length) {
+                const header = data[offset + 2];
+                const rate = MPEG1_RATES[(header >>> 2) & 3];
+                const kbps = MPEG1_KBPS[header >>> 4];
+                // Leave protected, free-format and unsupported packets intact.
+                if (data[offset] !== 255 || data[offset + 1] !== 251 || !rate || !kbps ||
+                    (this.rate && this.rate !== rate)) { this.done = true; break; }
+                const side = (data[offset + 3] >>> 6) === 3 ? 21 : 36;
+                const end = offset + Math.floor(144000 * kbps / rate) + ((header >>> 1) & 1);
+                if (end + 6 > data.length) break;
+                const frame = data.subarray(offset, end);
+                if (!this.index) {
+                    this.rate = rate;
+                    this.delay = encoderDelay(frame, side);
+                    this.target = Math.floor((this.seconds * rate + this.delay) / 1152);
+                }
+                if (this.index >= this.target - 1 && data[end] === 255 && data[end + 1] === 251) {
+                    const next = data[end + 4] * 2 + (data[end + 5] >>> 7);
+                    pieces.push(data.subarray(from, offset), this.independent(frame, side, next));
+                    from = end;
+                }
+                // Even at 32 kb/s and 48 kHz a frame holds at least 60
+                // payload bytes. Nine preceding frames fill the reservoir.
+                if (this.index >= this.target - 10) {
+                    const n = Math.min(511, frame.length - side);
+                    this.history.copyWithin(0, n);
+                    this.history.set(frame.subarray(frame.length - n), 511 - n);
+                    this.filled = Math.min(511, this.filled + n);
+                }
+                offset = end;
+                if (++this.index > this.target + 1) { this.done = true; break; }
+            }
+            if (final || offset > data.length) this.done = true;
+            if (!this.done) this.tail = data.slice(offset);
+            pieces.push(data.subarray(from, this.done ? data.length : offset));
+            return concatChunks(pieces, pieces.reduce((sum, part) => sum + part.length, 0));
+        }
     }
 
     class ContinuousAudioSession {
@@ -626,6 +720,10 @@
                 segment.pendingSeekLocal = segment.pendingSeekGlobal = null;
                 const ready = () => {
                     if (this.closed || session !== this || this.activeSegment !== segment) return;
+                    if (video.seeking) {
+                        video.addEventListener('seeked', ready, {once:true, signal:this.fetchController.signal});
+                        return;
+                    }
                     if (this.resume && Math.abs(video.currentTime - target) > 0.1) {
                         finishMusicResume(new Error('Decoder did not reach the resume position'));
                         return;
@@ -913,9 +1011,10 @@
             let undecodedBytes = 0;
             let decodedEnd = start;
 
-            const flush = async () => {
-                if (!pendingBytes) return;
-                const merged = concatChunks(pending, pendingBytes);
+            const frames = this.resume && seek && !seek.rangeStart ? new ResumeFrames(seek.seekSeconds) : null;
+            const flush = async (final = false) => {
+                if (!pendingBytes && !(final && frames?.tail.length)) return;
+                let merged = concatChunks(pending, pendingBytes);
                 pending = [];
                 pendingBytes = 0;
                 pendingSince = 0;
@@ -932,7 +1031,17 @@
                         }
                     }
                 }
-                await this.appendBytes(merged);
+                if (frames) {
+                    merged = frames.prepare(merged, final);
+                    if (!merged.length) return;
+                    if (firstAppend && frames.delay) this.sourceBuffer.timestampOffset = -frames.delay / frames.rate;
+                }
+                for (let offset = 0; offset < merged.length; offset += APPEND_BATCH_BYTES) {
+                    await this.appendBytes(merged.subarray(offset, offset + APPEND_BATCH_BYTES));
+                    // A packet split can add one short append. Advance the
+                    // paused decode window before waiting for more space.
+                    if (offset + APPEND_BATCH_BYTES < merged.length) this.applyPendingSeek(segment);
+                }
                 if (firstAppend && segment === this.activeSegment) this.preloadNext();
                 const nextEnd = this.bufferedEnd();
                 undecodedBytes = nextEnd > decodedEnd ? 0 : undecodedBytes + merged.byteLength;
@@ -976,7 +1085,7 @@
                     if (pendingBytes && Date.now() - pendingSince >= APPEND_MAX_WAIT_MS) await flush();
                 }
                 if (request.controller.signal.aborted) return false;
-                await flush();
+                await flush(true);
                 if (responseLength && bytes !== responseLength) throw new Error('audio response length mismatch');
             } finally {
                 // Cancel partially consumed responses on switch or decoder failure.
@@ -1239,11 +1348,11 @@
     };
 
     initPlayer = function initContinuousAwarePlayer(media, index, options = {}) {
-        if (!streamCompatible(media) || currentMediaList.length === 1) {
+        if (!streamCompatible(media)) {
             session?.stop();
             keepPreloads(null, null);
             legacy.initPlayer(media, index, options);
-            if (!streamCompatible(media) && browserSupportsContinuousAudio() && media?.type === 'audio' && !options.resume) {
+            if (browserSupportsContinuousAudio() && media?.type === 'audio' && !options.resume) {
                 showNotice('Single-track playback only. This track will be skipped in continuous playback.');
             }
             return;
