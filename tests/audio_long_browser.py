@@ -82,8 +82,9 @@ def run(args):
             admin.close()
 
             # Playback must work in a separate public context without Admin cookies.
-            page = browser.new_page(viewport={'width': 1400, 'height': 1000})
-            sign_in(page.context, args.base_url)
+            visitor = browser.new_context(viewport={'width': 1400, 'height': 1000})
+            sign_in(visitor, args.base_url)
+            page = visitor.new_page()
             page.on('pageerror', lambda e: record['errors'].append(str(e)))
             page.goto(args.base_url + '/api/v1/media/music/category?' + urlencode({'path': category}),
                       wait_until='domcontentloaded')

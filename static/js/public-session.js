@@ -145,7 +145,8 @@
         return value ? decodeURIComponent(value.slice(key.length)) : '';
     }
     window.FrontierPublicSession = Object.freeze({scope, fetch: request, verify, signal, canReuse, csrf: () => sessionCSRF, saveResume, takeResume});
-    const channel = 'BroadcastChannel' in window ? new BroadcastChannel(changeEvent) : null;
+    let channel;
+    try { channel = new BroadcastChannel(changeEvent); } catch {}
     if (channel) channel.onmessage = changed;
     window.addEventListener('public-session-recheck', verify);
     window.addEventListener('storage', event => { if (event.key === changeEvent) changed(); });
@@ -164,10 +165,12 @@
         if (document.hidden) cover();
         else changed();
     });
-    document.addEventListener('DOMContentLoaded', () => {
+    function linkAccount() {
         const entry = document.getElementById('personal-entry');
         if (entry) entry.href = '/account?return_to=' + encodeURIComponent(location.pathname + location.search);
-    }, {once: true});
+    }
+    document.addEventListener('DOMContentLoaded', linkAccount, {once: true});
+    window.addEventListener('music-resume-ready', linkAccount);
     if (document.hidden) cover();
     const poll = setInterval(() => { if (!away) void verify(); }, 20000);
 })();

@@ -60,6 +60,11 @@ func (r *Repository) StageUserDeletion(ctx context.Context, id string, expected 
 		if changed != 1 {
 			return store.ErrAccountConflict
 		}
+		// Forget the private bookmark at acceptance, even if a remote
+		// recording prevents final account cleanup for an extended period.
+		if _, err = q.ExecContext(ctx, "DELETE FROM music_progress WHERE user_id=?", id); err != nil {
+			return err
+		}
 		now := time.Now().Unix()
 		if _, err := q.ExecContext(ctx, "UPDATE karaoke_users SET status='deleting',updated_at=? WHERE user_id=?", now, id); err != nil {
 			return err

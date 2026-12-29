@@ -748,6 +748,13 @@
     ]
   },
   {
+    "path": "/api/v1/karaoke/account/listening-position",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
     "path": "/api/v1/karaoke/account/logout-all",
     "methods": [
       "POST"

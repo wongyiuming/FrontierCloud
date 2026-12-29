@@ -42,6 +42,8 @@
         const target = gl.createFramebuffer();
         const depth = gl.createRenderbuffer();
         const color = gl.createTexture();
+        const pixels = gl.createBuffer();
+        let previous, sampleWidth = 0;
         const still = gl.createFramebuffer();
         const stillDepth = gl.createRenderbuffer(), stillColor = gl.createRenderbuffer();
         let fixed = 0, redraw = true, pending;
@@ -184,26 +186,57 @@
                     bindings.push(batch(gl, shaders[vertex], shaders[fragment]));
                 }
             },
-            draw(time, view) {
-                // Never let a slow main-thread GPU accumulate work ahead of input.
+            ready() {
+                if (gl.isContextLost()) throw new Error('Lost rendering context');
                 if (pending) {
                     const status = gl.clientWaitSync(pending, 0, 0);
                     if (status === gl.TIMEOUT_EXPIRED) return false;
                     gl.deleteSync(pending);
                     pending = null;
+                    if (status === gl.WAIT_FAILED) throw new Error('GPU fence failed');
                 }
+                return true;
+            },
+            draw(time, view, measure) {
                 const scale = Math.min(view.dpr,
                     Math.min(limit, maxWidth) / view.width, Math.min(limit, maxHeight) / view.height);
                 prepare(Math.max(1, Math.round(view.width * scale)), Math.max(1, Math.round(view.height * scale)));
                 api.frame(time, width / height, view.dinner, split, view.stacked);
-                if (main) pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-                // Publish the initial or resized canvas only after its pixels
-                // exist. This wait is restricted to the dedicated worker.
-                else if (view.present) gl.finish();
-                return true;
+                if (measure) {
+                    // Read one scanline through the animated subject, after the
+                    // final shader pass. Never sample the document or its forms.
+                    if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) {
+                        throw new Error('Invalid drawing buffer');
+                    }
+                    const row = Math.floor(height * (1 + camera[2]) / 2);
+                    sampleWidth = width;
+                    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pixels);
+                    gl.bufferData(gl.PIXEL_PACK_BUFFER, width * 4, gl.STREAM_READ);
+                    gl.readPixels(0, row, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+                    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+                }
+                // Never block input on a readback or queue main-thread work
+                // ahead of a slow GPU. Poll the fence on the next display tick.
+                if (main || measure) {
+                    pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+                    if (!pending) throw new Error('GPU fence unavailable');
+                    gl.flush();
+                }
+            },
+            changed() {
+                const line = new Uint8Array(sampleWidth * 4);
+                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pixels);
+                gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, line);
+                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+                if (gl.getError() !== gl.NO_ERROR || !line.some((v, i) => i % 4 !== 3 && v)) {
+                    throw new Error('Missing scene pixels');
+                }
+                const changed = !previous || previous.length !== line.length || line.some((v, i) => v !== previous[i]);
+                previous = line;
+                return changed;
             },
             stats() {
-                return { width, height, triangles: count / 3, memory: memory.buffer.byteLength };
+                return { width, height, time: clock[0], triangles: count / 3, memory: memory.buffer.byteLength };
             },
             dispose() {
                 canvas.removeEventListener('webglcontextlost', onLoss);
@@ -214,6 +247,7 @@
                 gl.deleteVertexArray(vao);
                 gl.deleteBuffer(mesh);
                 gl.deleteBuffer(triangles);
+                gl.deleteBuffer(pixels);
                 gl.deleteTexture(color);
                 gl.deleteRenderbuffer(depth);
                 gl.deleteFramebuffer(target);
@@ -226,9 +260,9 @@
         };
     }
 
-    globalThis.festivalRenderer = async function render(canvas, url, view, report, signal) {
-        let lost = false, disposed = false, frame = 0, elapsed = 0, lastTime = 0;
-        let total = 0, sample = 0, resized = false;
+    async function render(canvas, url, view, report, signal) {
+        let lost = false, disposed = false, frame = 0, elapsed = view.time || 0, lastTime = 0;
+        let total = 0, sample = 0, checkpoint, immediate = 2;
         function lose(event) {
             event.preventDefault();
             lost = true;
@@ -245,7 +279,9 @@
         }
         signal.addEventListener('abort', dispose, { once: true });
         try {
-            const response = await fetch(url, { mode: 'same-origin', credentials: 'omit', signal });
+            const response = await fetch(url, {
+                mode: 'same-origin', credentials: 'omit', redirect: 'error', integrity: view.integrity || '', signal,
+            });
             if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'application/wasm') {
                 throw new Error('Missing WebAssembly package');
             }
@@ -263,44 +299,72 @@
         function tick(now) {
             frame = 0;
             if (lost || disposed || signal.aborted || view.suspended) return;
-            // Always use the next display opportunity. A time gate feeds
-            // missed refreshes back into the average and can latch at 20 Hz.
-            const diff = lastTime ? now - lastTime : 0;
-            lastTime = now;
-            if (!view.paused) elapsed = (elapsed + Math.min(diff, 350) * .001) % 180;
+            if (view.validUntil !== undefined && Date.now() >= view.validUntil) {
+                report({type:'expired', validUntil:view.validUntil});
+                return;
+            }
             try {
-                if (!pipeline.draw(elapsed, { ...view, present: !total || resized })) {
+                if (!pipeline.ready()) {
                     frame = requestAnimationFrame(tick);
                     return;
+                }
+                if (checkpoint) {
+                    if (pipeline.changed()) report(checkpoint);
+                    checkpoint = null;
+                    if (disposed || signal.aborted) return;
+                }
+                // Use the next display opportunity without imposing a frame cap.
+                const diff = lastTime ? now - lastTime : 0;
+                lastTime = now;
+                if (!view.paused) elapsed = (elapsed + Math.min(diff, 350) * .001) % 180;
+                const measure = !view.paused && (immediate > 0 || sample >= 89 || now - started >= 1000);
+                pipeline.draw(elapsed, view, measure);
+                total++;
+                sample++;
+                if (measure || view.paused) {
+                    const info = {
+                        type: 'frame', ...pipeline.stats(), frames: total, average: (now - started) / sample,
+                        generation: view.generation,
+                    };
+                    // A deliberate single-frame export must be captured in
+                    // this task before the default framebuffer is discarded.
+                    if (view.paused) report(info);
+                    else checkpoint = info;
+                    if (immediate) immediate--;
+                    started = now;
+                    sample = 0;
                 }
             } catch {
                 report({ type: 'loss' });
                 return;
             }
-            total++;
-            if (resized || total === 1 || ++sample === 90) {
-                resized = false;
-                const avg = sample ? (now - started) / sample : 0;
-                report({ type: 'frame', ...pipeline.stats(), frames: total, average: avg });
-                started = now;
-                sample = 0;
-            }
-            if (!view.paused) frame = requestAnimationFrame(tick);
+            if (!view.paused && !disposed) frame = requestAnimationFrame(tick);
         }
         let started = performance.now();
         function update(next) {
             const wasStopped = view.paused || view.suspended;
-            resized ||= view.width !== next.width || view.height !== next.height || view.dpr !== next.dpr;
+            const resized = view.width !== next.width || view.height !== next.height || view.dpr !== next.dpr ||
+                view.generation !== next.generation;
             view = next;
             if (resized || wasStopped || view.suspended || view.paused) {
+                immediate = 2;
+                checkpoint = null;
                 lastTime = 0;
                 sample = 0;
                 started = performance.now();
             }
-            cancelAnimationFrame(frame);
-            if (!disposed && !view.suspended) frame = requestAnimationFrame(tick);
+            if (view.suspended || (view.paused && total && !resized)) {
+                cancelAnimationFrame(frame);
+                frame = 0;
+            } else if (!disposed && !frame) frame = requestAnimationFrame(tick);
         }
         update(view);
         return { update, dispose };
-    };
+    }
+
+    // A late main-thread download belongs to the requesting script element.
+    // Direct capture tools and the worker use the standalone bridge.
+    const tag = typeof document === 'undefined' ? null : document.currentScript;
+    if (tag?.hasAttribute('data-festival-bridge')) tag.festivalRenderer = render;
+    else globalThis.festivalRenderer = render;
 })();

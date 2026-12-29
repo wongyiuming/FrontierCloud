@@ -69,6 +69,7 @@ type Track struct {
 	Cover          string `json:"cover"`
 	MediaID        string `json:"media_id"`
 	ResourceID     string `json:"resource_id,omitempty"`
+	ContentVersion string `json:"content_version,omitempty"`
 	NativeMetadata bool   `json:"native_metadata,omitempty"`
 
 	NativeSource          bool   `json:"native_source,omitempty"`
@@ -457,6 +458,9 @@ func (s *Service) localCatalog(ctx context.Context, kind, name, session string, 
 		}
 		objects = append(objects, store.MediaObject{Path: file, Kind: objectKind})
 		items = append(items, Track{MediaPath: file, Title: strings.TrimSuffix(entry.Name(), path.Ext(entry.Name())), Artist: "前沿娱乐", Type: objectKind, URL: "/api/v1/media/stream?file_path=" + quotePath(file), Cover: "/favicon.ico", Transport: "Local", SizeBytes: info.Size()})
+		if kind == "music" {
+			items[len(items)-1].ContentVersion = localMusicVersion(info)
+		}
 	}
 	ids, err := s.repository.EnsureObjects(ctx, objects)
 	if err != nil {

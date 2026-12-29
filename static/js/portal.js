@@ -5,12 +5,17 @@
     const home = '/api/v1/media';
     const api = '/api/v1/karaoke/account';
     const target = root.dataset.return || home;
+    const brandSource = document.querySelector('#portal-check .brand img')?.src || '/api/v1/media/brand/logo/entertainment';
+    const music = window.FrontierMusicProgress;
+    let retired = false;
+    let waitingForSite = document.documentElement.dataset.mode === 'unknown';
     const paths = {login: '/auth', register: '/auth/register', recover: '/auth/recover', factor: '/auth/2fa', account: '/account'};
     const titles = {
-        login: '登录前沿娱乐', register: '创建账号', recover: '找回账号', verify: '两步验证',
+        login: '登录', register: '创建账号', recover: '找回账号', verify: '两步验证',
         bind: '绑定验证器', rebind: '绑定新验证器', reset: '设置新密码', codes: '保存恢复码',
         account: '个人中心', password: '修改密码', replace: '更换验证器', renew: '重新生成恢复码',
         delete: '注销账号', logout: '退出登录', all: '全部设备下线', retry: '暂时无法连接',
+        deleting: '注销申请已受理', deleted: '账号已注销', uncertain: '注销结果待确认',
     };
     const dateText = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('zh-CN', {hour12: false}) : '未知';
     const bytes = value => Number.isFinite(value) ? (value / (1024 * 1024)).toFixed(1) + ' MiB' : '未知';
@@ -21,6 +26,7 @@
     let dining = false;
     let suspended = false;
     let checking = null;
+    let bootstrapRead = null;
     let step = '';
     let panel, form, feedback;
     let flowCSRF = '';
@@ -69,6 +75,20 @@
         if (channel) channel.postMessage('recheck');
         else try { localStorage.setItem(changeEvent, String(Date.now())); } catch {}
     }
+    function statusPanel(message, retry) {
+        const container = node('section', undefined, 'portal-status');
+        const brand = link('', home);
+        brand.className = 'brand';
+        const logo = node('img');
+        logo.src = brandSource;
+        logo.alt = '前沿娱乐';
+        brand.append(logo);
+        const text = node('p', message, 'notice');
+        text.setAttribute('role', 'status');
+        container.append(brand, text);
+        if (retry) container.append(button('重试', retry));
+        root.replaceChildren(container);
+    }
 
     // Tie every response and clock to the currently visible operation.
     async function request(path, method = 'GET', data, signedIn = false) {
@@ -114,6 +134,7 @@
     }
 
     function dispose() {
+        if (!retired) music?.cancel();
         active.abort();
         active = new AbortController();
         clearInterval(countdown);
@@ -122,6 +143,7 @@
         busy = false;
         challenge = null;
         checking = null;
+        bootstrapRead = null;
         suspended = false;
         if (panel) {
             for (const input of panel.querySelectorAll('input')) input.value = '';
@@ -133,7 +155,7 @@
         panel = form = feedback = null;
     }
     function canDisplay() {
-        return !busy && !dining && !suspended && ['login', 'register', 'account'].includes(step);
+        return !retired && !busy && !dining && !suspended && ['login', 'register', 'account'].includes(step);
     }
     function syncControls() {
         if (panel) {
@@ -152,7 +174,7 @@
         return true;
     }
     function exitDinner() {
-        if (!dining) return;
+        if (retired || !dining) return;
         dining = false;
         root.hidden = false;
         start(location.pathname === paths.account ? 'account' : 'login');
@@ -176,10 +198,11 @@
         const brand = link('', home);
         brand.className = 'brand';
         const logo = node('img');
-        logo.src = '/api/v1/media/brand/logo/entertainment';
+        logo.src = brandSource;
         logo.alt = '前沿娱乐';
         brand.append(logo);
         const title = node('h1', titles[step]);
+        if (step === 'login') title.className = 'portal-login-title';
         title.id = 'portal-title';
         title.tabIndex = -1;
         document.title = titles[step] + ' · 前沿娱乐';
@@ -325,7 +348,7 @@
     }
     function credentials(type, message = '') {
         const register = type === 'register';
-        show(type, register ? '注册后请登录，并绑定验证器。' : '登录后即可使用音乐、视频和卡拉 OK。', paths[type]);
+        show(type, register ? '注册后请登录，并绑定验证器。' : undefined, paths[type]);
         startForm();
         username(register);
         if (register) {
@@ -425,7 +448,10 @@
         bar.append(button('我已保存，继续', () => {
             const destination = codeNext;
             dispose();
-            if (destination === 'continue') location.replace(target);
+            if (destination === 'continue') {
+                music?.confirmed(scope);
+                location.replace(target);
+            }
             else start(destination, destination === 'login' ? '验证器已更新，请重新登录。' : '');
         }, 'primary'));
         panel.append(bar);
@@ -447,6 +473,7 @@
         const risks = node('div', undefined, 'actions separate');
         risks.append(node('h2', '设备与账号管理'), button(titles.all, () => security('all')), button(titles.delete, () => security('delete'), 'danger'));
         panel.append(details, regular, risks);
+        if (!suspended && !document.hidden) music?.account(scope);
     }
     function security(key) {
         const hints = {
@@ -472,9 +499,38 @@
         controls(button('重试', () => start(pageStep()), 'primary'), link('返回首页', home));
     }
 
+    function deletionReceipt(status) {
+        scope = flowCSRF = sessionCSRF = '';
+        broadcast();
+        dispose();
+        try {
+            sessionStorage.setItem('fc:account:receipt', status);
+            return location.replace(home);
+        } catch {
+            show(status, status === 'deleted' ? '录音和配额已清理。' : '账号已停止使用。录音和配额正在清理。');
+            controls(link('返回首页', home));
+        }
+    }
+    async function reconcileDeletion() {
+        // A lost receipt or a revoked session does not prove final cleanup.
+        // Never replay the mutation or ask for the previous code again.
+        const signal = active.signal;
+        let status;
+        try { status = await request('/status'); } catch { /* Offer a read-only retry. */ }
+        if (signal.aborted) return;
+        if (status?.authenticated && status.scope === scope) {
+            notice('未收到注销结果。当前账号仍可使用，请先确认账号状态。', true);
+            return;
+        }
+        if (status?.authenticated === false) broadcast();
+        scope = flowCSRF = sessionCSRF = '';
+        show('uncertain', '未收到注销结果，无法确认清理是否完成。请核实账号状态，勿重复提交。');
+        controls(button('检查账号状态', () => start('account')), link('返回首页', home));
+    }
+
     async function submit(event) {
         event.preventDefault();
-        if (busy || !form || dining) return;
+        if (retired || busy || !form || dining || suspended) return;
         const signal = active.signal;
         const data = Object.fromEntries(new FormData(form));
         if (!validate(data)) return;
@@ -495,6 +551,10 @@
             if (input.name !== 'username') input.value = '';
         }
         try {
+            if (step === 'logout' || step === 'all') {
+                await music?.flush().catch(() => {});
+                if (signal.aborted) return;
+            }
             const result = await request(routes[step], step === 'delete' ? 'DELETE' : 'POST', data, signedIn);
             if (signal.aborted) return;
             switch (step) {
@@ -503,6 +563,7 @@
             case 'login': case 'recover': case 'replace':
                 return flow(result);
             case 'verify': case 'bind': case 'rebind':
+                if (result.step === 'complete' && result.scope) music?.login(result.scope, !!result.recovery_codes?.length);
                 broadcast();
                 scope = flowCSRF = sessionCSRF = '';
                 if (result.recovery_codes?.length) {
@@ -517,14 +578,20 @@
                 return start('login', '验证器已更新，请重新登录。');
             case 'renew':
                 return showCodes(result.recovery_codes, 'account');
+            case 'delete':
+                if (result.status !== 'deleting' && result.status !== 'deleted') return await reconcileDeletion();
+                return deletionReceipt(result.status);
             default:
                 scope = flowCSRF = sessionCSRF = '';
                 broadcast();
-                if (step === 'delete' || step === 'all' || step === 'logout') return location.replace(home);
+                if (step === 'all' || step === 'logout') return location.replace(home);
                 return start('login', '密码已更新，请重新登录。');
             }
         } catch (error) {
             if (signal.aborted) return;
+            if (step === 'delete' && (!error.status || error.status >= 500 || error.status === 200)) {
+                return await reconcileDeletion();
+            }
             if (error.expired) return failure('本次验证已过期，请重新开始。');
             if (signedIn && error.status === 401) {
                 await checkSession();
@@ -555,17 +622,22 @@
         return navigator.locks ? navigator.locks.request('fc:public:flow', {signal}, read) : read();
     }
     async function start(preferred, message) {
-        if (dining) return;
+        if (retired || waitingForSite || dining) return;
         dispose();
         scope = flowCSRF = sessionCSRF = '';
         const signal = active.signal;
-        const loading = node('p', '正在确认登录状态…');
-        loading.setAttribute('role', 'status');
-        root.append(loading);
+        // Only the initial GET sequence can be resumed. A completed panel
+        // retires this marker in dispose(), including any input or proof step.
+        const read = bootstrapRead = {preferred, message};
+        function unavailable(detail, transient) {
+            failure(detail);
+            if (transient && document.hidden) bootstrapRead = read;
+        }
+        statusPanel('正在确认登录状态…');
         try {
             const status = await request('/status');
             if (signal.aborted) return;
-            if (status.available === false || typeof status.authenticated !== 'boolean') return failure('账号服务暂不可用。');
+            if (status.available === false || typeof status.authenticated !== 'boolean') return unavailable('账号服务暂不可用。', true);
             if (!status.authenticated) clearBusinessState();
             if (status.authenticated) {
                 scope = status.scope;
@@ -588,19 +660,22 @@
                 flow(state, preferred, message);
             }
         } catch (error) {
-            if (!signal.aborted) failure(error.message);
+            if (!signal.aborted) unavailable(error.message, !error.status || error.status >= 500);
+        } finally {
+            if (!signal.aborted) bootstrapRead = null;
         }
     }
     // Detach private content while hidden. Keep one-time codes in memory
     // through transient outages, and only reattach after a fresh proof.
     function suspend() {
+        music?.cancel();
         checking = null;
         suspended = true;
-        root.replaceChildren(node('p', '正在确认登录状态…'));
+        statusPanel('正在确认登录状态…');
         syncControls();
     }
     async function checkSession() {
-        if (dining || checking || (!scope && !suspended) || document.hidden) return;
+        if (retired || dining || checking || (!scope && !suspended) || document.hidden) return;
         const signal = active.signal;
         const attempt = checking = {};
         try {
@@ -615,35 +690,48 @@
                 suspended = false;
                 root.replaceChildren(panel);
                 syncControls();
+                if (step === 'account') music?.account(scope);
             }
         } catch {
             if (signal.aborted || checking !== attempt || !suspended) return;
-            root.replaceChildren(node('p', '暂时无法确认登录状态。'), button('重试', checkSession));
+            statusPanel('暂时无法确认登录状态。', checkSession);
         } finally {
             if (checking === attempt) checking = null;
         }
     }
     function accountChanged() {
+        if (retired) return;
         clearBusinessState();
         if (!dining) start(pageStep());
     }
     if (channel) channel.onmessage = accountChanged;
+    window.addEventListener('music-resume-enter', () => {
+        retired = true;
+        dispose();
+        channel?.close();
+        scope = flowCSRF = sessionCSRF = '';
+    }, {once: true});
     window.addEventListener('storage', event => { if (event.key === changeEvent) accountChanged(); });
     window.addEventListener('pagehide', () => {
+        if (retired) return;
         dispose();
         scope = flowCSRF = sessionCSRF = '';
     });
     window.addEventListener('pageshow', event => { if (event.persisted && !dining) start(pageStep()); });
     document.addEventListener('visibilitychange', () => {
-        if (dining) return;
+        if (retired || dining) return;
         if (document.hidden) {
             if (panel && (scope || step === 'codes')) suspend();
+        } else if (bootstrapRead) {
+            start(bootstrapRead.preferred, bootstrapRead.message);
         } else if (suspended) {
             checkSession();
-        } else if (!panel && location.pathname === paths.account && root.hasChildNodes()) {
-            // A profile request may have started before the tab was hidden.
-            start('account');
         }
     });
-    start(pageStep());
+    if (waitingForSite) {
+        window.addEventListener('portal-confirmed', () => {
+            waitingForSite = false;
+            start(pageStep());
+        }, {once: true});
+    } else start(pageStep());
 })();

@@ -301,7 +301,9 @@
     // Category templates load this script after their complete catalog DOM.
     // Render immediately: an unrelated later script must not hold the directory
     // behind DOMContentLoaded while its download is stalled on a weak network.
-    if (document.readyState !== 'loading' || document.getElementById('categoryGrid')) {
+    if (window.FrontierMusicResume && document.getElementById('categoryGrid')) {
+        window.FrontierMusicResume.target.then(allowed => { if (allowed) startBrowserPage(); });
+    } else if (document.readyState !== 'loading' || document.getElementById('categoryGrid')) {
         startBrowserPage();
     } else {
         window.addEventListener('DOMContentLoaded', startBrowserPage, {once: true});

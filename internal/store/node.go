@@ -13,26 +13,27 @@ type PairPackage struct {
 	ExpiresAt        int64
 }
 type Relationship struct {
- VerifiedPeerIP string `json:"verified_peer_ip,omitempty"`
-	ID            string         `json:"relationship_id"`
-	PeerID        string         `json:"peer_id"`
-	Endpoint      string         `json:"peer_endpoint"`
-	PublicKey     string         `json:"-"`
-	Credential    string         `json:"-"` // encrypted, never serialized to Admin clients
-	Direction     string         `json:"direction"`
-	Mode          string         `json:"mode"`
-	State         string         `json:"state"`
-	Status        string         `json:"status"`
-	LastHeartbeat int64          `json:"last_heartbeat"`
-	RTT           int            `json:"rtt_ms"`
-	Failures      int            `json:"failures"`
-	Recoveries    int            `json:"recoveries"`
-	PeerVersion   string         `json:"peer_version"`
-	Protocol      int            `json:"protocol"`
-	Summary       map[string]any `json:"summary"`
-	CreatedAt     int64          `json:"created_at"`
+	VerifiedPeerIP string         `json:"verified_peer_ip,omitempty"`
+	ID             string         `json:"relationship_id"`
+	PeerID         string         `json:"peer_id"`
+	Endpoint       string         `json:"peer_endpoint"`
+	PublicKey      string         `json:"-"`
+	Credential     string         `json:"-"` // encrypted, never serialized to Admin clients
+	Direction      string         `json:"direction"`
+	Mode           string         `json:"mode"`
+	State          string         `json:"state"`
+	Status         string         `json:"status"`
+	LastHeartbeat  int64          `json:"last_heartbeat"`
+	RTT            int            `json:"rtt_ms"`
+	Failures       int            `json:"failures"`
+	Recoveries     int            `json:"recoveries"`
+	PeerVersion    string         `json:"peer_version"`
+	Protocol       int            `json:"protocol"`
+	Summary        map[string]any `json:"summary"`
+	CreatedAt      int64          `json:"created_at"`
 }
 type NodeRepository interface {
+	LastFestivalChange(context.Context) (string, error)
 	InitializeIdentity(context.Context, NodeIdentity) (NodeIdentity, error)
 	ReadIdentity(context.Context) (NodeIdentity, error)
 	PromoteIdentity(context.Context, NodePromotion, NodeAudit) (NodeIdentity, error)

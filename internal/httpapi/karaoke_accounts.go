@@ -50,6 +50,8 @@ func RegisterKaraokeAccounts(router *gin.Engine, service *karaoke.Service, publi
 	g.POST("/reset", a.reset)
 	g.GET("/status", a.status)
 	g.GET("/profile", a.profile)
+	g.GET("/listening-position", a.listeningPosition)
+	g.POST("/listening-position", a.saveListeningPosition)
 	g.POST("/logout", a.logout(false))
 	g.POST("/logout-all", a.logout(true))
 	g.POST("/password", a.sensitive("password"))

@@ -11,7 +11,9 @@ and HTTPS remain in place.
 **Deployment scope.** The installation commands below assume a fresh data
 directory, database and volumes. Plain cannot read legacy ciphertext or
 upgrade a live volume. Use the [offline copy procedure](migrations/README.md)
-only for the same Plain generation 16 installation. Keep the source intact.
+only for the same Plain generation 16 or 17 installation. Keep the source
+intact. Generation 18 stores a private music bookmark per account. Rehearse
+the conversion on every node and retain the matching authentication key.
 Build every node from the same reviewed commit. The online installer
 defaults to the stable branch. To evaluate these changes before release,
 use the source build below from the review branch in isolation.

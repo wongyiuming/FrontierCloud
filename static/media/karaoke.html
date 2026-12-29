@@ -7,6 +7,7 @@
   <title>前沿娱乐 · 卡拉OK</title>
   <link rel="stylesheet" href="{{KARAOKE_CSS_URL}}">
   <link rel="stylesheet" href="/static/css/lyrics-window.css">
+    <link rel="stylesheet" href="/static/css/music-resume.css">
 </head>
 <body>
 <main class="shell">
@@ -86,11 +87,26 @@
 <noscript>当前浏览器必须启用脚本才能使用卡拉OK。</noscript>
 <script src="{{DIRECT_JS_URL}}"></script>
 <script src="{{PUBLIC_SESSION_JS_URL}}"></script>
+    <script src="/static/js/music-progress.js"></script>
+    <script src="/static/js/music-resume.js"></script>
 <script id="frontierCloudNetworkConfig" type="application/json">{"stun_urls":{{STUN_URLS}},"interval_ms":{{WEBRTC_INTERVAL_MS}}}</script>
 <script src="{{NETWORK_OBSERVATION_JS_URL}}" defer></script>
+<template id="karaoke-start">
 <script src="{{KARAOKE_JS_URL}}" defer></script>
 <script src="/static/js/lyrics-window.js" defer></script>
 <script src="/static/js/karaoke-audio-quality.js" defer></script>
 <script src="/static/js/karaoke-ui.js" defer></script>
+</template>
+<script>
+    (window.FrontierMusicResume?.target || Promise.resolve(true)).then(allowed => {
+        if (!allowed || window.FrontierPublicSession?.signal.aborted) return;
+        for (const item of document.getElementById('karaoke-start').content.querySelectorAll('script')) {
+            const script = document.createElement('script');
+            script.async = false;
+            script.src = item.src;
+            document.body.append(script);
+        }
+    });
+</script>
 </body>
 </html>

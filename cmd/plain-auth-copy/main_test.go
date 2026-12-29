@@ -17,20 +17,21 @@ import (
 	"github.com/pquerna/otp/totp"
 	"github.com/redis/go-redis/v9"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/karaoke"
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/schema"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/migrations"
 )
 
 func newPlain16(t *testing.T, src string) *sql.DB {
 	t.Helper()
-	definitions, err := migrations.Statements("sqlite")
+	definitions, err := migrations.SQLiteSnapshot(16)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// SHA-256 of the LF-joined statements in migrations/sqlite/0016-schema.json
 	// at 3d483a7270564f594ba474aaf0f400430a8a7bcb, independent of generation 17.
 	const prior = "1c9d93e070b0751568a5c884723fc53f353fced98cf1454231b40b69c9da7afc"
-	if len(definitions) != 82 || fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(definitions[:81], "\n")))) != prior {
+	if len(definitions) != 81 || fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(definitions, "\n")))) != prior {
 		t.Fatal("fixture differs from the published generation 16 schema")
 	}
 	db, err := sql.Open("sqlite", src)
@@ -38,7 +39,7 @@ func newPlain16(t *testing.T, src string) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	for _, ddl := range definitions[:81] {
+	for _, ddl := range definitions {
 		if _, err = db.Exec(ddl); err != nil {
 			t.Fatal(err)
 		}
@@ -125,6 +126,175 @@ func TestStoppedCopyPreservesAccountsAndRecordings(t *testing.T) {
 	}
 }
 
+func TestStoppedCopyProgressAndRollback(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	old, src, dst := filepath.Join(dir, "16.db"), filepath.Join(dir, "17.db"), filepath.Join(dir, "18.db")
+	if err := newPlain16(t, old).Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyPlain(ctx, old, src); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := schema.VerifyPreparedSQLiteRuntime(ctx, db); err == nil {
+		t.Fatal("generation 17 admitted by current runtime")
+	}
+	for _, stmt := range []string{
+		"INSERT INTO karaoke_users VALUES('a','Demo','demo','fixture','active',2000,12,17,18)",
+		"INSERT INTO public_auth(user_id,revision,epoch,factor,seed,last_step,codes) VALUES('a',7,4,'bound','sealed',93,'[\"digest\"]')",
+		"INSERT INTO karaoke_recordings VALUES('r','a','s','demo.webm','audio/webm',12,NULL,'ready','Demo','[]',1,1)",
+		"INSERT INTO cluster_storage_members VALUES('s',NULL,'MasterLocal','Direct',1,1000,22,15,900,'online',1,17)",
+		"INSERT INTO global_media_objects VALUES('m','s','o','music/demo.mp3','h','audio',10,'etag','active',17,18)",
+		"INSERT INTO media_visibility VALUES('music/hidden',1,17)",
+		"INSERT INTO media_playback_stats VALUES('m','music/demo.mp3',41,1,17,18)",
+		"INSERT INTO node_identity VALUES(1,'s','Master','https://master.test','fixture',17)",
+	} {
+		if _, err = db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := copyProgress(ctx, src, dst); err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := sqlite.OpenExisting(ctx, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer candidate.Close()
+	for _, query := range []string{
+		"SELECT generation=18 FROM frontiercloud_schema",
+		"SELECT COUNT(*)=0 FROM music_progress",
+		"SELECT revision=7 AND epoch=4 AND factor='bound' AND seed='sealed' AND last_step=93 AND codes='[\"digest\"]' AND password_hash='fixture' AND quota_bytes=2000 AND used_bytes=12 FROM public_auth JOIN karaoke_users USING(user_id) WHERE user_id='a'",
+		"SELECT size_bytes=12 AND storage_member_id='s' AND user_id='a' FROM karaoke_recordings WHERE recording_id='r'",
+		"SELECT used_bytes=22 AND reserved_bytes=15 FROM cluster_storage_members WHERE member_id='s'",
+		"SELECT play_score=41 AND storage_member_id='s' AND object_id='o' AND etag='etag' FROM global_media_objects JOIN media_playback_stats USING(media_id) WHERE media_id='m'",
+		"SELECT hidden=1 FROM media_visibility WHERE relative_path='music/hidden'",
+		"SELECT node_id='s' AND role='Master' AND private_key='fixture' FROM node_identity",
+	} {
+		var ok bool
+		if err = candidate.Database().QueryRow(query).Scan(&ok); err != nil || !ok {
+			t.Fatalf("generation 18 copy did not preserve the fixture: %v", err)
+		}
+	}
+	if err = candidate.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if copyProgress(ctx, src, dst) == nil || copyProgress(ctx, dst, filepath.Join(dir, "repeat.db")) == nil ||
+		copyProgress(ctx, old, filepath.Join(dir, "skip.db")) == nil {
+		t.Fatal("existing destination or wrong source generation admitted")
+	}
+	// Confirm an isolated rollback using only the original generation's layout.
+	uri := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(src), "/"), RawQuery: "mode=ro"}
+	rollback, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rollback.Close()
+	if err := schema.VerifySQLiteSnapshot(ctx, rollback, 17); err != nil {
+		t.Fatal(err)
+	}
+	var result string
+	if err := rollback.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil || result != "ok" {
+		t.Fatal("rollback integrity check failed", err)
+	}
+	if err := rollback.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.ReadFile(src); err != nil || !bytes.Equal(original, after) {
+		t.Fatal("stopped generation 17 source changed", err)
+	}
+}
+
+func TestStoppedCopyFollowerAndInvalidSources(t *testing.T) {
+	ctx := t.Context()
+	for _, tc := range []struct {
+		name, change string
+	}{
+		{"follower", ""},
+		{"missing index", "DROP INDEX idx_karaoke_users_status"},
+		{"unexpected table", "CREATE TABLE unrelated(id INTEGER PRIMARY KEY)"},
+		{"missing owner", "INSERT INTO public_auth(user_id) VALUES('unknown')"},
+		{"multiple schema records", "INSERT INTO frontiercloud_schema VALUES(2,17,200)"},
+		{"sidecar", ""},
+		{"cancelled", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			old, src, dst := filepath.Join(dir, "16.db"), filepath.Join(dir, "17.db"), filepath.Join(dir, "18.db")
+			if err := newPlain16(t, old).Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := copyPlain(ctx, old, src); err != nil {
+				t.Fatal(err)
+			}
+			db, err := sql.Open("sqlite", src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			for _, stmt := range []string{
+				"PRAGMA foreign_keys=OFF",
+				"INSERT INTO node_identity VALUES(1,'s','Follower','https://storage.test','fixture',17)",
+				"INSERT INTO karaoke_users VALUES('a','a','a','!','deleted',0,0,17,18)",
+				tc.change,
+			} {
+				if stmt != "" {
+					if _, err := db.Exec(stmt); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			run, cancel := context.WithCancel(ctx)
+			defer cancel()
+			switch tc.name {
+			case "sidecar":
+				if err := os.WriteFile(src+"-shm", []byte("pending"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "cancelled":
+				cancel()
+			}
+			err = copyProgress(run, src, dst)
+			if tc.name != "follower" {
+				if err == nil {
+					t.Fatal("invalid source published")
+				}
+				if _, err := os.Stat(dst); !os.IsNotExist(err) {
+					t.Fatal("partial output left behind")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			copy, err := sqlite.OpenExisting(ctx, dst)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer copy.Close()
+			var count int
+			if err := copy.Database().QueryRow("SELECT COUNT(*) FROM karaoke_users LEFT JOIN public_auth USING(user_id) WHERE status='deleted' AND public_auth.user_id IS NULL").Scan(&count); err != nil || count != 1 {
+				t.Fatal("follower deletion tombstone changed", err)
+			}
+		})
+	}
+}
+
 func TestPlain16ExistingUserEnrollmentAndOfflineRollbackRealRedis(t *testing.T) {
 	raw := os.Getenv("FRONTIERCLOUD_TEST_REDIS_URL")
 	if raw == "" {
@@ -139,7 +309,7 @@ func TestPlain16ExistingUserEnrollmentAndOfflineRollbackRealRedis(t *testing.T) 
 
 	ctx := t.Context()
 	dir := t.TempDir()
-	src, dst := filepath.Join(dir, "plain16.db"), filepath.Join(dir, "plain17.db")
+	src, intermediate, dst := filepath.Join(dir, "plain16.db"), filepath.Join(dir, "plain17.db"), filepath.Join(dir, "plain18.db")
 	legacy := newPlain16(t, src)
 	if _, err = legacy.Exec("INSERT INTO node_identity VALUES(1,?,'Master','https://master.test','fixture',100)", strings.Repeat("a", 32)); err != nil {
 		t.Fatal(err)
@@ -164,7 +334,10 @@ func TestPlain16ExistingUserEnrollmentAndOfflineRollbackRealRedis(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = copyPlain(ctx, src, dst); err != nil {
+	if err = copyPlain(ctx, src, intermediate); err != nil {
+		t.Fatal(err)
+	}
+	if err = copyProgress(ctx, intermediate, dst); err != nil {
 		t.Fatal(err)
 	}
 

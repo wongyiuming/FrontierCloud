@@ -77,7 +77,7 @@ async function captcha(page) {
     await page.fill('#captcha', answer);
 }
 async function login() {
-    await at('登录前沿娱乐');
+    await at('登录');
     await page.fill('#username', username);
     await page.fill('#password', password);
     await page.press('#password', 'Enter');
@@ -142,12 +142,12 @@ async function standard() {
     await page.evaluate(() => {
         for (const link of document.querySelectorAll('.card')) link.click();
     });
-    await at('登录前沿娱乐');
+    await at('登录');
     assert.equal(new URL(page.url()).searchParams.get('return_to'), '/api/v1/media/video');
     assert.equal(paths.filter(path => path === account + '/status').length, 2);
     await screenshot(page, 'light-login');
     await page.reload();
-    await at('登录前沿娱乐');
+    await at('登录');
     await page.setViewportSize({width: 375, height: 812});
     await screenshot(page, 'light-mobile');
     await click('注册账号');
@@ -163,7 +163,7 @@ async function standard() {
     await page.locator('#confirm_password[aria-invalid=true]').waitFor();
     await page.fill('#confirm_password', password);
     await click('注册');
-    await at('登录前沿娱乐');
+    await at('登录');
     assert.ok(!(await context.cookies()).some(cookie => cookie.name.endsWith('karaoke_session')));
     await login();
     await at('绑定验证器');
@@ -232,7 +232,7 @@ async function standard() {
     await switchIdentity(peer, archive, held);
     await peer.close();
     await page.goBack();
-    await at('登录前沿娱乐');
+    await at('登录');
     assert.ok(!(await page.content()).includes(username));
     assert.deepEqual(await page.evaluate(() => Object.keys(sessionStorage).filter(k => k.startsWith('frontier:plain:'))), []);
     await click('找回账号');
@@ -268,7 +268,7 @@ async function standard() {
     await at('保存恢复码');
     assert.ok(!(await page.content()).includes(recoveryCodes[0]));
     await click('我已保存，继续');
-    await at('登录前沿娱乐');
+    await at('登录');
     assert.ok(!(await context.cookies(origin)).some(cookie => cookie.name.endsWith('karaoke_session')));
     await login();
     await at('两步验证');
@@ -283,7 +283,7 @@ async function standard() {
     await page.fill('#confirm_password', password + '2');
     await page.fill('#code', code(next, 1));
     await click('确认修改密码');
-    await at('登录前沿娱乐');
+    await at('登录');
     assert.ok(!(await context.cookies(origin)).some(cookie => cookie.name.endsWith('karaoke_session')));
     console.error('Recovery, new factor, mandatory full re-login and password change passed');
 }
@@ -396,7 +396,7 @@ async function checkAdmin() {
     assert.ok((await revoke).ok());
     await page.bringToFront();
     await page.evaluate(() => window.dispatchEvent(new Event('public-session-recheck')));
-    await at('登录前沿娱乐');
+    await at('登录');
     assert.ok((await operator.evaluate(async () => (await fetch('/api/v1/media/admin/status')).status)) === 200);
     await operator.close();
     console.error('Administrator authentication, renderer save and read-back, users, audit, forced logout and isolation passed');
@@ -430,7 +430,7 @@ async function checkThemed(operator) {
     await entry.fill('#password', password);
     await entry.fill('#confirm_password', password);
     await entry.getByRole('button', {name:'注册', exact:true}).click();
-    await entry.getByRole('heading', {name:'登录前沿娱乐'}).waitFor();
+    await entry.getByRole('heading', {name:'登录', exact:true}).waitFor();
     await entry.fill('#username', user);
     await entry.fill('#password', password);
     await entry.press('#password', 'Enter');
@@ -574,7 +574,7 @@ async function switchIdentity(peer, archive, held) {
     await peer.fill('#password', password);
     await peer.fill('#confirm_password', password);
     await select('注册');
-    await peer.getByRole('heading', {name:'登录前沿娱乐'}).waitFor();
+    await peer.getByRole('heading', {name:'登录', exact:true}).waitFor();
     await peer.fill('#username', second);
     await peer.fill('#password', password);
     await peer.press('#password', 'Enter');
@@ -645,7 +645,7 @@ async function revokeDinner(entry, user, seed) {
     });
     await entry.mouse.move(20, 20);
     await entry.click('#portal-tools [data-action=dinner]');
-    await entry.getByRole('heading', {name:'登录前沿娱乐'}).waitFor();
+    await entry.getByRole('heading', {name:'登录', exact:true}).waitFor();
     assert.ok(!(await entry.content()).includes(user));
     assert.ok(!await entry.evaluate(() => sessionStorage.getItem('fixture:exposed')));
     await entry.fill('#username', user);

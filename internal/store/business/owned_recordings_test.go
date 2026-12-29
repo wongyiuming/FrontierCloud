@@ -54,7 +54,19 @@ func TestOwnedRecordingQuotaReplayPhysicalDeletionAndUnusedTicketTombstone(t *te
 	if e = db.Pool().AcceptFollowerConfiguration(ctx, relID, cfg, 5*store.GiB); e != nil {
 		t.Fatal(e)
 	}
-	v := store.Recording{ID: id, UserID: owner, Filename: "录音.webm", ContentType: "audio/webm", Bytes: 100}
+	v := store.Recording{ID: id, UserID: owner, Filename: "录音_fixture-owner.webm", ContentType: "audio/webm", Bytes: 100,
+		Title: "录音", Lyrics: []store.RecordingLyric{{Time: 1.2, Text: "fixture"}}}
+	checkTombstone := func(kind, recordingID string) {
+		t.Helper()
+		got, err := repo.Recording(ctx, recordingID)
+		if err != nil || got == nil || got.State != "deleted" || got.ID != recordingID || got.UserID != owner || got.MemberID != identity.ID {
+			t.Fatalf("%s recording lost its ownership tombstone: %v", kind, err)
+		}
+		if got.Filename != recordingID+".bin" || got.ContentType != "application/octet-stream" ||
+			got.Bytes != 0 || got.SHA256 != nil || got.Title != "" || len(got.Lyrics) != 0 {
+			t.Errorf("%s recording retained private metadata after deletion", kind)
+		}
+	}
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Go(func() {
@@ -97,6 +109,7 @@ func TestOwnedRecordingQuotaReplayPhysicalDeletionAndUnusedTicketTombstone(t *te
 	if e = repo.ReserveOwnedRecording(ctx, relID, v, 5*store.GiB, store.NodeAudit{}); !errors.Is(e, store.ErrRecordingState) {
 		t.Fatal("deleted ticket replay", e)
 	}
+	checkTombstone("published", id)
 	unused := v
 	unused.ID = "ef" + strings.Repeat("6", 30)
 	if _, e = repo.StageOwnedRecordingDeletion(ctx, relID, owner, unused.ID); e != nil {
@@ -105,6 +118,7 @@ func TestOwnedRecordingQuotaReplayPhysicalDeletionAndUnusedTicketTombstone(t *te
 	if e = repo.ReserveOwnedRecording(ctx, relID, unused, 5*store.GiB, store.NodeAudit{}); !errors.Is(e, store.ErrRecordingState) {
 		t.Fatal("cancelled unused ticket replay", e)
 	}
+	checkTombstone("unuploaded", unused.ID)
 	if e = raw.QueryRow("SELECT used_bytes,reserved_bytes FROM cluster_storage_members WHERE member_id=?", identity.ID).Scan(&used, &reserved); e != nil || used != 0 || reserved != 0 {
 		t.Fatal("refund replay", used, reserved, e)
 	}
@@ -121,6 +135,10 @@ func TestOwnedRecordingQuotaReplayPhysicalDeletionAndUnusedTicketTombstone(t *te
 	}
 	if e = repo.CompleteOwnedRecordingDeletion(ctx, relID, owner, pending.ID, 5*store.GiB, store.NodeAudit{}); e != nil {
 		t.Fatal(e)
+	}
+	checkTombstone("pending", pending.ID)
+	if e = raw.QueryRow("SELECT used_bytes,reserved_bytes FROM cluster_storage_members WHERE member_id=?", identity.ID).Scan(&used, &reserved); e != nil || used != 0 || reserved != 0 {
+		t.Fatal("owner deletion failed to release its reservation", used, reserved, e)
 	}
 	if e = repo.CompleteOwnedUserDeletion(ctx, relID, owner, store.NodeAudit{}); e != nil {
 		t.Fatal(e)

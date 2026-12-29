@@ -47,29 +47,27 @@ func Initialize(ctx context.Context, db *sql.DB, backend string) error {
 			return err
 		}
 	}
-	if err = verifySQLite(ctx, conn, statements); err != nil {
+	if err = verifySQLite(ctx, conn, statements, migrations.Generation); err != nil {
 		return err
 	}
 	_, err = conn.ExecContext(ctx, "COMMIT")
 	return err
 }
 
-func requireCurrent(ctx context.Context, q interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}) error {
+func requireGeneration(ctx context.Context, conn *sql.Conn, expected int) error {
 	var generation int
-	if err := q.QueryRowContext(ctx, "SELECT generation FROM frontiercloud_schema WHERE singleton=1").Scan(&generation); err != nil {
-		return fmt.Errorf("cannot read installed schema version (requires %d): %w", migrations.Generation, err)
+	if err := conn.QueryRowContext(ctx, "SELECT generation FROM frontiercloud_schema WHERE singleton=1 AND (SELECT COUNT(*) FROM frontiercloud_schema)=1").Scan(&generation); err != nil {
+		return fmt.Errorf("cannot read installed schema version (requires %d): %w", expected, err)
 	}
-	if generation != migrations.Generation {
-		return fmt.Errorf("installed schema version %d differs from required version %d", generation, migrations.Generation)
+	if generation != expected {
+		return fmt.Errorf("installed schema version %d differs from required version %d", generation, expected)
 	}
 	return nil
 }
 
-func verifySQLite(ctx context.Context, conn *sql.Conn, statements []string) error {
+func verifySQLite(ctx context.Context, conn *sql.Conn, statements []string, generation int) error {
 	var issues []error
-	if err := requireCurrent(ctx, conn); err != nil {
+	if err := requireGeneration(ctx, conn, generation); err != nil {
 		issues = append(issues, err)
 	}
 	rows, err := conn.QueryContext(ctx, "SELECT name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'")
@@ -82,6 +80,9 @@ func verifySQLite(ctx context.Context, conn *sql.Conn, statements []string) erro
 		var name, ddl string
 		if err := rows.Scan(&name, &ddl); err != nil {
 			return err
+		}
+		if _, exists := objects[name]; exists {
+			issues = append(issues, fmt.Errorf("duplicate schema object %s", name))
 		}
 		objects[name] = ddl
 	}
@@ -187,17 +188,20 @@ func compareColumns(ctx context.Context, actual *sql.Conn, reference *sql.DB, ta
 
 // VerifyPreparedSQLiteRuntime checks the fixed schema without initializing a database.
 func VerifyPreparedSQLiteRuntime(ctx context.Context, db *sql.DB) error {
+	return VerifySQLiteSnapshot(ctx, db, migrations.Generation)
+}
+
+// VerifySQLiteSnapshot checks an offline copy against a particular generation.
+// Runtime and maintenance entry points always require the current generation.
+func VerifySQLiteSnapshot(ctx context.Context, db *sql.DB, generation int) error {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	statements, err := migrations.Statements("sqlite")
+	statements, err := migrations.SQLiteSnapshot(generation)
 	if err != nil {
 		return err
 	}
-	if err := verifySQLite(ctx, conn, statements); err != nil {
-		return err
-	}
-	return nil
+	return verifySQLite(ctx, conn, statements, generation)
 }

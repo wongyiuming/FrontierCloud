@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,8 +20,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const festivalStateFile = ".festival-renderer.json"
-const maxFestivalAsset = 8 << 20
+const (
+	festivalStateFile   = ".festival-renderer.json"
+	festivalCheckpoint  = ".festival-renderer.sha256"
+	maxFestivalAsset    = 8 << 20
+	maxFestivalRevision = 1<<53 - 1
+	// Foreground off leases last at most 2.5 seconds from request start.
+	// Publish preparation for longer, without holding the read lock.
+	festivalPreparation = 3500 * time.Millisecond
+)
 
 var festivalTypes = map[string]string{
 	"portal.js": "text/javascript", "worker.js": "text/javascript", "render.js": "text/javascript",
@@ -40,15 +48,52 @@ type festivalChoice struct {
 }
 type festivalView struct {
 	festivalChoice
+	Trusted     bool   `json:"trusted"`
+	Preparing   bool   `json:"preparing"`
 	Effective   bool   `json:"effective"`
 	AssetsReady bool   `json:"assets_ready"`
 	Reason      string `json:"reason"`
 }
-type festivalConfig struct {
-	mu       sync.Mutex
-	verified map[string]os.FileInfo
-	manifest festivalManifest
+
+func (v festivalView) state() gin.H {
+	body := gin.H{"enabled": nil, "revision": nil, "trusted": v.Trusted, "preparing": v.Preparing, "assets_ready": v.AssetsReady}
+	if v.Trusted {
+		body["enabled"], body["revision"] = v.Enabled, v.Revision
+	}
+	return body
 }
+
+// The administrative response reports package eligibility, never observed
+// device rendering. Unknown authority cannot be represented by false.
+func (v festivalView) MarshalJSON() ([]byte, error) {
+	body := v.state()
+	body["effective"], body["updated_at"], body["reason"] = v.Effective, v.UpdatedAt, v.Reason
+	return json.Marshal(body)
+}
+
+type festivalConfig struct {
+	init      sync.Once
+	gate      chan struct{}
+	preparing bool
+	last      *festivalChoice
+	verified  map[string]os.FileInfo
+	manifest  festivalManifest
+	recheck   time.Time
+}
+
+// Incoming page and status requests must be able to abandon a blocked read
+// without spawning a goroutine per waiter.
+func (f *festivalConfig) lock(ctx context.Context) bool {
+	f.init.Do(func() { f.gate = make(chan struct{}, 1) })
+	select {
+	case f.gate <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (f *festivalConfig) unlock() { <-f.gate }
 
 func digestHex(raw []byte) string { h := sha256.Sum256(raw); return hex.EncodeToString(h[:]) }
 
@@ -79,8 +124,8 @@ func (p *Public) festivalPackage() (festivalManifest, bool) {
 				break
 			}
 		}
-		if clean {
-			return f.manifest, true
+		if clean && (f.manifest.Digest != "" || time.Now().Before(f.recheck)) {
+			return f.manifest, f.manifest.Digest != ""
 		}
 		f.verified = nil
 	}
@@ -96,9 +141,12 @@ func (p *Public) festivalPackage() (festivalManifest, bool) {
 		}
 		files[name] = info
 	}
+	// Bound repeated hashing of a damaged bundle while allowing an atomic
+	// replacement to take effect on the very next check.
+	f.verified, f.manifest, f.recheck = files, zero, time.Now().Add(3*time.Second)
 	raw, err := p.festivalBytes("manifest.json")
 	var manifest festivalManifest
-	if err != nil || json.Unmarshal(raw, &manifest) != nil || manifest.Version != 1 || len(manifest.Files) != len(festivalTypes) {
+	if err != nil || json.Unmarshal(raw, &manifest) != nil || manifest.Version != 2 || len(manifest.Files) != len(festivalTypes) {
 		return zero, false
 	}
 	manifest.Digest = digestHex(raw)
@@ -109,52 +157,161 @@ func (p *Public) festivalPackage() (festivalManifest, bool) {
 		}
 	}
 	f.manifest = manifest
-	f.verified = files
 	return manifest, true
 }
 
-func (p *Public) festivalChoice() (festivalChoice, error) {
-	var choice festivalChoice
-	b, err := os.ReadFile(filepath.Join(p.settings.DataRoot, festivalStateFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return choice, nil
-	}
+var errFestivalState = errors.New("invalid or inconsistent festival configuration")
+
+func festivalRecord(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
 	if err != nil {
-		return choice, err
+		return nil, err
 	}
-	var validated struct {
-		Enabled   *bool     `json:"enabled"`
-		Revision  int64     `json:"revision"`
-		UpdatedAt time.Time `json:"updated_at"`
+	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > 1024 {
+		return nil, errFestivalState
 	}
-	if controlJSON(b, &validated) != nil || validated.Enabled == nil || validated.Revision < 1 || validated.UpdatedAt.IsZero() {
-		return choice, errors.New("invalid festival configuration")
+	return os.ReadFile(path)
+}
+
+// The file writer has always produced canonical JSON. Require that format to
+// reject omitted fields, duplicate keys, nulls and incompatible new schemas.
+func parseFestivalChoice(b []byte) (festivalChoice, error) {
+	var v festivalChoice
+	if json.Unmarshal(b, &v) != nil || v.Revision < 0 || v.Revision > maxFestivalRevision {
+		return festivalChoice{}, errFestivalState
 	}
-	return festivalChoice{*validated.Enabled, validated.Revision, validated.UpdatedAt.UTC().Format(time.RFC3339Nano)}, nil
+	canonical, _ := json.Marshal(v)
+	if !bytes.Equal(bytes.TrimSpace(b), canonical) {
+		return festivalChoice{}, errFestivalState
+	}
+	if v.Revision == 0 {
+		if v != (festivalChoice{}) {
+			return festivalChoice{}, errFestivalState
+		}
+	} else if at, err := time.Parse(time.RFC3339Nano, v.UpdatedAt); err != nil || at.IsZero() {
+		return festivalChoice{}, errFestivalState
+	}
+	return v, nil
+}
+
+// Only consult the durable audit when opening the configuration for the
+// first time. The previous writer logged the revision before a change.
+func (p *Public) verifyFestivalHistory(ctx context.Context, v festivalChoice) error {
+	summary, err := p.control.LastFestivalChange(ctx)
+	if err != nil || summary == "" {
+		return err
+	}
+	var before, after bool
+	var revision, expected int64
+	if n, err := fmt.Sscanf(summary, "enabled=%t->%t revision=%d expected=%d", &before, &after, &revision, &expected); err != nil || n != 4 || expected != revision {
+		return errFestivalState
+	}
+	if before != after {
+		revision++
+	}
+	if revision > v.Revision || revision == v.Revision && after != v.Enabled {
+		return errFestivalState
+	}
+	return nil
+}
+
+// Call only while holding the gate on a verified Master. The checkpoint
+// survives deletion of the settings file, including across process restarts.
+// A partial two-file publication is unknown until a matched pair is restored.
+func (p *Public) festivalChoice(ctx context.Context) (festivalChoice, error) {
+	var zero festivalChoice
+	if ctx.Err() != nil {
+		return zero, ctx.Err()
+	}
+	root := p.settings.DataRoot
+	raw, err := festivalRecord(filepath.Join(root, festivalStateFile))
+	checkpoint, chkErr := festivalRecord(filepath.Join(root, festivalCheckpoint))
+	unmarked := errors.Is(chkErr, os.ErrNotExist)
+	if chkErr != nil && !unmarked {
+		return zero, chkErr
+	}
+	previous := p.festival.last
+	if err != nil && !(errors.Is(err, os.ErrNotExist) && previous == nil && unmarked) {
+		return zero, err
+	}
+	v := zero
+	if raw != nil {
+		if v, err = parseFestivalChoice(raw); err != nil {
+			return zero, err
+		}
+	}
+	if !unmarked && string(checkpoint) != digestHex(raw) {
+		return zero, errFestivalState
+	}
+	if previous != nil {
+		if unmarked || v.Revision < previous.Revision || v.Revision == previous.Revision && v != *previous {
+			return zero, errFestivalState
+		}
+	} else {
+		if err := p.verifyFestivalHistory(ctx, v); err != nil {
+			return zero, err
+		}
+		if unmarked {
+			// Adopt an existing file byte-for-byte, or persist the initial
+			// disabled revision once. Never replace an existing choice.
+			if raw == nil {
+				err = storeFestivalChoice(root, zero)
+			} else {
+				err = writeFestivalRecord(root, festivalCheckpoint, []byte(digestHex(raw)))
+			}
+			if err != nil {
+				return zero, err
+			}
+		}
+	}
+	p.festival.last = &v
+	return v, nil
 }
 
 func (p *Public) festivalStatus(ctx context.Context, inspect bool) (festivalView, festivalManifest) {
-	if p.control == nil {
+	return p.readFestival(ctx, inspect, false)
+}
+
+func (p *Public) readFestival(ctx context.Context, inspect, page bool) (festivalView, festivalManifest) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if p.control == nil || ctx.Err() != nil {
 		return festivalView{Reason: "无法确认主站配置"}, festivalManifest{}
 	}
 	id, err := p.control.IdentityState(ctx)
 	if err != nil || id.Role != "Master" {
 		return festivalView{Reason: "无法确认主站配置"}, festivalManifest{}
 	}
-	p.festival.mu.Lock()
-	defer p.festival.mu.Unlock()
-	return p.festivalView(inspect)
+	if !p.festival.lock(ctx) {
+		return festivalView{Reason: "主站配置读取超时"}, festivalManifest{}
+	}
+	defer p.festival.unlock()
+	if page {
+		return p.festivalSelection(ctx), festivalManifest{}
+	}
+	return p.festivalView(ctx, inspect)
 }
-func (p *Public) festivalView(inspect bool) (festivalView, festivalManifest) {
-	choice, err := p.festivalChoice()
-	v := festivalView{festivalChoice: choice}
+
+func (p *Public) festivalSelection(ctx context.Context) festivalView {
+	choice, err := p.festivalChoice(ctx)
+	if err != nil || ctx.Err() != nil {
+		return festivalView{Reason: "配置读取失败，请检查主站数据卷"}
+	}
+	return festivalView{festivalChoice: choice, Trusted: true, Preparing: p.festival.preparing}
+}
+
+func (p *Public) festivalView(ctx context.Context, inspect bool) (festivalView, festivalManifest) {
+	v := p.festivalSelection(ctx)
+	if !v.Trusted {
+		return v, festivalManifest{}
+	}
 	var manifest festivalManifest
 	if inspect || v.Enabled {
 		manifest, v.AssetsReady = p.festivalPackage()
 	}
 	switch {
-	case err != nil:
-		v.Reason = "配置读取失败，请检查主站数据卷"
+	case ctx.Err() != nil:
+		return festivalView{Reason: "主站配置读取超时"}, festivalManifest{}
 	case !v.AssetsReady && (v.Enabled || inspect):
 		v.Reason = "节日资源缺失或校验失败，请重新构建同版本资源"
 	default:
@@ -189,6 +346,10 @@ func (p *Public) festivalAsset(c *gin.Context, name string) {
 	}
 	b, err := p.festivalBytes(file)
 	if err != nil || digestHex(b) != hash {
+		if p.festival.lock(c.Request.Context()) {
+			p.festival.verified = nil
+			p.festival.unlock()
+		}
 		c.Status(503)
 		return
 	}
@@ -206,6 +367,13 @@ func storeFestivalChoice(root string, v festivalChoice) error {
 	if err != nil {
 		return err
 	}
+	if err := writeFestivalRecord(root, festivalStateFile, b); err != nil {
+		return err
+	}
+	return writeFestivalRecord(root, festivalCheckpoint, []byte(digestHex(b)))
+}
+
+func writeFestivalRecord(root, name string, b []byte) error {
 	f, err := os.CreateTemp(root, ".festival-*")
 	if err != nil {
 		return err
@@ -220,7 +388,7 @@ func storeFestivalChoice(root string, v festivalChoice) error {
 	if err != nil {
 		return err
 	}
-	if err = os.Rename(f.Name(), filepath.Join(root, festivalStateFile)); err != nil {
+	if err = os.Rename(f.Name(), filepath.Join(root, name)); err != nil {
 		return err
 	}
 	if runtime.GOOS == "windows" {
@@ -236,29 +404,38 @@ func storeFestivalChoice(root string, v festivalChoice) error {
 
 func (a *Admin) registerFestivalAdmin(g *gin.RouterGroup) {
 	g.GET("/festival-renderer", func(c *gin.Context) {
+		noStore(c)
 		v, _ := a.public.festivalStatus(c.Request.Context(), true)
 		c.JSON(200, v)
 	})
 	g.POST("/festival-renderer", func(c *gin.Context) {
+		noStore(c)
 		var in struct {
 			Enabled  *bool  `json:"enabled"`
 			Revision *int64 `json:"revision"`
 		}
-		if !smallStrictJSON(c, &in) || in.Enabled == nil || in.Revision == nil || *in.Revision < 0 {
+		if !smallStrictJSON(c, &in) || in.Enabled == nil || in.Revision == nil || *in.Revision < 0 || *in.Revision > maxFestivalRevision {
 			detail(c, 400, "请提供开关值和当前修订号")
 			return
 		}
 		p := a.public
-		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second+festivalPreparation)
 		defer cancel()
+		if p.control == nil {
+			detail(c, 403, "仅主站可更改设置")
+			return
+		}
 		id, err := p.control.IdentityState(ctx)
 		if err != nil || id.Role != "Master" {
 			detail(c, 403, "仅主站可更改设置")
 			return
 		}
-		p.festival.mu.Lock()
-		defer p.festival.mu.Unlock()
-		old, readErr := p.festivalChoice()
+		if !p.festival.lock(ctx) {
+			detail(c, 503, "主站配置读取超时")
+			return
+		}
+		defer p.festival.unlock()
+		old, readErr := p.festivalChoice(ctx)
 		summary := fmt.Sprintf("enabled=%t->%t revision=%d expected=%d", old.Enabled, *in.Enabled, old.Revision, *in.Revision)
 		audit := func(result string) error {
 			auditCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
@@ -280,14 +457,51 @@ func (a *Admin) registerFestivalAdmin(g *gin.RouterGroup) {
 			reject(503, "无法读取配置，请检查主站数据卷")
 			return
 		}
-		if old.Revision != *in.Revision {
+		if p.festival.preparing || old.Revision != *in.Revision {
 			reject(409, "站点配置已变更，请刷新")
 			return
 		}
 		if old.Enabled != *in.Enabled {
+			if old.Revision == maxFestivalRevision {
+				reject(409, "修订号已达上限，请联系运维")
+				return
+			}
 			if *in.Enabled {
-				if _, ok := p.festivalPackage(); !ok {
+				pack, ok := p.festivalPackage()
+				if !ok {
 					reject(409, "请先构建并验证两个主题的完整资源")
+					return
+				}
+				p.festival.preparing = true
+				p.festival.unlock()
+				select {
+				case <-ctx.Done():
+				case <-time.After(festivalPreparation):
+				}
+				currentID, identityErr := p.control.IdentityState(ctx)
+				// Release the preparation flag even on disconnect.
+				p.festival.lock(context.WithoutCancel(ctx))
+				p.festival.preparing = false
+				if identityErr != nil || currentID.Role != "Master" || currentID.ID != id.ID || ctx.Err() != nil {
+					reject(503, "无法确认主站权限，请重新读取设置")
+					return
+				}
+				actor := session(c)
+				if _, err := a.auth.Authenticate(ctx, actor.Cookie, actor.CSRF, c.GetHeader("X-CSRF-Token"), c.Request.Method, "passive"); err != nil {
+					if err := audit("failed"); err != nil {
+						internalError(c, err)
+						return
+					}
+					authError(c, err)
+					return
+				}
+				current, err := p.festivalChoice(ctx)
+				if err != nil || current != old {
+					reject(409, "站点配置已变更，请刷新")
+					return
+				}
+				if ready, ok := p.festivalPackage(); !ok || ready.Digest != pack.Digest {
+					reject(409, "节日资源已变更，请重新验证")
 					return
 				}
 			}
@@ -297,13 +511,13 @@ func (a *Admin) registerFestivalAdmin(g *gin.RouterGroup) {
 				return
 			}
 			err = storeFestivalChoice(p.settings.DataRoot, next)
-			current, readErr := p.festivalChoice()
+			current, readErr := p.festivalChoice(ctx)
 			if readErr != nil || current != next || err != nil {
 				reject(503, "保存结果未确认，请重新读取设置")
 				return
 			}
 		}
-		v, _ := p.festivalView(true)
+		v, _ := p.festivalView(ctx, true)
 		if err := audit("success"); err != nil {
 			internalError(c, err)
 			return

@@ -2,13 +2,21 @@
 
 ## Operating the portal
 
-The light HTML portal is the default. An authorized operator can enable the
-decoration for the site. A fresh portal navigation then mounts the selected
-theme next to the normal forms. The theme buttons work all year. The first
-visit prefers the aurora in December and the koi lantern otherwise.
-A local preference stores only the name of the last manually selected theme.
-See [the public portal contract](public-auth-portal.md) for the effective
-setting, authority and authentication policy.
+The Master initializes a new installation with an explicit disabled choice
+at revision zero. Only a current, trusted disabled choice outside preparation
+permits the lightweight interface. This rule applies on `/auth`,
+`/auth/register`, `/auth/2fa`, `/auth/recover` and `/account`. It includes
+loading, errors, retries and all account steps. Other pages keep their own
+design. Authentication and access checks remain independent of animation.
+See the [access policy](public-auth-portal.md) and
+[status contract](../protocol/v2/specification.md#portal-rendering).
+
+The theme buttons work all year. The server selects Christmas in December
+and Spring Festival otherwise. Before parsing the body, an inline script
+checks the local preference `portal.festival.theme`. Only `christmas` and
+`spring` are valid. Storage denial leaves the server choice intact.
+Selecting another theme decodes its matching still before updating the
+scene and controls. The preference cannot enable or disable the site setting.
 
 On login, registration or account pages, the display button requests
 fullscreen in the click handler. If the browser refuses, the scene fills the
@@ -21,15 +29,86 @@ browser fullscreen. The private form stays removed until the operator
 chooses to return and the portal checks the session again. On a display
 connected to a projector, disconnect it before returning to the portal.
 
-The enabled-only script checks the same-origin public revision without
-credentials before startup and on visible restoration. It repeats after
-15 seconds with a 6.5 second request deadline. A different or disabled
-revision tears down the scene immediately on receipt. A failed check
-never extends the 55 second lifetime of the last confirmation. Browser
-suspension can defer callbacks. A hidden page hides and suspends its surface
-and must reconfirm before resuming. An expired instance stays disarmed until
-a new navigation. Disabled pages never poll or wake themselves. Disabling
-while in display mode leaves a plain return button and no account view.
+### First frame and authority
+
+At startup, Web loads `static/media/portal.html`, `static/css/portal.css`,
+`static/js/portal-shell.js` and two pinned 1920 × 1080 scene exports.
+It rejects an incompatible template or a missing or mismatched core poster.
+The HTML carries the mode, revision, theme, critical CSS, both WebP data
+URLs and a small configuration client. This includes disabled documents
+so a previously open tab can cover the old controls before enable commits.
+Only `data-mode="off"` selects the lightweight palette. No separate
+stylesheet, manifest, external poster, script download or GPU startup
+is required to select the themed layout. The native form and its error
+messages share the theme. Neither poster contains a form or private data.
+
+Portal responses use `no-store`, a fresh CSP nonce for scripts and styles,
+and integrity digests for deferred scripts. The portal permits WASM
+compilation so a disabled page can later start an engine in place. While
+disabled it requests no optional package, starts no Worker and creates no
+graphics context. A selected public ingress checks `X-Fc-Portal: 2` on
+successful page and status responses and preserves the page's CSP.
+On a failed upstream connection or incompatible successful page response,
+the configured ingress serves a local anonymous themed 503 view. This
+handler has no account services or authority to change the choice.
+An incompatible status response fails verification.
+
+| Master state | What the page does |
+| --- | --- |
+| Trusted and enabled | Show the themed scene and controls immediately. Start animation only after confirming the current revision and verifying the optional package. |
+| Enabled with damaged or unavailable assets | Keep the themed form usable over the matching core still. Recheck package availability automatically. |
+| Initially untrusted | Show a themed, anonymous status page with retry. Defer account startup and animation pending confirmation. |
+| Already enabled, then verification fails | Stop active rendering, retain the non-sensitive scene and themed controls, and retry. Session checks continue under their own policy. |
+| Preparing to enable | Show the themed page under the previous revision. Wait for the committed choice before starting the engine. |
+| Confirmed disabled | Release the optional renderer and its retry tasks. In display mode retain only a safe return action, with the account view still removed. |
+
+Keep `.festival-renderer.json` and `.festival-renderer.sha256` with the
+matching Master backup and audit history. On first read the Master checks
+the latest recorded change before adopting an existing unmarked choice
+or persisting revision zero. A missing settings file with a surviving
+checkpoint, a mismatched pair, an older revision than the recorded change
+or an unreadable configuration leaves the choice unknown. Stop writes and
+restore a verified matching snapshot. Never delete the records to force
+the initial default.
+
+### Live changes and restoration
+
+The configuration client reads `GET /api/v1/media/festival-renderer` without
+credentials or cache reuse. The administrator's saved choice, its trust,
+the revision and package health are separate signals. The administrative
+`effective` flag reports eligibility to serve the package. Only the device
+can establish whether it has drawn a new frame.
+
+* While disabled, visible pages check again after one second. A disabled
+  confirmation expires 2.5 seconds after request start. The initial HTML
+  uses navigation time. On expiry the page moves to the themed status
+  view. The Master announces preparation for 3.5 seconds before committing
+  an enable. It then rechecks identity, administrator access, the prior
+  choice and the package digest. Concurrent or stale saves return 409.
+* With a healthy enabled package, the next check follows after 15 seconds.
+  Status requests time out after 6.5 seconds when enabled and 1.5 seconds
+  otherwise.
+  An enabled confirmation allows at most 55 seconds from request start.
+  Verification failures suspend drawing and schedule retries with delays
+  from one to 15 seconds. A confirmed enabled choice with unavailable
+  assets uses a one-second check interval.
+* Hiding or freezing cancels pending checks, invalidates timers and
+  suspends the drawing instance. A hidden lightweight page switches to
+  the themed status view. An enabled page keeps its still, selected theme,
+  pause and display choices. Visibility restoration, persisted history
+  return, resume, focus and restored connectivity trigger checks with at
+  most one request in flight. A superseded timer or request cannot revoke a
+  newer confirmation. Changed revisions and manifest digests retire the
+  optional package while the core scene remains available.
+* The authentication client manages its own session checks and sensitive
+  DOM. Changing the scene does not submit a form. In display mode the form
+  stays removed through a lost connection, session change or fullscreen
+  exit. Explicit return starts a new portal check.
+
+Preparation allows reachable pages to transition before commit. It cannot
+acknowledge every screen. A frozen process or an operating system restoring
+an old snapshot can display pixels before script runs. Count any observed
+lightweight exposure after enable as a failure, including such snapshots.
 
 ## Art direction and sources
 
@@ -80,8 +159,9 @@ intervals. The wider light accents peak at 54 and 138 seconds.
 
 The mesh generators, seeded layout, animation, material programs, graphics
 bridge, controls and CSS in `festival/` were created for this repository.
-This change grants no new rights to third-party works. The two committed WebP images are
-exports from these same scenes at animation time zero. The test page
+This change grants no new rights to third-party works. The two full-size
+WebP images are exports from these same scenes at animation time zero.
+The core stills are smaller copies of those exports. The test page
 captures the canvas alone. No font, mesh library, texture atlas, audio or
 video is distributed with the scene. The portal keeps its existing brand
 and uses platform fonts. The only Rust package in the lockfile is the
@@ -105,9 +185,20 @@ bridge binds WebGL 2 resources and uploads anonymous camera, time and
 pose values. It uses a dedicated Worker and OffscreenCanvas where
 available. A main-thread fallback yields between program builds and checks
 the previous GPU fence without waiting before submitting further work.
-The poster can load during authentication startup. Animated rendering waits
-for the first usable portal panel or retry action. The worker waits for the initial or resized surface to finish drawing before
-it tells the portal to transition away from the static frame.
+The optional 4K poster can load during authentication startup. It joins
+the scene only after successful decoding and a size check. Animation waits
+for a ready portal panel, an error view or display mode. The embedded still
+remains underneath the optional poster and canvas.
+
+For a new or resized surface, the controller waits for two completed
+samples with distinct shader times and increasing frame counts for the
+current view. The WebGL bridge reads a scanline through the animated
+subject into a `PIXEL_PACK_BUFFER` after the final pass. It polls a GPU fence
+before checking for nonzero color and changed pixels. These samples contain
+only scene data. After the first two samples it checks every 90 frames or
+one second, whichever comes first. A stalled counter, empty buffer or late
+message from an old view cannot certify a fresh frame. The samples measure
+GPU output. They cannot establish what reached a physical display.
 
 A cached color and depth target preserves occlusion when moving geometry
 crosses the static background. The composite uses mip levels for halo detail
@@ -129,12 +220,16 @@ wall-clock duration of a cycle. Background suspension resets the clock
 sample. No geometry is dropped to meet a frame-rate goal.
 
 Reduced motion selects the corresponding static frame unless the operator
-explicitly requests motion. A lost context reveals the same still. A
-browser restoration event remounts only a current instance. A failed
-renderer offers a manual retry. If neither the scene nor its fallback is
-available the controls and decoration unload. Switching themes or leaving
-the portal aborts downloads and retires the old canvas. Static frames are
-fallbacks and are never animated.
+explicitly requests motion. Manual pause suspends motion checks. A zero-size
+surface retires the canvas until layout provides space. When suspended,
+the same package can resume from its last reported scene time.
+The controller watches for progress within 12 seconds of startup or a
+resize and within seven seconds during playback. If the Worker fails,
+loses its context or stalls, the controller retires it and attempts a
+fresh main-thread surface. A failed main-thread attempt retries after
+1.5 seconds, doubling up to 30 seconds while permitted. A manual retry
+can request an earlier attempt. If both the 4K poster and animation fail,
+the core still and controls remain in place. Static frames stay static.
 
 Implementation references include the [Rust browser target](https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html),
 [Rust WebGL example](https://wasm-bindgen.github.io/wasm-bindgen/examples/webgl.html),
@@ -144,6 +239,28 @@ Implementation references include the [Rust browser target](https://doc.rust-lan
 The small project-specific imports avoid a generated runtime.
 
 ## Reproduce the bundles
+
+### Core stills
+
+When the reviewed 3840 × 2160 scene exports change, regenerate both
+core copies from the repository root using Playwright and a local
+Chromium executable. This overwrites the two core WebP files. Use a clean
+development checkout and review the output before changing the pins.
+
+```sh
+FC_CHROME_EXECUTABLE=/path/to/chromium node scripts/portal-posters.cjs
+sha256sum static/media/portal-christmas.webp static/media/portal-spring.webp
+```
+
+The script runs offline, checks the source dimensions and re-encodes
+each 1920 × 1080 copy at WebP quality 0.90 with a limit below 340 KiB.
+Browser encoders can produce different bytes. Verify each theme visually
+and pin the reviewed SHA-256 digests in `internal/httpapi/portal.go`.
+Check the resulting HTML against the public proxy's 8 MiB response limit.
+These files ship in the core Web and Nginx builds separately from the
+optional package. A normal build uses the committed copies unchanged.
+
+### Optional animation package
 
 Use Rust 1.85.1 with the wasm32 target installed, a POSIX shell and
 GNU-compatible SHA-256 tools. The build script changes into its own
@@ -163,18 +280,23 @@ docker run --network none --rm portal-scene-check sha256sum /out/manifest.json
 Cargo builds both packages with the lockfile and network access disabled.
 The initial Rust toolchain, target and Docker base images must be available
 before an isolated build. The Web and Nginx build stages both run this script.
-It checks each response against 8 MiB, then writes a versioned manifest
-of SHA-256 digests. The first 16 hex digits of a file digest identify its
+It checks each response against 8 MiB, then writes a version 2 manifest
+of SHA-256 digests. The shell and server both reject the older self-starting
+controller's version 1 manifest. The first 16 hex digits of a file digest identify its
 URL version. The manifest itself has a digest, independent of the operator
 revision. The live revision check always bypasses HTTP caches. After
 confirmation, the browser can reuse the immutable, hash-addressed manifest.
-It verifies the digest before loading the selected poster alongside the
-stylesheet. The build includes the shared WebGL bridge in the worker script
+It checks the full digest from public status before attaching the optional
+stylesheet and controller with subresource integrity. The server verifies
+the package and checks the digest of each response. Main-thread script
+loading and WASM fetches also use integrity metadata.
+The build includes the shared WebGL bridge in the worker script
 to avoid a second blocking import. The main thread only needs the separate
 bridge if the worker is unavailable. No generated WASM in a developer
 checkout is an image build input.
-A stale, missing or mismatched optional manifest must leave authentication
-available in light mode.
+A stale, missing or mismatched optional manifest leaves the themed form
+available while the configuration client retries loading. Package startup
+has an 18-second deadline and retries after delays of one to 15 seconds.
 
 ## Reproduce browser evidence
 
@@ -190,6 +312,8 @@ node --test tests/festival_smoke.mjs
 node scripts/festival-acceptance.cjs .cache/scene/evidence
 node scripts/festival-acceptance.cjs .cache/scene/evidence --display
 node scripts/festival-acceptance.cjs .cache/scene/firefox --firefox
+node scripts/festival-acceptance.cjs .cache/scene/freeze --freeze
+node scripts/festival-acceptance.cjs .cache/scene/extended --freeze --extended
 node scripts/festival-browser.cjs .cache/scene/soak christmas 3670
 node scripts/festival-browser.cjs .cache/scene/soak spring 3670
 node scripts/festival-browser.cjs .cache/scene/short-run/steady christmas 160
@@ -207,8 +331,8 @@ at 2560 by 1080 and 3840 by 2160 and waits for two changes in the rendered
 output before saving the final images. This prevents a capture of a pending
 resize on a slow software compositor. Real registration,
 binding and authorization checks must run independently against an isolated
-Master and selected ingress. The longevity script isolates the renderer
-with a minimal form. It records a 30 second series of main document heap,
+Master and selected ingress. The longevity script uses the same synthetic
+portal fixture. It records a 30 second series of main document heap,
 DOM node count, worker WASM memory reservation, draw timings, keyboard
 dispatch and viewport size. It leaves and re-enters fullscreen around
 each pair of theme changes every 20 samples. It finally disables the
@@ -218,6 +342,26 @@ switch every four samples with a three second interval and request garbage
 collection between switches to distinguish unreachable DOM objects from
 retained state. The Firefox command checks the native fallback, controls,
 typing, reduced motion and both disabled cache states.
+
+The `--freeze` command switches tabs and forces Chromium's lifecycle state
+through its debugging protocol. It checks for hidden, freeze and resume
+events and waits 56 real seconds per login and account view in both themes.
+With `--extended` the durations are 10, 54, 56, 90, 300 and 1,800 seconds
+per view. This exercises browser suspension in a headless fixture.
+Test OS sleep, lock screens, native history snapshots and discarded tabs
+independently. Verify motion with advancing scene time and changed scene
+pixels away from controls. Verify interaction separately.
+
+To assess first-frame continuity, use anonymous or synthetic screens
+and start continuous display capture before navigation or restoration.
+Continue through at least three seconds of stable output. Compare against
+lightweight, Christmas and Spring Festival references for the same view.
+Correlate screen timestamps with browser composition traces. Record
+refresh and capture rates, gaps, frame counts, unexpected light controls,
+missing scenes and blank or unstyled frames. For live changes record
+submission, Master commit, client receipt and first visible change
+separately. Treat missing samples as a coverage gap. A DOM trace, screenshot
+or advancing GPU clock alone cannot prove zero exposed frames.
 
 The capture script exports a 3840 by 2160 first frame per theme. Compare
 the output with `festival/assets/*.webp` before replacing those two
@@ -230,12 +374,20 @@ while preserving the original 4K first frames. The independent
 isolated canvas has no controls, account state or application content.
 Recordings and the full raw images are local evidence, never runtime assets.
 
-## Visual review
+## Historical visual review
+
+The linked measurements and screenshots describe earlier builds. The
+previous client could hide its only scene, let the 55-second timer expire
+while hidden and remove its own restoration listeners. Its initial markup
+also showed the lightweight layout until the optional package arrived.
+Earlier tests accepted a lightweight page after a verification failure or
+loss of both optional rendering paths. Those expectations are superseded.
+Repeat the recovery and first-frame checks for the candidate under review.
 
 These previews use synthetic account fixtures. The material close-ups
 come from the 3840 by 2160 WebGL frames at native scale before WebP
 compression.
-See the [latest browser checks](evidence/scene/candidate.md), the
+See the [earlier candidate checks](evidence/scene/candidate.md), the
 [initial measurements](evidence/scene/README.md), the
 [public preview comparison](evidence/scene/preview.md) and
 [form captures](portal-browser.md#history-and-simulated-restoration).

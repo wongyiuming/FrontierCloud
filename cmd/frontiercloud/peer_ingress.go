@@ -25,6 +25,7 @@ type peerIngressHTTP struct {
 	relationship           string
 	master                 string
 	proxy                  *publicproxy.Handler
+	portalUnavailable      http.Handler
 	candidateVerify        func(context.Context, string, http.Header, []byte) (node.Envelope, error)
 	recordingControlsReady bool
 }
@@ -112,7 +113,7 @@ func (p *peerIngressHTTP) prepare(ctx context.Context) (*publicproxy.Handler, er
 		signer, e := p.control.NewPublicIngressSigner(relation.ID)
 		var next *publicproxy.Handler
 		if e == nil {
-			next, e = publicproxy.New(publicproxy.Config{MasterOrigin: relation.Endpoint, PublicOrigin: ingress.PublicOrigin, MasterEdge: true, RecordingControlsReady: p.recordingControlsReady, Peer: &publicproxy.PeerConfig{NodeID: ingress.NodeID, Generation: ingress.Generation, Signer: signer, TrustedProxyNetworks: p.trusted}})
+			next, e = publicproxy.New(publicproxy.Config{MasterOrigin: relation.Endpoint, PublicOrigin: ingress.PublicOrigin, MasterEdge: true, PortalUnavailable: p.portalUnavailable, RecordingControlsReady: p.recordingControlsReady, Peer: &publicproxy.PeerConfig{NodeID: ingress.NodeID, Generation: ingress.Generation, Signer: signer, TrustedProxyNetworks: p.trusted}})
 		}
 		if e != nil {
 			return nil, e

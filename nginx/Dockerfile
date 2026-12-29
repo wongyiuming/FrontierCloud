@@ -34,7 +34,7 @@ FROM nginx:1.30.4-alpine
 ARG REVISION
 ARG FRONTIERCLOUD_RUNTIME=go
 LABEL frontiercloud.revision=$REVISION frontiercloud.component="nginx" \
-      frontiercloud.runtime=$FRONTIERCLOUD_RUNTIME frontiercloud.schema-generation="17" frontiercloud.automatic-tls="1"
+      frontiercloud.runtime=$FRONTIERCLOUD_RUNTIME frontiercloud.schema-generation="18" frontiercloud.automatic-tls="1"
 
 # Remove the bundled default server.
 RUN rm /etc/nginx/conf.d/default.conf
@@ -59,6 +59,7 @@ COPY nginx/render-security.awk /etc/nginx/render-security.awk
 COPY nginx/security-headers.conf /etc/nginx/security-headers.conf
 COPY nginx/proxy-response-headers.conf /etc/nginx/proxy-response-headers.conf
 COPY nginx/karaoke-security-headers.conf /etc/nginx/karaoke-security-headers.conf
+COPY nginx/account-proxy.conf /etc/nginx/account-proxy.conf
 COPY nginx/maintenance-gate.conf /etc/nginx/maintenance-gate.conf
 COPY nginx/maintenance.html /usr/share/nginx/html/maintenance.html
 COPY nginx/transport /etc/nginx/transport

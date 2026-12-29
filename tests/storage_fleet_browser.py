@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import sync_playwright
 
 from browser_public_account import sign_in
-from media_browser_helpers import choose_files, storage_owners, stream_path
+from media_browser_helpers import choose_files, storage_owners, stream_path, wait_for_target
 
 
 BASE = 'https://business.fixture.test'
@@ -71,7 +71,7 @@ def play(browser, node, folder, output, cookies, offline=False):
     address = MEDIA + '/music/category?path=music%2F' + folder.name
     response_page = player.goto(address, wait_until='domcontentloaded')
     assert response_page.status == 200 and response_page.url == address
-    player.wait_for_function('() => typeof art !== "undefined" && art && currentMediaList.length === 1')
+    wait_for_target(player, '() => typeof art !== "undefined" && art && currentMediaList.length === 1')
     page_start = player.evaluate('performance.timeOrigin')
     entry = player.evaluate('currentMediaList[0]')
     assert entry['media_path'] == 'music/' + folder.name + '/' + next(folder.iterdir()).name

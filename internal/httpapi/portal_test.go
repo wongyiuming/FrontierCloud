@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
@@ -73,7 +74,138 @@ func TestPortalRejectsAnonymousAndPartialRequestsBeforeLookup(t *testing.T) {
 	}
 }
 
+func checkFestivalPage(t *testing.T, w *httptest.ResponseRecorder, mode string) {
+	t.Helper()
+	body := w.Body.String()
+	csp := w.Header().Get("Content-Security-Policy")
+	if w.Code != 200 || len(body) > 8<<20 || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") ||
+		!strings.Contains(body, `data-mode="`+mode+`"`) || strings.Contains(body, "{{PORTAL_") {
+		t.Fatalf("expected no-store %s portal, got %d %.120s", mode, w.Code, body)
+	}
+	root, _, _ := strings.Cut(body, "<head>")
+	if strings.Contains(root, `data-theme="`) != (mode != "off") ||
+		!strings.Contains(csp, "style-src 'self' 'nonce-") || strings.Contains(csp, "'unsafe-inline'") ||
+		!strings.Contains(csp, "script-src-attr 'none'") || !strings.Contains(csp, "img-src 'self' data:") ||
+		!strings.Contains(body, `<style nonce="`) || strings.Count(body, "data:image/webp;base64,") < 2 {
+		t.Fatalf("missing first paint protection or invalid policy for %s: %.150s %s", mode, root, csp)
+	}
+	if mode == "off" {
+		for _, tag := range []string{`src="/static/festival/`, `href="/static/festival/`, "<canvas"} {
+			if strings.Contains(body, tag) {
+				t.Fatal("disabled page requested an optional resource", tag)
+			}
+		}
+	}
+}
+
+func TestFestivalAuthorityAndRecovery(t *testing.T) {
+	router, _, root, p, _ := clusterFixture(t, "https://master.test", &clusterHTTP{routers: map[string]*gin.Engine{}}, false)
+	status := func(trusted, enabled any, revision any) {
+		t.Helper()
+		w := request(router, "GET", "/api/v1/media/festival-renderer", "")
+		var s map[string]any
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &s) != nil || len(s) != 6 ||
+			s["trusted"] != trusted || s["enabled"] != enabled || s["revision"] != revision ||
+			len(w.Result().Cookies()) != 0 || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+			t.Errorf("wrong public state: %v", s)
+		}
+	}
+	// A standalone role cannot attest to either choice on the Master.
+	status(false, nil, nil)
+	t.Run("unknown", func(t *testing.T) {
+		checkFestivalPage(t, request(router, "GET", "/auth", ""), "unknown")
+	})
+	if _, err := p.control.Promote(t.Context(), "Master", "https://master.test", 10*store.GiB, store.NodeAudit{}); err != nil {
+		t.Fatal(err)
+	}
+	status(true, false, float64(0))
+	t.Run("new install", func(t *testing.T) {
+		checkFestivalPage(t, request(router, "GET", "/auth", ""), "off")
+	})
+	choice := festivalChoice{true, 1, time.Now().UTC().Format(time.RFC3339Nano)}
+	if err := storeFestivalChoice(root, choice); err != nil {
+		t.Fatal(err)
+	}
+	status(true, true, float64(1))
+	for _, path := range []string{"/auth", "/auth/register", "/auth/2fa", "/auth/recover", "/account"} {
+		t.Run(path, func(t *testing.T) {
+			checkFestivalPage(t, request(router, "GET", path, ""), "on")
+		})
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	v, _ := p.festivalStatus(ctx, false)
+	b, err := json.Marshal(v)
+	if err != nil || !strings.Contains(string(b), `"trusted":false`) || !strings.Contains(string(b), `"enabled":null`) {
+		t.Error("cancelled read did not preserve uncertainty", string(b), err)
+	}
+	if !p.festival.lock(t.Context()) {
+		t.Fatal("failed to simulate busy configuration")
+	}
+	deadline, stop := context.WithTimeout(t.Context(), 25*time.Millisecond)
+	defer stop()
+	v, _ = p.festivalStatus(deadline, false)
+	p.festival.unlock()
+	if deadline.Err() == nil || v.Trusted || v.Effective || v.Reason == "" {
+		t.Fatal("expired read returned a usable setting", v)
+	}
+	for _, damaged := range []string{"", "{}", `{"enabled":false,"revision":0,"updated_at":""}`, `{"enabled":true,"enabled":false,"revision":1,"updated_at":"2026-01-01T00:00:00Z"}`} {
+		if err := os.WriteFile(filepath.Join(root, festivalStateFile), []byte(damaged), 0600); err != nil {
+			t.Fatal(err)
+		}
+		status(false, nil, nil)
+	}
+	if err := os.Remove(filepath.Join(root, festivalStateFile)); err != nil {
+		t.Fatal(err)
+	}
+	status(false, nil, nil)
+	fresh := &Public{settings: p.settings, control: p.control, static: p.static}
+	if v, _ := fresh.festivalStatus(t.Context(), true); v.Reason == "" || v.Effective {
+		t.Error("lost configuration reset after restart", v)
+	}
+	if err := storeFestivalChoice(root, choice); err != nil {
+		t.Fatal(err)
+	}
+	status(true, true, float64(1))
+	if err := storeFestivalChoice(root, festivalChoice{}); err != nil {
+		t.Fatal(err)
+	}
+	status(false, nil, nil)
+}
+
+func TestFestivalAnonymousErrorPages(t *testing.T) {
+	router, _, _, p := publicFixture(t, false)
+	fallback, err := NewPortalUnavailable(p.settings.StaticRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, route := range portalPaths {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "https://entry.test"+route, nil)
+		r.Header.Set("Cookie", "__Host-karaoke_session=private")
+		fallback.ServeHTTP(w, r)
+		if w.Code != 503 || !strings.Contains(w.Body.String(), `data-mode="unknown"`) ||
+			!strings.Contains(w.Body.String(), `id="portal-error"`) || strings.Contains(w.Body.String(), `/static/js/portal.js`) ||
+			len(w.Result().Cookies()) != 0 || strings.Contains(w.Body.String(), "karaoke_session") || w.Header().Get("X-Fc-Portal") != "2" {
+			t.Fatal("unsafe anonymous recovery page", route, w.Code)
+		}
+	}
+	w := request(router, "GET", "/auth?return_to=https%3A%2F%2Funtrusted.test", "")
+	if w.Code != 400 || strings.Contains(w.Body.String(), "untrusted.test") || !strings.Contains(w.Body.String(), `id="portal-error"`) {
+		t.Fatal("invalid navigation exposed untrusted data")
+	}
+	p.accounts = nil
+	w = request(router, "GET", "/account", "")
+	if w.Code != 503 || !strings.Contains(w.Body.String(), `id="portal-error"`) || strings.Contains(w.Body.String(), `/static/js/portal.js`) {
+		t.Fatal("missing account service error page", w.Code)
+	}
+}
+
 func TestFestivalAdminAndFallback(t *testing.T) {
+	testFestivalAdminAndFallback(t, &adminHTTPTestCache{sessions: map[string]map[string]string{}, attempts: map[string]int64{}})
+}
+
+func TestFestivalAdminAndFallbackRealRedis(t *testing.T) {
 	addr := os.Getenv("FRONTIERCLOUD_TEST_REDIS_URL")
 	if addr == "" {
 		t.Skip("disposable Redis required")
@@ -84,14 +216,18 @@ func TestFestivalAdminAndFallback(t *testing.T) {
 	}
 	client := redis.NewClient(opts)
 	defer client.Close()
+	testFestivalAdminAndFallback(t, admin.NewRedisCache(client))
+}
+
+func testFestivalAdminAndFallback(t *testing.T, cache admin.Cache) {
 	router, db, root, p, _ := clusterFixture(t, "https://master.test", &clusterHTTP{routers: map[string]*gin.Engine{}}, false)
 	p.settings.TLSEnabled = true
 	cfg := p.settings
 	secret := rand.Text()
-	if err = os.WriteFile(filepath.Join(cfg.SecretsDirectory, "admin_key"), []byte(secret), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.SecretsDirectory, "admin_key"), []byte(secret), 0600); err != nil {
 		t.Fatal(err)
 	}
-	auth, err := admin.New(cfg, admin.NewRedisCache(client), db.Admin())
+	auth, err := admin.New(cfg, cache, db.Admin())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,20 +285,22 @@ func TestFestivalAdminAndFallback(t *testing.T) {
 			t.Fatalf("got %d, want %d", w.Code, status)
 		}
 	}
-	portal := func(active bool) {
+	portal := func(mode string, version string) {
 		t.Helper()
 		w := call("GET", "/auth", "", false)
 		expect(w, 200)
-		if strings.Contains(w.Body.String(), "/static/festival/") != active || strings.Contains(w.Header().Get("Content-Security-Policy"), "wasm-unsafe-eval") != active || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
-			t.Fatal("wrong portal mode", active)
-		}
+		checkFestivalPage(t, w, mode)
 		w = call("GET", "/api/v1/media/festival-renderer", "", false)
 		var status map[string]any
-		if json.Unmarshal(w.Body.Bytes(), &status) != nil || len(status) != 2 || status["enabled"] != active || len(w.Result().Cookies()) != 0 {
+		if json.Unmarshal(w.Body.Bytes(), &status) != nil || len(status) != 6 ||
+			status["trusted"] != (mode != "unknown") || status["preparing"] != (mode == "preparing") ||
+			mode == "unknown" && (status["enabled"] != nil || status["revision"] != nil) ||
+			mode != "unknown" && status["enabled"] != (mode == "on") ||
+			status["version"] != version || status["assets_ready"] != (version != "") || len(w.Result().Cookies()) != 0 {
 			t.Fatal("unsafe public setting", status)
 		}
 	}
-	portal(false)
+	portal("unknown", "")
 	expect(call("POST", setting, enable, false), 401)
 	login := call("POST", "/api/v1/media/admin/elevate", "token="+url.QueryEscape(secret), false)
 	expect(login, 200)
@@ -173,6 +311,7 @@ func TestFestivalAdminAndFallback(t *testing.T) {
 	}
 	expect(call("POST", setting, enable, false), 403)
 	expect(call("POST", setting, enable, true), 409)
+	portal("off", "")
 	for _, bad := range []string{"{}", `{"enabled":1,"revision":0}`, `{"enabled":true,"revision":0,"admin":true}`} {
 		expect(call("POST", setting, bad, true), 400)
 	}
@@ -185,7 +324,7 @@ func TestFestivalAdminAndFallback(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pack := festivalManifest{Version: 1, Files: map[string]string{}}
+	pack := festivalManifest{Version: 2, Files: map[string]string{}}
 	for name := range festivalTypes {
 		write(name, []byte(name))
 		pack.Files[name] = digestHex([]byte(name))
@@ -195,45 +334,86 @@ func TestFestivalAdminAndFallback(t *testing.T) {
 	asset := "/static/festival/spring.wasm?v=" + pack.Files["spring.wasm"][:16]
 	expect(call("GET", asset, "", false), 404)
 	results := make(chan int, 2)
+	start := time.Now()
 	for range 2 {
 		go func() { results <- call("POST", setting, enable, true).Code }()
 	}
+	for time.Since(start) < 2*time.Second {
+		w := call("GET", setting, "", false)
+		if strings.Contains(w.Body.String(), `"preparing":true`) {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	portal("preparing", "")
+	expect(call("GET", asset, "", false), 404)
 	statuses := []int{<-results, <-results}
 	slices.Sort(statuses)
 	if !slices.Equal(statuses, []int{200, 409}) {
 		t.Fatal("concurrent save", statuses)
 	}
-	portal(true)
+	if time.Since(start) < festivalPreparation {
+		t.Fatal("enabled before the previous off lease expired")
+	}
+	portal("on", digestHex(manifest))
 	expect(call("POST", setting, `{"enabled":true,"revision":1}`, true), 200)
 	w := call("GET", asset, "", false)
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/wasm" {
 		t.Fatal("invalid wasm response", w.Code)
 	}
 	expect(call("GET", asset+"0", "", false), 404)
+	// Simulate opening a pre-upgrade data root with an acknowledged choice,
+	// its matching SQLite audit and no checkpoint yet.
+	legacyChoice, err := os.ReadFile(filepath.Join(root, festivalStateFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, festivalCheckpoint)); err != nil {
+		t.Fatal(err)
+	}
 	fresh := &Public{settings: cfg, control: p.control, static: p.static}
 	if v, _ := fresh.festivalStatus(t.Context(), true); !v.Effective || v.Revision != 1 {
 		t.Fatal("restart", v)
 	}
+	if b, err := os.ReadFile(filepath.Join(root, festivalStateFile)); err != nil || !slices.Equal(b, legacyChoice) {
+		t.Fatal("legacy choice was modified", err)
+	}
 	write("christmas.wasm", []byte("damaged"))
-	portal(false)
+	portal("on", "")
+	expect(call("GET", asset, "", false), 404)
 	if v, _ := p.festivalStatus(t.Context(), true); !v.Enabled || v.AssetsReady || v.Reason == "" {
 		t.Fatal(v)
 	}
 	write("christmas.wasm", []byte("christmas.wasm"))
-	portal(true)
+	portal("on", digestHex(manifest))
+	legacy := pack
+	legacy.Version = 1
+	oldPack, _ := json.Marshal(legacy)
+	write("manifest.json", oldPack)
+	portal("on", "")
+	expect(call("GET", asset, "", false), 404)
 	write("manifest.json", []byte("{}"))
 	expect(call("POST", setting, disable, true), 200)
-	portal(false)
+	portal("off", "")
 	if err = os.WriteFile(filepath.Join(root, festivalStateFile), []byte("{"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	portal(false)
+	portal("unknown", "")
 	expect(call("POST", setting, enable, true), 503)
 	var pending, succeeded, failed int
 	err = db.Database().QueryRow(`SELECT sum(result='pending'), sum(result='success'), sum(result='failed')
 		FROM admin_audit_log WHERE action='festival_renderer_change' AND length(session_id_hash)>0`).Scan(&pending, &succeeded, &failed)
 	if err != nil || succeeded != 3 || failed != 3 || pending != succeeded+failed {
 		t.Fatal("missing actor or unpaired renderer audit events", pending, succeeded, failed, err)
+	}
+	for _, file := range []string{festivalStateFile, festivalCheckpoint} {
+		if err := os.Remove(filepath.Join(root, file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	afterLoss := &Public{settings: cfg, control: p.control, static: p.static}
+	if v, _ := afterLoss.festivalStatus(t.Context(), true); v.Trusted || v.Effective {
+		t.Fatal("missing legacy settings mistaken for a new installation", v)
 	}
 	expect(call("POST", "/api/v1/media/admin/logout", "", true), 200)
 	expect(call("POST", setting, enable, true), 401)

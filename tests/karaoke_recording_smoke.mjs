@@ -204,6 +204,8 @@ for (const scenario of ['plain', 'http-error', 'late']) {
         return controls.get(id);
     };
     control('lyrics').append = line => { lyricNotice = line.textContent; };
+    const columns = [0, 1, 2].map(i => control('overlayLyricsColumn' + i));
+    control('overlayLines').append(...columns);
     control('record').addEventListener = (name, listener) => { if (name === 'click') recordClick = listener; };
     const fixture = {console, Blob, TextEncoder, TextDecoder, Uint8Array, DataView, URLSearchParams, setTimeout, Response,
         URL: {createObjectURL() {}, revokeObjectURL() {}}, location: {search: '?media=opaque-id', protocol: 'https:'},
@@ -254,6 +256,21 @@ for (const scenario of ['plain', 'http-error', 'late']) {
             await starting;
         }
         assert.equal(lyricNotice, 'lyric');
+    }
+    assert.deepEqual(control('overlayLines').children, columns, 'the core preserves the fullscreen template');
+    if (scenario === 'plain') {
+        // Both media and lyrics arrived before the optional UI script.
+        let rendered;
+        fixture.FrontierLyricsUI = {renderWindow(container, entries) {
+            assert.equal(container, control('lyrics'));
+            rendered = entries[0].text;
+        }};
+        fixture.MutationObserver = class { observe() {} };
+        control('lyrics').classList.add = () => {};
+        control('lyricsOverlay').classList.add = () => {};
+        control('lyricsOverlay').setAttribute = () => {};
+        vm.runInContext(fs.readFileSync('static/js/karaoke-ui.js', 'utf8'), fixture);
+        assert.equal(rendered, 'lyric', 'late UI installation immediately renders the loaded track');
     }
 }
 

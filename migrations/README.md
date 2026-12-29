@@ -1,7 +1,7 @@
-# Plain SQLite schema and offline account migration
+# Plain SQLite schema and offline migration
 
-Plain uses generation 17. An empty database receives the definitions in
-[0017-schema.json](sqlite/0017-schema.json) in one transaction. The application
+Plain uses generation 18. An empty database receives the definitions in
+[0018-schema.json](sqlite/0018-schema.json) in one transaction. The application
 checks the generation, tables, columns and indexes before opening the media
 volume. Incompatible databases are refused. Startup never converts them.
 Replace the snapshot and increment its generation on every schema change.
@@ -12,10 +12,13 @@ Node credentials and account authentication retain their own protections.
 
 ## Scope
 
-`cmd/plain-auth-copy` accepts a **stopped copy of the same Plain generation 16
-database**. Its source layout is the one in pre-release commit
-`3d483a7270564f594ba474aaf0f400430a8a7bcb`. It has no path for the encrypted
-product, another generation or a live service. The original database, its
+`cmd/plain-auth-copy` accepts a **stopped copy of the same Plain installation**.
+Use the original command for generation 16 to 17 and the `-progress` option
+for generation 17 to 18. The converter pins both historical layouts against
+the corresponding statement prefixes of the current snapshot. Generation
+16 matches pre-release commit `3d483a7270564f594ba474aaf0f400430a8a7bcb`.
+The converter has no path for the encrypted product, another generation,
+cross-installation imports or a live service. The original database, its
 volumes and its media remain intact. The destination must not already exist.
 Use a private directory on a filesystem supporting hard links and allow room
 for a complete copy plus its SQLite journal.
@@ -28,6 +31,17 @@ An unbound factor is independent of the account lifecycle. It does not make
 an active account a pending maintenance operation. Bans and unfinished
 deletions retain their prior meaning.
 
+Generation 18 adds the empty `music_progress` table. Existing accounts,
+password verifiers, factor bindings, quotas, media and ownership records
+are carried forward. Playback statistics and paths alone cannot supply a
+position. A bookmark first appears after actual playback. Only the identity
+authority stores this row, keyed to `karaoke_users.user_id`. Its catalog
+path is relative. The bookmark stores no signed URL, cookie, session token
+or device timestamp. The active resource ID and version must match
+the visible catalog entry. A verified rename can change the directory.
+The authority commits each accepted update directly to SQLite. There is
+no deferred progress queue or Redis bookmark to replay after deletion.
+
 ## Rehearse before switching
 
 1. Identify each node's actual Plain version and database. Close public
@@ -35,24 +49,35 @@ deletions retain their prior meaning.
    migration jobs. Preserve the original binaries, configuration, complete
    database and media snapshots, node identity and private secrets volume.
    Keep secrets in separate protected storage. Verify restorability.
-2. Make a consistent, cleanly closed generation 16 copy for each node.
+2. Check `SELECT generation FROM frontiercloud_schema WHERE singleton=1`
+   on a consistent, cleanly closed copy for each node. Record the source
+   generation separately from the image label and the Git revision.
    The converter rejects SQLite WAL, shared memory and journal sidecars.
    If they remain, recover and checkpoint the **copy** with its matching
    SQLite tooling and close it cleanly. Never remove a journal by hand.
 3. From this checkout, build the converter with the project Go toolchain.
-   Set the following variables to two different private paths. Run with
-   access to the source copy and destination directory only.
+   Set the path variables to different private paths. Run with access to
+   the source copy and destination directory only. For a generation 17
+   source, use the following commands.
 
    ```sh
    go build -o plain-auth-copy ./cmd/plain-auth-copy
-   ./plain-auth-copy "$STOPPED_PLAIN_16_DB" "$NEW_PLAIN_17_DB"
+   ./plain-auth-copy -progress "$STOPPED_PLAIN_17_DB" "$NEW_PLAIN_18_DB"
    ```
 
-   The tool copies bytes before opening SQLite, adds the table in a
-   transaction, checks the full target snapshot, integrity, foreign keys
-   and initial factor state, then compares the original and final user,
-   recording and registration rows. This includes normalized names, hash
-   strings, statuses, upload ownership, sizes, usage and quotas. It verifies
+   For a generation 16 source, build the same tool and run both conversions
+   in order. Keep the intermediate output offline.
+
+   ```sh
+   ./plain-auth-copy "$STOPPED_PLAIN_16_DB" "$NEW_PLAIN_17_DB" &&
+     ./plain-auth-copy -progress "$NEW_PLAIN_17_DB" "$NEW_PLAIN_18_DB"
+   ```
+
+   The tool copies bytes before opening SQLite, checks the input layout,
+   adds one table in a transaction, checks the target snapshot, integrity
+   and foreign keys, and compares existing business rows. The first hop
+   verifies the initial unbound factor state. The second verifies that
+   progress starts empty and existing factors are preserved. It verifies
    the input file digest again before exclusively publishing the destination.
    It does not inspect media bytes. Separately compare media inventories,
    ownership, recording checksums and quotas before accepting the copy.
@@ -63,7 +88,7 @@ deletions retain their prior meaning.
    `.plain-auth-copy-*` temporary file. After confirming the process exited,
    isolate that file with its sidecars. Never start the server on a temporary
    file. A published destination is never overwritten, even by a retry.
-5. Assemble an **independent** generation 17 data directory per node. Place
+5. Assemble an **independent** generation 18 data directory per node. Place
    the verified copy at the configured SQLite path there, with access
    restricted to the application user (Compose UID 10001, mode 0600).
    Use consistent media, identity, configuration and private secrets.
@@ -72,6 +97,9 @@ deletions retain their prior meaning.
    keeping public traffic closed. Confirm old cookies, old tickets and
    unauthenticated media requests fail, then check authentication, ownership,
    playback, recordings and administrative recovery before reopening.
+   Verify the restored factor key using a controlled test account. Confirm
+   that a bookmark survives a restart and that deleting its disposable
+   account removes the row without changing another account.
 
 ## Rollback
 
@@ -88,6 +116,6 @@ credential tests deny access on every path.
 
 After the first binding, `auth.key` in the runtime secrets volume is necessary
 for future authenticator operations. Never replace it to repair a key error.
-Restore the matching key alongside its generation 17 dataset. See
+Restore the matching key alongside its generation 17 or 18 dataset. See
 [Public authentication](../docs/public-authentication.md) for verification
 and recovery constraints.

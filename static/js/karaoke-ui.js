@@ -52,6 +52,10 @@
       }
       return originalRenderLyricContainer(container, active);
     };
+    // Replace any fallback rows already drawn while this script was loading.
+    if (state.lyrics.length && !window.FrontierPublicSession?.signal.aborted) {
+      window.renderLyricContainer(inlineLyrics, state.activeLyric);
+    }
   }
 
   function renderFullscreen() {

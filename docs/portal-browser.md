@@ -1,5 +1,16 @@
 # Portal browser checks
 
+The results below describe historical runs. For new candidates apply the
+[current portal policy](public-auth-portal.md#operating-the-festival-switch)
+and [renderer checks](festival-renderer.md) as well. Verify an open off page
+adopts a new enable during preparation. Include a hidden page beyond the
+55 second lease and an offline return. Confirm the first visible image,
+private data clearance, interactive forms and resumed animation separately.
+A browser screenshot, simulated lifecycle event or final DOM alone cannot
+prove that no light frame appeared. Preserve independent screen capture and
+compositor timing, including the first frame after restoration, when
+reporting exposure counts.
+
 ## Reproduction
 
 Use an isolated checkout, a fresh disposable Redis database and a local Chromium browser.
@@ -21,12 +32,19 @@ export NODE_PATH="$PWD/.cache/portal-tools/node_modules"
 export FC_PORTAL_EVIDENCE="$PWD/.cache/portal-browser"
 export FC_PORTAL_BROWSER=1
 sh festival/build.sh
+node tests/portal_paint_browser.mjs
 go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
 node tests/portal_visual_compare.mjs
 node tests/portal_privacy_browser.mjs
 node tests/public_session_smoke.mjs
 node tests/public_admin_handoff_browser.mjs
 ```
+
+The optional first-paint check uses Playwright, pngjs and the configured
+Chromium executable. It splits the authentication HTML response and blocks
+external styles, scripts and renderer requests. Its CDP trace and changed
+frames support first-paint diagnosis. They do not measure physical refreshes,
+compositor gaps or old snapshots outside the browser.
 
 The scene build requires the repository Rust toolchain and its
 `wasm32-unknown-unknown` target. A run without a verified scene bundle

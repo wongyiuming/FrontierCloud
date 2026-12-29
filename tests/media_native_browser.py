@@ -3,6 +3,8 @@ from pathlib import Path
 import stat
 from urllib.parse import urlencode
 
+from media_browser_helpers import wait_for_target
+
 LONG_TEXT = '这句歌词超过屏幕宽度需要自动换行而不能截掉文字顶部和底部' * 3
 
 
@@ -112,6 +114,9 @@ def verify_lyric_access(page, selector, preserve_playback=False):
         return {'geometry': value, 'viewport': viewport, 'all_glyphs_visible': True}
     before = page.evaluate('()=>({index:currentIndex,time:art.currentTime,paused:art.video.paused})') if preserve_playback else None
     inputs = []
+    # A resize can leave the last line visible. Start at the first line so
+    # reaching each recorded edge requires genuine wheel or touch input.
+    native_lyric_scroll(page, selector, 'start', 'wheel')
     for mechanism in ('wheel', 'touch'):
         end = native_lyric_scroll(page, selector, 'end', mechanism)
         start = native_lyric_scroll(page, selector, 'start', mechanism)
@@ -195,7 +200,7 @@ def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record, cooki
     geometry = []
     try:
         page.goto(base + '/api/v1/media/music/category?' + urlencode({'path': folder}), wait_until='domcontentloaded')
-        page.wait_for_function('() => typeof art!=="undefined" && art && typeof FrontierLyricsUI!=="undefined"', timeout=45000)
+        wait_for_target(page, '() => typeof art!=="undefined" && art && typeof FrontierLyricsUI!=="undefined"', timeout=45000)
         page.wait_for_function('() => art.currentTime>.1 && !art.video.seeking && art.video.readyState>=2 && inlineLyricsRequest===null', timeout=30000)
         page.evaluate('()=>art.pause()')
         page.wait_for_function('() => art.video.paused')
@@ -247,7 +252,9 @@ def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record, cooki
     page = context.new_page()
     try:
         page.goto(base + '/karaoke/?' + urlencode({'media': karaoke_id}), wait_until='domcontentloaded')
-        page.wait_for_function('() => (typeof state!=="undefined" && state.ready && nativeKaraoke.account200 && !document.getElementById("record").disabled && state.lyrics.length)', timeout=30000)
+        wait_for_target(page, """() => typeof state!=="undefined" && state.ready &&
+            document.querySelector("#lyrics.frontier-karaoke-lyrics") && nativeKaraoke.account200 &&
+            !document.getElementById("record").disabled && state.lyrics.length""", timeout=30000)
         actual = page.evaluate('({...nativeKaraoke,ready:state.ready,shared:!!window.FrontierLyricsUI,rows:document.querySelector("#lyrics").children.length,phase:state.phase})')
         assert actual['context200'] and actual['account200'] and not actual['prematureEnable'] and actual['microphoneCalls'] == 0
         assert actual['ready'] and actual['shared'] and actual['rows'] == 7 and actual['phase'] == 'idle'
@@ -266,7 +273,7 @@ def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record, cooki
         assert context.request.get(base + '/api/v1/karaoke/account/status').json()['authenticated']
         degraded = context.new_page()
         degraded.goto(base + '/karaoke/?' + urlencode({'media': karaoke_id}), wait_until='domcontentloaded')
-        degraded.wait_for_function('() => (typeof state!=="undefined" && state.ready && nativeKaraoke.accountStatus===503 && !elements.record.disabled)', timeout=30000)
+        wait_for_target(degraded, '() => (typeof state!=="undefined" && state.ready && nativeKaraoke.accountStatus===503 && !elements.record.disabled)', timeout=30000)
         fallback = degraded.evaluate('''({...nativeKaraoke,ready:state.ready,disabled:elements.record.disabled,
             profileUnavailable:state.account===null,uploadDisabled:elements.upload.disabled})''')
         assert fallback['context200'] and not fallback['account200'] and not fallback['prematureEnable']
@@ -276,7 +283,7 @@ def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record, cooki
         context.unroute('**/api/v1/karaoke/account/profile', account_failure)
         failed = context.new_page()
         failed.goto(base + '/karaoke/', wait_until='domcontentloaded')
-        failed.wait_for_function('() => (typeof state!=="undefined" && document.getElementById("status").textContent.includes("初始化失败"))', timeout=30000)
+        wait_for_target(failed, '() => (typeof state!=="undefined" && document.getElementById("status").textContent.includes("初始化失败"))', timeout=30000)
         refused = failed.evaluate('''async()=>{await startRecording();return {ready:state.ready,disabled:elements.record.disabled,
             phase:state.phase,microphoneCalls:nativeKaraoke.microphoneCalls};}''')
         assert refused == {'ready': False, 'disabled': True, 'phase': 'idle', 'microphoneCalls': 0}

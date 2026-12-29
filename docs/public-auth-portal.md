@@ -22,7 +22,7 @@ minutes. SQLite generation 16 has no separate factor lifecycle.
 | GET catalog, metadata, covers, lyrics, karaoke context and lists | Full public session and object visibility | 401/403 or private 404 |
 | GET and HEAD streams, downloads and ranges | Full public session and owner policy. Browser redirects also require a holder | 401/403, no redirect to HTML |
 | POST playback and active diagnostics, POST/PUT/DELETE recording actions and account changes | Full public session and write controls, owner or fresh proof as needed | 401/403, no replay |
-| GET renderer status, GET enabled scene assets | Anonymous, no session refresh or personal data | Lightweight mode when uncertain |
+| GET renderer status, GET enabled scene assets | Anonymous, no session refresh or personal data | Themed recovery page on uncertainty. Optional assets require a trusted current enable and intact package. |
 | GET and POST admin site settings and users | Existing admin authentication, Master write authority and CSRF | Existing admin denials |
 | Health, node, admin recovery and internal paths | Existing independent service and admin policies | No public credential elevation |
 
@@ -110,36 +110,72 @@ See [browser lifecycle and bounded read-ahead](portal-browser.md).
 ## Operating the festival switch
 
 Use the Master AdminGUI site control. Read `GET M/admin/site/festival-renderer`
-with the existing administrative session. Submit `POST` under the same
-authority and CSRF with exactly `{"enabled":true,"revision":0}` for an
-initial enable. Use the latest returned revision thereafter. Inspect
-`enabled`, `effective`, `assets_ready`, `reason`, `updated_at` and `revision`.
-A stale revision or missing package returns 409. Refresh before retrying.
-A repeated value leaves the revision unchanged. Writes record pending and
-completion audit events. After a timeout, persistence or audit error,
-read back the authoritative state before retrying.
+with the current administrative session. Submit `POST` with the paired
+CSRF proof and exactly `{"enabled":true,"revision":0}` for the initial
+enable. Use the latest acknowledged revision thereafter. The Master checks
+authority, audits the proposed change and verifies the complete package
+before enabling. During the 3.5 second preparation interval it still reports
+the previous disabled revision with `preparing=true`. Active portals can
+therefore switch to the protected layout before publication. The Master
+rechecks its identity, administrator session, revision and package before
+committing. A competing change, stale revision or missing package returns
+409. A repeated choice leaves the revision unchanged. After a timeout,
+persistence or audit error read back the authoritative state before retrying.
+For emergency shutdown submit `enabled=false` with the current revision.
+This works even with a damaged package. Verify the public response and
+the screen separately at the Master and each selected public entrance.
 
-The Master atomically replaces `.festival-renderer.json` under its private
-data root. Keep it with the site backup. Absence means disabled at revision
-zero. An unreadable or invalid file suppresses rendering. Repair access or
-restore a verified configuration with writes stopped. Never enable by
-editing a follower or setting an environment flag. The selected ingress
-forwards the public status and asset requests. The only public state at
-`GET M/festival-renderer` is the effective `enabled` flag and `revision`.
-It issues no cookies and extends no sessions.
+The anonymous no-store endpoint `GET M/festival-renderer` issues no cookies
+and never extends a login. The [wire contract](../protocol/v2/openapi.json)
+distinguishes the following cases.
 
-The server omits scene references on a disabled page. Previously cached
-assets do not authorize mounting. An enabled portal rechecks before
-mounting, after foreground or history restoration and every 15 seconds
-after the previous foreground request completes. Each check times out in
-6.5 seconds. A different revision or a confirmed off state stops rendering.
-An outage cannot extend the 55-second lifetime of the last confirmation.
-Suspended browsers can delay timers. The scene stays hidden pending
-confirmation after resume. For emergency shutdown save `enabled=false`,
-verify the public value at both entrances and check a new page. This
-requires no sign-out or restart. Existing lightweight pages adopt an enable
-on the next natural navigation. The [renderer guide](festival-renderer.md)
-describes construction, package verification, controls and device limits.
+| Public response | Portal behavior |
+| --- | --- |
+| `trusted=false`, `enabled=null`, `revision=null` | New visits show an anonymous themed recovery view. A previously confirmed festival view keeps its safe artwork. Retry without starting an unconfirmed engine. |
+| Trusted `enabled=false`, `preparing=false` | Light mode is permitted for a short lease. No optional package request or graphics context. |
+| Trusted `preparing=true` | Switch to the themed layout and wait for the next authoritative revision before mounting. |
+| Trusted `enabled=true`, `assets_ready=false` | Keep the full themed form and core still. Recheck for repairs. |
+| Trusted `enabled=true`, `assets_ready=true` | Verify the manifest using the full SHA-256 in `version` and then verify the versioned optional files. |
+
+`version` is empty outside the last row. Public reads skip package inspection
+while disabled. The admin view always inspects the package when trusted,
+reports `reason`, `updated_at` and `effective` instead of `version`, and can
+only describe server eligibility. Real animation and frame exposure require
+device measurements. The earlier effective-only public flag and the policy
+of reverting to light mode on failures are superseded.
+
+Only the Master initializes the private `.festival-renderer.json` and
+`.festival-renderer.sha256` files in the data root. An untouched installation
+starts explicitly disabled at revision zero. The previous canonical JSON
+is adopted without modifying it. The latest acknowledged administrative
+change guards against loss or rollback during adoption. Each file is
+replaced atomically. A missing setting, wrong checksum, partial publication,
+invalid revision or unavailable identity produces an unknown state. Preserve
+both files, matching SQLite audit history and node identity together. Stop
+writes and restore a verified pair to recover a broken publication. A
+legacy backup containing only the original JSON requires its matching
+database. Never edit follower data or discard a damaged file to reset the
+choice.
+
+The core template, nonce-protected layout and two verified stills are
+independent of the optional animation package. Both stills travel inline
+so an existing local theme preference works before first paint, including
+on an offline switch. The response stays within the 8 MiB public page cap.
+Use matched Web and Nginx builds at every entrance. During a staged
+replacement, a new selected entry rejects a Master missing the
+`X-Fc-Portal: 2` page or status protocol. It can return its own anonymous
+503 recovery page if that upstream is incompatible or unreachable. A
+storage node without a selected entry cannot provide account services.
+Keep old Web instances outside public traffic until replaced. Previously
+delivered documents, browser snapshots and unreachable devices require
+independent observation.
+
+Visible disabled pages recheck about once a second and cover light content
+before hiding or on expiry of the 2.5 second lease. Enabled, healthy pages
+recheck on restore and after 15 seconds with a 6.5 second deadline and a
+maximum permit of 55 seconds from request start. An outage pauses drawing
+while retaining the themed view and recovery listeners. See the
+[renderer guide](festival-renderer.md) for controls and automatic recovery.
 
 ## Verification and release boundary
 

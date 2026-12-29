@@ -169,6 +169,9 @@ func (s *Service) globalCatalog(ctx context.Context, kind, name, session string,
 		}
 		params := url.Values{"file_path": {row.Path}, "resource_id": {row.ID}}
 		item := Track{MediaPath: row.Path, Title: strings.TrimSuffix(path.Base(row.Path), path.Ext(row.Path)), Artist: "前沿娱乐", Type: row.Kind, URL: "/api/v1/media/stream?" + params.Encode(), Cover: "/favicon.ico", MediaID: row.ID, ResourceID: row.ID, ObjectID: row.ObjectID, Transport: row.Transport, SizeBytes: row.Bytes, PlaybackStats: row.PlaybackStats, KaraokeID: handle}
+		if row.Kind == "audio" {
+			item.ContentVersion = store.GlobalMusicVersion(row)
+		}
 		has := row.HasLyrics
 		item.HasLyrics = &has
 		items = append(items, item)

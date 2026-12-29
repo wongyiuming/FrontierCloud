@@ -227,7 +227,7 @@ register_fixture_account() {
 run_browser() {
   local -x FC_BROWSER_USER= FC_BROWSER_PASSWORD=
   # One fresh registration per public scenario, at most three per suite.
-  if [[ "$1" != tests/admin_priority_browser.py && "$*" != *--maintenance-only* ]]; then
+  if [[ "$*" != *--maintenance-only* ]]; then
     register_fixture_account
   fi
   if [[ -n "$browser_image" ]]; then
