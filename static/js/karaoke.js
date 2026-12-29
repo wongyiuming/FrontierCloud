@@ -405,6 +405,9 @@ function renderEmptyLyrics(container) {
 }
 
 function renderLyricContainer(container, active) {
+  // Only karaoke-ui owns the fullscreen columns. The media response and
+  // animation frame can both arrive before its script has finished loading.
+  if (container === elements.overlayLines) return;
   if (!state.lyrics.length) {
     renderEmptyLyrics(container);
     return;
