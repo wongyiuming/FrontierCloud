@@ -10,7 +10,7 @@ import {join} from 'node:path';
 const references = new WeakMap();
 const rate = 16000;
 
-export function markerTrack({durationMs, mode = 'wav', seed = 8}) {
+export function markerTrack({durationMs, mode = 'wav', seed = 8, indexed = true}) {
     assert(Number.isSafeInteger(durationMs) && durationMs > 0 && durationMs <= 3600000);
     assert(Number.isInteger(seed) && seed > 0 && seed < 256);
     assert(['wav', 'mp3'].includes(mode));
@@ -46,24 +46,26 @@ export function markerTrack({durationMs, mode = 'wav', seed = 8}) {
             : amplitude * Math.sin(Math.PI * (i % 32) / 16);
         pcm[i] = Math.round(carrier + noise);
     }
-    const result = mode === 'wav' ? wave : encodeVBR(wave);
+    const result = mode === 'wav' ? wave : encodeMP3(wave, indexed);
     references.set(result, pcm);
     return result;
 }
 
-function encodeVBR(wave) {
+function encodeMP3(wave, indexed) {
     // Use a seekable output to let FFmpeg write the complete Xing header.
     const dir = mkdtempSync(join(tmpdir(), 'fc-test-audio-'));
     try {
         const file = join(dir, 'marker.mp3');
         const run = spawnSync(process.env.FC_FFMPEG || 'ffmpeg', [
             '-v', 'error', '-i', 'pipe:0', '-ar', '48000', '-c:a', 'libmp3lame',
-            '-q:a', '4', '-write_xing', '1', file,
+            ...(indexed ? ['-q:a','4','-write_xing','1'] : ['-b:a','128k','-write_xing','0']), file,
         ], {input: wave, windowsHide: true});
         if (run.error) throw run.error;
         assert.equal(run.status, 0, run.stderr.toString());
         const mp3 = readFileSync(file);
-        assert(mp3.subarray(0, 4096).includes('Xing'), 'missing VBR metadata');
+        const header = mp3.subarray(0, 4096);
+        if (indexed) assert(header.includes('Xing'), 'missing VBR metadata');
+        else assert(!header.includes('Xing') && !header.includes('Info'), 'unexpected seek index');
         return mp3;
     } finally {
         rmSync(dir, {recursive: true, force: true});

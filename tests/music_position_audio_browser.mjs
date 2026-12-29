@@ -84,7 +84,7 @@ function setup(record) {
     };
 }
 
-async function run(browser, mode, position, target, other) {
+async function run(browser, mode, position, target, other, single = false) {
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -101,11 +101,13 @@ async function run(browser, mode, position, target, other) {
             has_lyrics: true, url,
         };
     });
+    const selected = single ? 0 : 7;
+    if (single) entries = [entries[7]];
     const record = {
         scope: 'fixture', generation: 1, revision: 2, unavailable: false,
         position: {
-            resource_id: '8', content_version: entries[7].content_version, path: 'music/local',
-            title: entries[7].title, track_number: 8, position_ms: position, duration_ms: durationMs, state: 'paused',
+            resource_id: '8', content_version: entries[selected].content_version, path: 'music/local',
+            title: entries[selected].title, track_number: selected + 1, position_ms: position, duration_ms: durationMs, state: 'paused',
         },
     };
     try {
@@ -117,19 +119,19 @@ async function run(browser, mode, position, target, other) {
         await page.waitForFunction(() => window.result, null, {timeout: 50000});
         assert.equal(await page.evaluate(() => result), 'ok');
         const first = await readMarkerProbe(page, target);
-        console.log(JSON.stringify({browser: browser.version(), mode, requestedMs: position, first, starts}));
+        console.log(JSON.stringify({browser: browser.version(), mode, single, requestedMs: position, first, starts}));
         assert.equal(first.clicks, 1);
         assert.equal(first.seeking, false);
         assert.equal(first.playClockMs, position);
         assert.equal(first.startPulse, false, 'heard the opening tone');
         assert.equal(Math.floor(first.positionMs / 1000), Math.floor(position / 1000));
         assert(Math.abs(first.positionMs - position) < 1000);
-        assert.equal(starts[0].track, entries[7].url);
-        assert(await page.evaluate(() => art.video === clickVideo && art.playing && currentIndex === 7));
+        assert.equal(starts[0].track, entries[selected].url);
+        assert(await page.evaluate(index => art.video === clickVideo && art.playing && currentIndex === index, selected));
         assert.equal(await page.evaluate(() => frontierCloudContinuousAudio.status().active), mode === 'mp3');
-        assert.equal(await page.locator('.media-item.active').getAttribute('data-index'), '7');
+        assert.equal(await page.locator('.media-item.active').getAttribute('data-index'), String(selected));
         assert.equal(await page.locator('#inlineLyrics').getAttribute('data-active-time'), String(Math.floor(position / 1000)));
-        assert.equal(await page.evaluate(() => navigator.mediaSession.metadata.title), entries[7].title);
+        assert.equal(await page.evaluate(() => navigator.mediaSession.metadata.title), entries[selected].title);
         await page.waitForFunction(() => samples.filter(s => !s.urgent).length >= 2);
         const ticks = await page.evaluate(() => samples.slice());
         assert(ticks.every(s => s.track === '8' && s.state === 'playing' && s.position_ms > position));
@@ -150,6 +152,17 @@ async function run(browser, mode, position, target, other) {
             })));
         }
         assert.equal(await page.locator('#inlineLyrics').getAttribute('data-active-time'), String(Math.floor(seeks.at(-1).media / 1000)));
+        if (single) {
+            if (mode === 'wav') {
+                await page.evaluate(() => { art.currentTime = art.duration - 1; });
+                await page.waitForFunction(() => !art.video.seeking && samples.at(-1)?.position_ms >= 273999);
+                assert.equal(await page.evaluate(() => samples.at(-1).state), 'paused');
+                await page.evaluate(() => art.play());
+                await page.waitForFunction(() => art.video.ended && samples.at(-1)?.state === 'completed');
+            }
+            assert.deepEqual(errors, []);
+            return;
+        }
         // Play track 7 to completion. Track 8 should become the new owner
         // only when its own media clock advances, including in one MSE stream.
         await page.evaluate(() => playPrev());
@@ -186,6 +199,10 @@ try {
         const target = markerTrack({mode, durationMs});
         const other = markerTrack({mode, durationMs: 2016, seed: 1});
         for (const ms of positions) await run(browser, mode, ms, target, other);
+        if (!rollover) {
+            const solo = mode === 'mp3' ? markerTrack({mode, durationMs, indexed:false}) : target;
+            await run(browser, mode, 137420, solo, other, true);
+        }
     }
 } finally {
     await browser.close();

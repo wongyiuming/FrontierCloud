@@ -105,6 +105,7 @@ for (const kind of ['audio', 'video']) {
     const {run, video, emit, samples} = fixture();
     run(continuous.replace('window.frontierCloudContinuousAudio = {', `
         window.indexedSeek = indexedSeek;
+        window.ResumeFrames = ResumeFrames;
         window.installSession = (segments) => {
             activeObjectUrl = 'blob:fixture';
             session = Object.assign(Object.create(ContinuousAudioSession.prototype), {
@@ -139,6 +140,43 @@ for (const kind of ['audio', 'video']) {
     assert.equal(plan(seek).localOffset, 0);
     bytes[0] = 0;
     assert.equal(plan(seek, bytes).rangeStart, 0);
+    // Unindexed MPEG-1, 48 kHz, 64 kb/s. Every frame after the first
+    // two depends on two previous payloads. Split across arbitrary reads.
+    const source = Buffer.alloc(192 * 35);
+    for (let offset = 0; offset < source.length; offset += 192) {
+        source.set([0xff,0xfb,0x54,0,offset >= 384 ? 100 : 0],offset);
+        for (let i = 36; i < 192; i++) source[offset + i] = (offset + i) % 251;
+    }
+    const raw = source.slice().toString('hex');
+    const packets = new (run('window.ResumeFrames'))(.49);
+    const pieces = [];
+    for (let i = 0; i < source.length; i += 133) {
+        pieces.push(packets.prepare(source.subarray(i, i + 133), i + 133 >= source.length));
+        assert(packets.tail.length < 2000);
+    }
+    assert.equal(packets.delay, 0, 'no guessed encoder delay for a missing Xing index');
+    assert.equal(raw, source.toString('hex'), 'cached frames are immutable');
+    const output = Buffer.concat(pieces);
+    const payloads = data => {
+        let offset = 0, history = Buffer.alloc(0);
+        const result = [];
+        while (offset < data.length) {
+            assert.equal(data.readUInt16BE(offset), 0xfffb);
+            const length = [0,32,40,48,56,64,80,96,112,128,160,192,224,256,320][data[offset+2] >> 4] * 3;
+            const back = data[offset+4] * 2 + (data[offset+5] >> 7);
+            if (data === output && result.length === 20) assert.equal(back, 0);
+            const packet = data.subarray(offset + 36, offset + length);
+            const main = Buffer.concat([history.subarray(history.length - back),packet]);
+            result.push(main.subarray(0,156));
+            history = Buffer.concat([history,packet]).subarray(-511);
+            offset += length;
+        }
+        return result;
+    };
+    assert.deepEqual(payloads(output), payloads(source), 'preserve coded bits before, at and after the seek');
+    const protectedInput = Buffer.from(source);
+    protectedInput[1] = 0xfa;
+    assert.deepEqual(Buffer.from(new (run('window.ResumeFrames'))(.49).prepare(protectedInput, true)), protectedInput);
     video.paused = false;
     emit('video:playing');
     video.currentTime = 99.94;

@@ -537,7 +537,9 @@
                     this.filled = Math.min(511, this.filled + n);
                 }
                 offset = end;
-                if (++this.index > this.target + 1) { this.done = true; break; }
+                // A Xing header may occupy a separate non-audio frame.
+                // Keep the successor independent in either numbering.
+                if (++this.index > this.target + 2) { this.done = true; break; }
             }
             if (final || offset > data.length) this.done = true;
             if (!this.done) this.tail = data.slice(offset);
