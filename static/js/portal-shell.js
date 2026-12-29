@@ -48,6 +48,7 @@
         if (dinner && visible() && data.mode !== 'off') {
             idle = setTimeout(() => {
                 // Enter or Space should wake the controls without returning to an account.
+                cancelFullscreenEntry();
                 if (tools.contains(document.activeElement)) document.activeElement.blur();
                 root.setAttribute('data-scene-idle', '');
             }, 3000);
@@ -63,7 +64,7 @@
         controls.spring.setAttribute('aria-pressed', String(theme === 'spring'));
         controls.christmas.setAttribute('aria-pressed', String(theme === 'christmas'));
         controls.dinner.hidden = !dinner && (data.mode !== 'on' || !window.frontierPortal?.canDisplay?.());
-        controls.dinner.textContent = dinner ? '返回门户' : '背景版';
+        if (!dinner) controls.dinner.textContent = '背景版';
         controls.pause.textContent = paused ? '继续动画' :
             scene.dataset.failed === 'true' || failures ? '重试动画' : '暂停动画';
     }
@@ -92,10 +93,28 @@
         updateTools();
     }
 
-    let fullscreenFrame;
+    let fullscreenPaint;
     function cancelFullscreenEntry() {
-        if (fullscreenFrame != null) cancelAnimationFrame(fullscreenFrame);
-        fullscreenFrame = null;
+        fullscreenPaint?.disconnect();
+        fullscreenPaint = null;
+    }
+
+    function showReturnControl() {
+        // The return label first appears in the scrubbed layout. Animation
+        // callbacks can run while the compositor still presents the old form.
+        const label = document.createElement('span');
+        label.textContent = '返回门户';
+        label.setAttribute('elementtiming', 'portal-return');
+        controls.dinner.replaceChildren(label);
+        if (!root.requestFullscreen || !window.PerformanceObserver?.supportedEntryTypes?.includes('element')) return;
+        const observer = fullscreenPaint = new PerformanceObserver(entries => {
+            if (observer !== fullscreenPaint ||
+                !entries.getEntries().some(entry => entry.element === label && entry.renderTime > 0)) return;
+            cancelFullscreenEntry();
+            if (!visible() || !dinner || data.mode !== 'on') return;
+            try { root.requestFullscreen().catch(() => {}); } catch { /* Keep the scrubbed viewport. */ }
+        });
+        observer.observe({type:'element'});
     }
 
     function toggleDinner() {
@@ -111,15 +130,7 @@
             if (data.mode !== 'on' || !window.frontierPortal?.enterDinner()) return;
             dinner = true;
             root.setAttribute('data-dinner', '');
-            // A same-task resize can promote the last composited form to
-            // fullscreen. Give the scrubbed scene a paint before resizing.
-            fullscreenFrame = requestAnimationFrame(() => {
-                fullscreenFrame = requestAnimationFrame(() => {
-                    fullscreenFrame = null;
-                    if (!visible() || !dinner || data.mode !== 'on') return;
-                    try { root.requestFullscreen?.().catch(() => {}); } catch { /* Keep the scrubbed viewport. */ }
-                });
-            });
+            showReturnControl();
         }
         showTools();
         updateTools();

@@ -19,10 +19,12 @@ Selecting another theme decodes its matching still before updating the
 scene and controls. The preference cannot enable or disable the site setting.
 
 On login, registration or account pages, the display button removes the
-private panel immediately. The next two animation callbacks allow an
-intervening paint of the scrubbed scene before requesting fullscreen.
-Leaving display mode, hiding the page or losing the enabled state cancels
-the pending request. If the browser refuses, the scene fills the
+private panel immediately. The browser can retain the previous form in
+its compositor across animation callbacks. Request fullscreen only after
+the Element Timing API reports a paint of the new return label. Leaving
+display mode, hiding the controls or page, or losing the enabled state
+cancels the pending request. If paint confirmation is unavailable or the
+browser refuses fullscreen, the scene fills the
 viewport. A pending security step can suppress this button. There is no
 sound, media request or user-identifying scene state. Move the pointer, tap
 or use a key to reveal controls after three seconds of inactivity. Pause,

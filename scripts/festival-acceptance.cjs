@@ -496,26 +496,46 @@ async function run(){
             await page.bringToFront();
             await page.setViewportSize({width:1100,height:720});
             await page.goto(origin+'/auth');
-            for (const action of ['cancel','freeze']) {
+            for (const action of ['cancel','freeze','unsupported']) {
                 await page.locator('#username').waitFor();
-                const attempts = await page.evaluate(async action=>{
+                await page.evaluate(action=>{
                     const root = document.documentElement;
                     const button = document.querySelector('[data-action=dinner]');
-                    let calls = 0;
-                    root.requestFullscreen = async ()=>{ calls++; };
+                    const test = window.fullscreenTest = {calls:0,observerType:PerformanceObserver};
+                    test.observer = new PerformanceObserver(list=>{
+                        const paint = list.getEntries().find(e=>e.element===test.label && e.renderTime>0);
+                        if (paint) test.painted = true;
+                    });
+                    test.observer.observe({type:'element'});
+                    if (action==='unsupported') window.PerformanceObserver = undefined;
+                    root.requestFullscreen = async ()=>{ test.calls++; };
                     button.click();
                     if (!root.hasAttribute('data-dinner')) throw Error('Expected presentation mode');
+                    test.label = button.querySelector('[elementtiming=portal-return]');
                     if (action==='cancel') button.click();
-                    else {
+                    if (action==='freeze') {
                         // Deliver the lifecycle interruption before the next paint.
                         document.dispatchEvent(new Event('freeze'));
                         document.dispatchEvent(new Event('resume'));
                     }
-                    for (let i=0;i<4;i++) await new Promise(requestAnimationFrame);
-                    if (root.hasAttribute('data-dinner')) button.click();
-                    delete root.requestFullscreen;
-                    return calls;
                 },action);
+                if (action==='cancel') await page.locator('#username').waitFor();
+                else {
+                    // Observe the actual label through a separate browser observer
+                    // even if the application has no Element Timing support.
+                    await page.waitForFunction(()=>window.fullscreenTest.painted);
+                    assert.equal(await page.locator('input,#portal-panel,dialog[open]').count(),0);
+                    await click('dinner');
+                    await page.locator('#username').waitFor();
+                }
+                const attempts = await page.evaluate(()=>{
+                    const test = window.fullscreenTest;
+                    test.observer.disconnect();
+                    window.PerformanceObserver = test.observerType;
+                    delete document.documentElement.requestFullscreen;
+                    delete window.fullscreenTest;
+                    return test.calls;
+                });
                 record('fullscreen-'+action,{attempts});
                 assert.equal(attempts,0,'Unexpected fullscreen request after '+action);
             }
@@ -538,27 +558,29 @@ async function run(){
                 await page.goto(origin+'/auth');
                 await page.locator('#username').waitFor();
                 await themed(theme);
-                // Count paint opportunities only when all private nodes are gone.
+                // A rendering callback alone can still precede compositor output.
                 await page.evaluate(()=>{
                     const root = document.documentElement;
                     const request = root.requestFullscreen.bind(root);
-                    let clean = 0;
-                    function frame() {
-                        if (root.hasAttribute('data-dinner') && !document.querySelector('#portal-panel,input,dialog[open],audio,video')) clean++;
-                        else clean = 0;
-                        requestAnimationFrame(frame);
-                    }
-                    requestAnimationFrame(frame);
+                    const entries = [];
+                    const observer = new PerformanceObserver(list=>entries.push(...list.getEntries()));
+                    observer.observe({type:'element'});
                     root.requestFullscreen = (...args)=>{
-                        window.cleanFramesBeforeFullscreen = clean;
+                        const label = document.querySelector('[data-action=dinner] [elementtiming=portal-return]');
+                        entries.push(...observer.takeRecords());
+                        observer.disconnect();
+                        const entry = entries.find(e=>e.element===label && e.identifier==='portal-return');
+                        window.fullscreenEntry = {renderTime:entry?.renderTime,requestedAt:performance.now(),
+                            privateNodes:document.querySelectorAll('#portal-panel,input,dialog[open],audio,video').length};
                         return request(...args);
                     };
                 });
                 await click('dinner');
                 await page.waitForFunction(()=>document.fullscreenElement);
-                const cleanFrames = await page.evaluate(()=>window.cleanFramesBeforeFullscreen);
-                record('fullscreen-entry-'+theme,{cleanFrames});
-                assert(cleanFrames>=2,'Give the scrubbed scene a paint before entering fullscreen');
+                const entry = await page.evaluate(()=>window.fullscreenEntry);
+                record('fullscreen-entry-'+theme,entry);
+                assert(entry.renderTime>0,'Require the new return label to be presented before fullscreen');
+                assert.equal(entry.privateNodes,0);
                 for(let n=0;n<50&&!requested;n++)await sleep(100);
                 assert(requested,'Expected to enter presentation mode while the manifest was pending');
                 assert.equal(await scene.locator('img,canvas').count(),0);
