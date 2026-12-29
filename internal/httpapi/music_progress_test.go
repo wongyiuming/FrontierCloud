@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/karaoke"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
 )
 
 const positionEndpoint = "/api/v1/karaoke/account/listening-position"
@@ -39,6 +41,82 @@ func TestListeningPosition(t *testing.T) {
 			name = "master"
 		}
 		t.Run(name, func(t *testing.T) { testListeningPosition(t, master) })
+	}
+}
+
+func TestListeningPositionServiceRestart(t *testing.T) {
+	ctx := t.Context()
+	const origin = "https://restart.test"
+	_, db, dir, _, control := clusterFixture(t, origin, &clusterHTTP{routers: map[string]*gin.Engine{}}, false)
+	if _, err := control.Promote(ctx, "Master", origin, 10*store.GiB, store.NodeAudit{}); err != nil {
+		t.Fatal(err)
+	}
+	tracks, err := db.Pool().Resources(ctx, "music/artist/song.mp3", true)
+	if err != nil || len(tracks) != 1 {
+		t.Fatal("missing track", err)
+	}
+	user, err := db.Karaoke().UserByID(ctx, strings.Repeat("8", 32))
+	if err != nil || user == nil {
+		t.Fatal("missing viewer", err)
+	}
+	cache := &recordingTestCache{sessions: map[string]map[string]string{}}
+	desktop := karaoke.Session{Token: strings.Repeat("p", 43), CSRF: strings.Repeat("a", 32)}
+	mobile := karaoke.Session{Token: strings.Repeat("m", 43), CSRF: strings.Repeat("b", 32)}
+	for _, session := range []karaoke.Session{desktop, mobile} {
+		seedPublicSession(t, db.Karaoke(), cache, *user, session.Token, session.CSRF)
+	}
+	svc := karaoke.New(db.Karaoke(), db.Nodes(), cache)
+	current := func(session karaoke.Session) store.KaraokeUser {
+		t.Helper()
+		u, err := svc.CurrentUser(ctx, session.Token, session.CSRF, session.CSRF, true, false)
+		if err != nil || u == nil {
+			t.Fatal("session rejected", err)
+		}
+		return *u
+	}
+	report := store.MusicProgress{
+		ResourceID: tracks[0].ID, Path: tracks[0].Path, Version: store.GlobalMusicVersion(tracks[0]),
+		State: "playing", PositionMS: 137420, DurationMS: 275000, Sequence: 1,
+		Writer: "ce49de76-bc46-40c8-ba48-41c54bf7c055",
+	}
+	ack, err := svc.SaveMusicProgress(ctx, current(desktop), desktop, report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep only the external session cache across the account service restart.
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := sqlite.OpenExisting(ctx, filepath.Join(dir, "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	svc = karaoke.New(reopened.Karaoke(), reopened.Nodes(), cache)
+	viewer := current(mobile)
+	restored, err := svc.MusicProgress(ctx, viewer)
+	if err != nil || restored.PositionMS != report.PositionMS || restored.ResourceID != report.ResourceID ||
+		restored.Generation != ack.Generation || restored.Revision != ack.Revision || restored.State != "playing" {
+		t.Fatal("restart lost last acknowledged position", restored, err)
+	}
+	report.Generation = restored.Generation
+	next, err := svc.SaveMusicProgress(ctx, viewer, mobile, report)
+	if err != nil || next.Generation <= ack.Generation {
+		t.Fatal("new session could not take over", err)
+	}
+	report.Sequence, report.PositionMS = 2, 0
+	if _, err := svc.SaveMusicProgress(ctx, current(desktop), desktop, report); !errors.Is(err, store.ErrProgressConflict) {
+		t.Fatal("old session reset progress", err)
+	}
+	if latest, err := svc.MusicProgress(ctx, viewer); err != nil || latest.PositionMS != 137420 || latest.Revision != next.Revision {
+		t.Fatal("stale write changed progress", latest, err)
+	}
+	if found, done, err := svc.DeleteUser(ctx, user.ID, karaoke.RequestInfo{}, "fixture-admin", nil); err != nil || !found || !done {
+		t.Fatal("delete after restart", err)
+	}
+	var count int
+	if err := reopened.Database().QueryRowContext(ctx, "SELECT count(*) FROM music_progress WHERE user_id=?", user.ID).Scan(&count); err != nil || count != 0 {
+		t.Fatal("progress survived deletion", count, err)
 	}
 }
 
