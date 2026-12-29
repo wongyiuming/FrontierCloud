@@ -1,24 +1,61 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-mode="{{PORTAL_MODE}}" data-revision="{{PORTAL_REVISION}}" data-preferred="{{PORTAL_THEME}}" {{PORTAL_THEME_ATTR}}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="referrer" content="no-referrer">
   <title>前沿娱乐</title>
-  <link rel="stylesheet" href="{{PORTAL_CSS_URL}}">
+  <style nonce="{{PORTAL_NONCE}}">
+    :root {
+      --poster-christmas: url("data:image/webp;base64,{{PORTAL_CHRISTMAS}}");
+      --poster-spring: url("data:image/webp;base64,{{PORTAL_SPRING}}");
+    }
+    {{PORTAL_STYLE}}
+  </style>
+  <link id="portal-music-style" rel="stylesheet" href="{{MUSIC_RESUME_CSS_URL}}" media="print">
+  <script defer src="{{MUSIC_PROGRESS_JS_URL}}"></script>
+  <script defer src="{{MUSIC_RESUME_JS_URL}}"></script>
   <script defer src="{{PORTAL_JS_URL}}"></script>
-  {{PORTAL_SCENE}}
+  <script>
+    (() => {
+      const data = document.documentElement.dataset;
+      try {
+        const value = localStorage.getItem('portal.festival.theme');
+        if (value === 'spring' || value === 'christmas') data.preferred = value;
+      } catch { /* Site storage is optional. */ }
+      if (data.mode === 'off' && (document.hidden || performance.now() >= 2500)) data.mode = 'unknown';
+      if (data.mode !== 'off') data.theme = data.preferred;
+    })();
+  </script>
 </head>
 <body>
+  <div id="portal-stills" aria-hidden="true"></div>
   <div id="portal-scene" aria-hidden="true"></div>
-  <div id="portal-tools"></div>
+  <div id="portal-tools" role="group" aria-label="节日场景">
+    <button type="button" data-action="christmas">圣诞</button>
+    <button type="button" data-action="spring">新春</button>
+    <button type="button" data-action="pause">暂停动画</button>
+    <button type="button" data-action="dinner" hidden>背景版</button>
+  </div>
+  <div id="portal-check">
+    <section class="portal-status">
+      <a class="brand" href="/api/v1/media"><img decoding="sync" src="data:image/webp;base64,{{PORTAL_BRAND}}" alt="前沿娱乐"></a>
+      <h1>正在确认站点设置</h1>
+      <p role="status">暂时无法确认站点设置，正在重新连接。连接恢复后将自动继续。</p>
+      <button type="button" data-action="retry" class="primary">重新连接</button>
+      <a href="/api/v1/media">返回首页</a>
+      <noscript>请启用 JavaScript 后刷新。</noscript>
+    </section>
+  </div>
   <main id="portal" data-return="{{PORTAL_RETURN_URL}}">
     <section id="portal-panel" aria-labelledby="portal-title">
-      <a class="brand" href="/api/v1/media"><img src="/api/v1/media/brand/logo/entertainment" alt="前沿娱乐"></a>
-      <h1 id="portal-title">账号服务</h1>
+      <a class="brand" href="/api/v1/media"><img decoding="sync" src="data:image/webp;base64,{{PORTAL_BRAND}}" alt="前沿娱乐"></a>
+      <h1 id="portal-title" class="portal-login-title">账号服务</h1>
       <p role="status">正在确认登录状态…</p>
+      <p class="portal-reload"><a href="">重新加载</a></p>
       <noscript>请启用 JavaScript 后刷新，或<a href="/api/v1/media">返回首页</a>。</noscript>
     </section>
   </main>
+  <script>{{PORTAL_SHELL}}</script>
 </body>
 </html>

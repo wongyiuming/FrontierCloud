@@ -2,6 +2,7 @@ package business
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 	"unicode/utf8"
@@ -25,6 +26,19 @@ func optional(value string) any {
 
 func (r *Repository) AppendAudit(ctx context.Context, a store.AdminAudit) error {
 	return r.write(ctx, func(q queryer) error { return appendAudit(ctx, q, a) })
+}
+
+// LastFestivalChange distinguishes an untouched legacy installation from one
+// that lost the file containing an administrator's acknowledged choice.
+func (r *Repository) LastFestivalChange(ctx context.Context) (string, error) {
+	var summary string
+	err := r.db.QueryRowContext(ctx, `SELECT source_summary FROM admin_audit_log
+		WHERE action='festival_renderer_change' AND result='success'
+		ORDER BY id DESC LIMIT 1`).Scan(&summary)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return summary, err
 }
 
 func appendAudit(ctx context.Context, q queryer, a store.AdminAudit) error {

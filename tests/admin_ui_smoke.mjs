@@ -752,20 +752,37 @@ assert.deepEqual(deletes.calls[1].body, {paths: ['music/artist']});
 
 // Both a stale revision and an unavailable scene package return HTTP 409.
 {
-    let state = {enabled: false, revision: 0, assets_ready: false, effective: false};
+    const off = {trusted: true, enabled: false, revision: 0, preparing: false, assets_ready: false,
+        effective: false, reason: '', updated_at: ''};
+    const on = {...off, enabled: true, revision: 1, assets_ready: true, effective: true, updated_at: '2026-12-01T00:00:00Z'};
+    let state = off;
     let detail = '请先构建并验证两个主题的完整资源';
+    const writes = [];
+    let saved;
+    let openPanel = null;
+    const timers = new Set();
     vm.runInNewContext(fs.readFileSync('static/js/maintenance-admin.js', 'utf8'), {
         document: {
-            getElementById: id => id === 'siteAccessPanel' ? null : element(id),
+            getElementById: id => id === 'siteAccessPanel' ? openPanel : element(id),
             createElement: () => ({dataset: {}, querySelector: makeElement}),
             querySelector: () => null,
         },
-        AbortController, setTimeout, clearTimeout, requestHeaders: () => ({}),
+        AbortController, requestHeaders: () => ({}),
+        setTimeout(callback) { timers.add(callback); return callback; },
+        clearTimeout(callback) { timers.delete(callback); },
         api: async (url, options) => {
-            if (options.method === 'POST') throw Object.assign(new Error(detail), {status: 409});
+            assert.equal(url, '/api/v1/media/admin/site/festival-renderer');
+            assert.equal(options.cache, 'no-store');
+            if (options.method === 'POST') {
+                writes.push(JSON.parse(options.body));
+                if (saved) return saved;
+                throw Object.assign(new Error(detail), {status: 409});
+            }
             return state;
         },
     });
+    openPanel = makeElement();
+    openPanel.classList.add('expanded');
     await element('festivalRead').onclick();
     element('festivalEnabled').checked = true;
     await element('festivalSave').onclick();
@@ -774,10 +791,80 @@ assert.deepEqual(deletes.calls[1].body, {paths: ['music/artist']});
     assert.doesNotMatch(element('festivalDetail').textContent, /其他管理员/);
 
     detail = '站点配置已变更，请刷新';
-    state = {enabled: true, revision: 1, assets_ready: true, effective: true};
+    state = on;
     await element('festivalSave').onclick();
     assert.equal(element('festivalEnabled').checked, true);
     assert.match(element('festivalDetail').textContent, /其他管理员/);
+    assert.equal(element('festivalAssets').textContent, '资源完整');
+
+    const read = () => element('festivalRead').onclick();
+    const label = id => element('festival' + id).textContent;
+    state = {...on, assets_ready: false, effective: false, reason: '资源校验失败'};
+    await read();
+    assert.match(label('Configured'), /已开启/);
+    assert.match(label('Effective'), /正在恢复/);
+    assert.match(label('Assets'), /资源异常/);
+    assert.match(label('Detail'), /资源校验失败/);
+    assert.equal(element('festivalSave').disabled, false);
+    assert.equal(element('festivalEnabled').checked, true);
+
+    for (const invalid of [
+        {...off, trusted: false, enabled: null, revision: null, reason: '配置读取失败'},
+        {enabled: false, revision: 2, effective: false, assets_ready: true},
+        {...on, effective: false}, {...off, preparing: true, enabled: true, revision: 2},
+        {...off, revision: 1}, off, null,
+    ]) {
+        state = invalid;
+        await read();
+        assert.equal(label('Configured'), '状态未知');
+        assert.equal(element('festivalEnabled').indeterminate, true);
+        assert.equal(element('festivalSave').disabled, true);
+        assert.equal(element('festivalRead').disabled, false);
+        await element('festivalSave').onclick();
+    }
+    assert.equal(writes.length, 2);
+
+    const disabled = {...on, enabled: false, effective: false, revision: 2};
+    state = {...disabled, preparing: true};
+    await read();
+    assert.match(label('Configured'), /已关闭.*2/);
+    assert.match(label('Effective'), /准备/);
+    assert.equal(element('festivalSave').disabled, true);
+    assert.equal(element('festivalEnabled').indeterminate, false);
+    assert.equal(timers.size, 1);
+    state = disabled;
+    const [refreshAfterPreparation] = timers;
+    await refreshAfterPreparation();
+    assert.equal(label('Effective'), '简洁门户');
+    assert.equal(timers.size, 0);
+
+    let release;
+    state = new Promise(resolve => { release = resolve; });
+    const pending = read();
+    await element('festivalSave').onclick();
+    assert.equal(writes.length, 2);
+    state = disabled;
+    await read();
+    release(on);
+    await pending;
+    assert.match(label('Configured'), /已关闭.*2/);
+    assert.equal(element('festivalSave').disabled, false);
+
+    // A stale read after a successful enable cannot grant a write at the old revision.
+    element('festivalEnabled').checked = true;
+    saved = {...on, revision: 3};
+    const saving = element('festivalSave').onclick();
+    assert.match(label('Detail'), /准备/);
+    await element('festivalSave').onclick();
+    await saving;
+    assert.equal(writes.length, 3);
+    assert.deepEqual(writes[2], {enabled: true, revision: 2});
+    assert.equal(label('Configured'), '状态未知');
+    assert.equal(element('festivalSave').disabled, true);
+    state = saved;
+    await read();
+    assert.match(label('Configured'), /已开启.*3/);
+    assert.equal(element('festivalSave').disabled, false);
 }
 
 console.log('admin-ui-smoke-ok');

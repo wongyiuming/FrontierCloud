@@ -15,7 +15,8 @@ cp assets/portal.js assets/render.js assets/*.css assets/*.webp "$output/"
 cat assets/render.js assets/worker.js >"$output/worker.js"
 cd "$output"
 {
-    printf '{"version":1,"files":{'
+    # Version two delegates lifecycle and first paint to the core shell.
+    printf '{"version":2,"files":{'
     comma=''
     for file in portal.js worker.js render.js festival.css christmas.wasm spring.wasm christmas.webp spring.webp; do
         size=$(wc -c <"$file")

@@ -298,6 +298,33 @@ on the designated PUT only. Omit cookies and the CSRF header on that PUT.
 The owner's recording list, playback, downloads and deletion remain subject
 to account checks.
 
+### Portal rendering
+
+`GET /api/v1/media/festival-renderer` returns the Master's public status
+without a session or a cookie update. The selected ingress forwards this
+read to the Master. Do not cache the response. The [OpenAPI schemas](openapi.json)
+define separate public, administrative and write payloads.
+
+| Public status | Portal behavior |
+| --- | --- |
+| `trusted=false` with null `enabled` and `revision` | Show a non-personal themed status view. Retry verification without starting an engine. |
+| `trusted=true`, `enabled=false`, `preparing=false` | A current revision permits the lightweight portal. Keep checking without fetching the optional package. |
+| `preparing=true` | Protect open pages with the themed view before enable commits. The previous disabled choice and revision remain visible to readers. |
+| `enabled=true`, `assets_ready=false` | Keep the themed controls and pre-rendered scene. Retry while preserving the saved choice. |
+| `enabled=true`, `assets_ready=true` | Verify the manifest against `version` and each asset against the manifest before using the animation package. |
+
+Reject stale revisions and responses from earlier requests after a newer
+confirmation. A failed or invalid read cannot authorize lightweight mode.
+The public `version` is the full lowercase SHA-256 digest of the manifest
+bytes only when animation is authorized and available. Otherwise it is
+empty. Use the first 16 hex digits of each digest in that file's `v` query.
+The portal shell accepts only a version 2 manifest. The earlier version
+contained a self-starting script with different lifecycle behavior.
+The Master sends `X-Fc-Portal: 2` on portal documents and public status.
+A selected ingress checks that header before forwarding success and
+keeps the original document CSP. An incompatible upstream cannot supply
+an authoritative disabled indication.
+
 ### Admin authorization
 
 The following routes are relative to `/api/v1/media/admin`. Use the configured
@@ -307,6 +334,15 @@ HTTPS management origin. Authenticate at `POST /elevate` with the form field
 matching cookie value in `X-CSRF-Token` and send the management `Origin`.
 Use same-origin requests. A public ingress cannot perform Admin media transfers.
 The business node must be Master or Standalone.
+
+Only the Master may change the portal setting. Read `GET /site/festival-renderer`
+and submit `enabled` with the current `revision` to `POST /site/festival-renderer`.
+Enabling verifies the package and announces preparation for 3.5 seconds
+before committing. A stale revision or competing change returns 409.
+Read back the setting after a conflict, timeout or uncertain write.
+The administrative `assets_ready` reports package health even when off.
+`effective` describes whether the Master can serve animation assets.
+Neither field establishes that a browser has displayed a frame.
 
 ### Uploading files and lyrics
 

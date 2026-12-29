@@ -20,6 +20,7 @@ import (
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/certificate"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/certmanager"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/httpapi"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/logexport"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/maintenance"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
@@ -400,6 +401,10 @@ func serve() (serveErr error) {
 		defer peerIngress.Close()
 		servedHandler = peerIngress
 		if settings.FollowerIngressOrigin != "" {
+			peerIngress.portalUnavailable, err = httpapi.NewPortalUnavailable(settings.StaticRoot)
+			if err != nil {
+				return fmt.Errorf("load public ingress recovery page: %w", err)
+			}
 			if err := controlService.ConfigureFollowerIngressCandidate(settings.FollowerIngressOrigin); err != nil {
 				return err
 			}

@@ -26,6 +26,10 @@ func validIngressLease(lease store.PublicIngressLease) bool {
 func (s *Service) IdentityState(ctx context.Context) (store.NodeIdentity, error) {
 	return s.repo.ReadIdentity(ctx)
 }
+
+func (s *Service) LastFestivalChange(ctx context.Context) (string, error) {
+	return s.repo.LastFestivalChange(ctx)
+}
 func (s *Service) Wake() {
 	select {
 	case s.wakeup <- struct{}{}:

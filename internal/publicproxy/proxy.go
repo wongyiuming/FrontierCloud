@@ -27,6 +27,10 @@ import (
 )
 
 const (
+	// Older portal HTML and status do not distinguish an unavailable
+	// renderer from an authoritative shutdown.
+	PortalProtocolHeader       = "X-Fc-Portal"
+	PortalProtocol             = "2"
 	maxRequestBody             = 8192
 	maxQuery                   = 4096
 	maxHeaderValue             = 8192
@@ -58,10 +62,12 @@ var recordingTicketMasterSlot = make(chan struct{}, 1)
 // request. RootCAs, when provided, is a controlled trust store; certificate
 // hostname and chain verification are always enabled.
 type Config struct {
-	MasterOrigin string
-	PublicOrigin string
-	RootCAs      *x509.CertPool
-	Peer         *PeerConfig
+	// Anonymous local recovery page, with no business or account handler.
+	PortalUnavailable http.Handler
+	MasterOrigin      string
+	PublicOrigin      string
+	RootCAs           *x509.CertPool
+	Peer              *PeerConfig
 	// MasterEdge uses the dedicated Master gateway path instead of public
 	// routes, so Nginx cannot intercept signed static requests with aliases.
 	MasterEdge bool
@@ -87,6 +93,8 @@ var routes = [...]route{
 	{http.MethodGet, "/api/v1/media/festival-renderer", false},
 	{http.MethodGet, "/api/v1/karaoke/account/flow", false},
 	{http.MethodGet, "/api/v1/karaoke/account/profile", false},
+	{http.MethodGet, accountPrefix + "listening-position", false},
+	{http.MethodPost, accountPrefix + "listening-position", false},
 	{http.MethodPost, "/api/v1/karaoke/account/cancel", false},
 	{http.MethodPost, "/api/v1/karaoke/account/verify", false},
 	{http.MethodPost, "/api/v1/karaoke/account/recover", false},
@@ -237,6 +245,8 @@ func validNavigationResponse(path string, resp *http.Response) bool {
 // Only the generated 128-bit lowercase captcha ID is a parameterized path.
 func karaokeAccountRoute(path string) bool {
 	switch path {
+	case accountPrefix + "listening-position":
+		return true
 	case "/api/v1/karaoke/account/flow", "/api/v1/karaoke/account/profile", "/api/v1/karaoke/account/cancel", "/api/v1/karaoke/account/verify", "/api/v1/karaoke/account/recover", "/api/v1/karaoke/account/reset", "/api/v1/karaoke/account/logout-all", "/api/v1/karaoke/account/rebind", "/api/v1/karaoke/account/recovery-codes", "/api/v1/karaoke/account", "/api/v1/karaoke/account/captcha", "/api/v1/karaoke/account/status", "/api/v1/karaoke/account/register", "/api/v1/karaoke/account/login", "/api/v1/karaoke/account/logout", "/api/v1/karaoke/account/password":
 		return true
 	}
@@ -267,6 +277,14 @@ func pageRoute(path string) bool {
 	}
 }
 
+func portalDocument(path string) bool {
+	switch path {
+	case "/auth", "/auth/register", "/auth/recover", "/auth/2fa", "/account":
+		return true
+	}
+	return false
+}
+
 // Only public player assets are eligible; this must never become a wildcard
 // for the static tree, which also contains administrative code and templates.
 var publicAssets = map[string]struct{}{
@@ -275,6 +293,10 @@ var publicAssets = map[string]struct{}{
 	"/static/css/portal.css":          {},
 	"/static/js/direct.js":            {},
 	"/static/js/public-session.js":    {},
+	"/static/js/music-progress.js":    {},
+	"/static/js/music-resume.js":      {},
+	"/static/js/player-layout.js":     {},
+	"/static/css/music-resume.css":    {},
 	"/static/js/upload-sha256.js":     {},
 	"/static/festival/portal.js":      {},
 	"/static/festival/render.js":      {},
@@ -328,6 +350,7 @@ func versionedPublicAsset(r *http.Request, resp *http.Response) bool {
 // Handler fails closed without an explicitly configured peer signer and
 // applied ingress generation. The Master verifier remains authoritative.
 type Handler struct {
+	portalUnavailable    http.Handler
 	master               *url.URL
 	public               *url.URL
 	transport            *http.Transport
@@ -390,7 +413,7 @@ func New(c Config) (*Handler, error) {
 	ticketTransport.MaxConnsPerHost = 1
 	ticketTransport.MaxIdleConns = 1
 	ticketTransport.MaxIdleConnsPerHost = 1
-	return &Handler{master: master, public: public, transport: tr, relayTransport: relayTransport, ticketTransport: ticketTransport,
+	return &Handler{master: master, public: public, transport: tr, relayTransport: relayTransport, ticketTransport: ticketTransport, portalUnavailable: c.PortalUnavailable,
 		relays: make(chan struct{}, 4), bodies: make(chan struct{}, bodySlots), business: make(chan struct{}, businessSlots),
 		assetWaiters: make(chan struct{}, assetWaitSlots), controls: make(chan struct{}, controlSlots), controlResponses: make(chan struct{}, controlResponseSlots),
 		seal: seal, masterEdge: c.MasterEdge, recordingTicketReady: c.RecordingControlsReady}, nil
@@ -736,16 +759,31 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		transport = h.ticketTransport
 	}
 	started := time.Now()
+	unavailable := func() {
+		if portalDocument(item.path) && h.portalUnavailable != nil {
+			h.portalUnavailable.ServeHTTP(w, r)
+			return
+		}
+		fail(w, http.StatusBadGateway)
+	}
 	resp, err := transport.RoundTrip(out)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			stage, cause, timeout := upstreamFailure(err)
 			slog.Warn("public ingress upstream failed", "stage", stage, "cause", cause, "timeout", timeout, "elapsed_ms", time.Since(started).Milliseconds(), "catalog", catalogReadPath(item.path))
 		}
-		fail(w, http.StatusBadGateway)
+		unavailable()
 		return
 	}
 	defer resp.Body.Close()
+	portal := portalDocument(item.path)
+	if (portal || item.path == "/api/v1/media/festival-renderer") && (resp.StatusCode == 200 || portal && resp.StatusCode >= 500) {
+		if len(resp.Header.Values(PortalProtocolHeader)) != 1 || resp.Header.Get(PortalProtocolHeader) != PortalProtocol {
+			unavailable()
+			return
+		}
+		w.Header().Set(PortalProtocolHeader, PortalProtocol)
+	}
 	// Only the validated relative redirects may be forwarded.
 	if !validConnection(resp.Header) || !validNavigationResponse(item.path, resp) {
 		fail(w, http.StatusBadGateway)
@@ -753,8 +791,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// A page's nonce is meaningful only together with its original CSP. Never
 	// serve a successful HTML response after dropping or duplicating it.
-	if pageRoute(item.path) && resp.StatusCode == http.StatusOK && (len(resp.Header.Values("Content-Security-Policy")) != 1 || resp.Header.Get("Content-Security-Policy") == "") {
-		fail(w, http.StatusBadGateway)
+	if pageRoute(item.path) && (resp.StatusCode == http.StatusOK || portal && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html")) && (len(resp.Header.Values("Content-Security-Policy")) != 1 || resp.Header.Get("Content-Security-Policy") == "") {
+		unavailable()
 		return
 	}
 	// A close-delimited HTTP/1 body has no framing that distinguishes a

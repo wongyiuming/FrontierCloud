@@ -1,5 +1,25 @@
 # Public portal acceptance record
 
+The matrix below records the earlier deployment. The [current portal
+contract](public-auth-portal.md#operating-the-festival-switch) supersedes
+the previous R01, R04 and R07 behavior and the U07 fallback policy.
+Configuration loss, expiration and package failure must preserve a complete
+themed view. Only an acknowledged current shutdown admits the light layout.
+The historical measurements do not establish frame continuity or automatic
+recovery for the new build.
+
+Before accepting a replacement, run `TestFestivalAuthorityAndRecovery`,
+`TestFestivalAnonymousErrorPages`, `TestFestivalAdminAndFallback`,
+`TestFestivalAdminAndFallbackRealRedis` with isolated Redis and
+`TestFestivalIngressRejectsLegacyPortal`. Verify every opt-in browser
+scenario actually ran. Compare both themes at the Master and each selected
+entry with a cold cache, on return after suspension and under combined
+resource failure. Record submission, publication, receipt and visible change
+separately. Preserve screen-level traces from before each transition through
+three seconds of stability, including all gaps and unresolved frames.
+Rendered pixels, interaction and fresh animated frames require separate
+checks. A missed frame or unavailable device remains an evidence gap.
+
 This review branch starts at Plain `3d483a7270564f594ba474aaf0f400430a8a7bcb`.
 Account, storage, fault and playback cases below use isolated test data.
 A separate authorized pre-release deployment used a new database and a

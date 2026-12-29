@@ -30,15 +30,16 @@ import (
 )
 
 type Public struct {
-	accounts *KaraokeAccounts
-	grants   grantCache
-	festival festivalConfig
-	settings config.Config
-	media    *media.Service
-	static   *os.Root
-	assets   map[string]string
-	brand    *brand.Service
-	control  *node.Service
+	accounts   *KaraokeAccounts
+	grants     grantCache
+	festival   festivalConfig
+	portalCore portalCore
+	settings   config.Config
+	media      *media.Service
+	static     *os.Root
+	assets     map[string]string
+	brand      *brand.Service
+	control    *node.Service
 }
 
 func assetURL(name string, content []byte) string {
@@ -54,7 +55,12 @@ func RegisterPublic(router *gin.Engine, settings config.Config, service *media.S
 		return nil, err
 	}
 	p := &Public{settings: settings, media: service, static: root, assets: map[string]string{}}
-	for _, name := range []string{"js/direct.js", "js/media-access.js", "js/public-session.js", "js/portal.js", "css/portal.css", "js/player.js", "css/player.css", "js/lyrics.js", "css/lyrics.css", "js/lyrics-window.js", "css/lyrics-window.css", "js/media-browser.js", "js/business-navigation.js", "js/directory-globe.js", "js/music-metadata.js", "css/directory-globe.css", "js/network-observation.js", "js/player-directory-label.js", "js/audio-continuous-stream.js", "css/karaoke.css", "js/karaoke.js", "js/upload-sha256.js"} {
+	p.portalCore, err = loadPortalCore(root)
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	for _, name := range []string{"js/direct.js", "js/music-progress.js", "js/music-resume.js", "css/music-resume.css", "js/player-layout.js", "js/media-access.js", "js/public-session.js", "js/portal.js", "css/portal.css", "js/player.js", "css/player.css", "js/lyrics.js", "css/lyrics.css", "js/lyrics-window.js", "css/lyrics-window.css", "js/media-browser.js", "js/business-navigation.js", "js/directory-globe.js", "js/music-metadata.js", "css/directory-globe.css", "js/network-observation.js", "js/player-directory-label.js", "js/audio-continuous-stream.js", "css/karaoke.css", "js/karaoke.js", "js/upload-sha256.js"} {
 		content, err := root.ReadFile(name)
 		if err != nil {
 			root.Close()
@@ -63,7 +69,7 @@ func RegisterPublic(router *gin.Engine, settings config.Config, service *media.S
 		sum := sha256.Sum256(content)
 		p.assets[name] = "/static/" + name + "?v=" + hex.EncodeToString(sum[:8])
 	}
-	for _, name := range []string{"portal.html", "index.html", "category.html", "audio-player.html", "video-player.html", "lyrics.html", "karaoke.html"} {
+	for _, name := range []string{"index.html", "category.html", "audio-player.html", "video-player.html", "lyrics.html", "karaoke.html"} {
 		if _, err := root.ReadFile("media/" + name); err != nil {
 			root.Close()
 			return nil, err
@@ -130,8 +136,16 @@ func RegisterPublic(router *gin.Engine, settings config.Config, service *media.S
 	return p, nil
 }
 
-func (p *Public) Close() error                          { return errors.Join(p.static.Close(), p.brand.Close()) }
-func detail(c *gin.Context, status int, message string) { c.JSON(status, gin.H{"detail": message}) }
+func (p *Public) Close() error { return errors.Join(p.static.Close(), p.brand.Close()) }
+func detail(c *gin.Context, status int, message string) {
+	if value, ok := c.Get("portal_error"); ok {
+		if p, ok := value.(*Public); ok {
+			p.renderPortal(c, status, publicHome, message)
+			return
+		}
+	}
+	c.JSON(status, gin.H{"detail": message})
+}
 func internalError(c *gin.Context, err error) {
 	if errors.Is(err, media.ErrRecovery) {
 		detail(c, 503, "媒体事务等待恢复，请在数据库恢复后重启服务")
@@ -465,7 +479,7 @@ func (p *Public) template(c *gin.Context, name string) (string, error) {
 		return "", err
 	}
 	content := string(bytes)
-	for _, asset := range []string{"css/lyrics-window.css", "js/lyrics-window.js"} {
+	for _, asset := range []string{"js/music-progress.js", "js/music-resume.js", "css/music-resume.css", "js/player-layout.js", "css/lyrics-window.css", "js/lyrics-window.js"} {
 		content = strings.ReplaceAll(content, `"/static/`+asset+`"`, `"`+p.assets[asset]+`"`)
 	}
 	if name == "category.html" || name == "audio-player.html" || name == "video-player.html" {

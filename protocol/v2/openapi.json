@@ -881,6 +881,7 @@
             "type": "boolean"
           },
           "revision": {
+            "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           }
@@ -890,6 +891,215 @@
           "revision"
         ],
         "type": "object"
+      },
+      "FestivalAuthority": {
+        "type": "object",
+        "if": {
+          "properties": {
+            "trusted": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "revision": {
+              "type": "integer"
+            }
+          },
+          "if": {
+            "properties": {
+              "preparing": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "enabled": {
+                "const": false
+              }
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "enabled": {
+              "const": null
+            },
+            "revision": {
+              "const": null
+            },
+            "preparing": {
+              "const": false
+            }
+          }
+        }
+      },
+      "PublicFestivalStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "trusted": {
+            "type": "boolean",
+            "description": "The Master confirmed the stored choice and revision."
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The saved administrator choice, or null if untrusted."
+          },
+          "revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "preparing": {
+            "type": "boolean",
+            "description": "Enable is pending. Keep the themed portal visible without starting the engine."
+          },
+          "assets_ready": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^([0-9a-f]{64})?$",
+            "description": "SHA-256 of the verified manifest bytes. Empty while the animation package is unavailable or unauthorized."
+          }
+        },
+        "required": [
+          "trusted",
+          "enabled",
+          "revision",
+          "preparing",
+          "assets_ready",
+          "version"
+        ],
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FestivalAuthority"
+          }
+        ],
+        "if": {
+          "properties": {
+            "assets_ready": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "trusted": {
+              "const": true
+            },
+            "enabled": {
+              "const": true
+            },
+            "version": {
+              "minLength": 64
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "version": {
+              "const": ""
+            }
+          }
+        }
+      },
+      "AdminFestivalStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "trusted": {
+            "type": "boolean",
+            "description": "The Master confirmed the stored choice and revision."
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The saved administrator choice, or null if untrusted."
+          },
+          "revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "preparing": {
+            "type": "boolean",
+            "description": "Enable is pending. Keep the themed portal visible without starting the engine."
+          },
+          "assets_ready": {
+            "type": "boolean"
+          },
+          "effective": {
+            "type": "boolean",
+            "description": "The Master can serve the optional animation package. This does not report client rendering or control the first frame."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "UTC timestamp of the last committed change, or empty if unavailable."
+          }
+        },
+        "required": [
+          "trusted",
+          "enabled",
+          "revision",
+          "preparing",
+          "assets_ready",
+          "effective",
+          "reason",
+          "updated_at"
+        ],
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FestivalAuthority"
+          }
+        ],
+        "if": {
+          "properties": {
+            "trusted": {
+              "const": true
+            },
+            "enabled": {
+              "const": true
+            },
+            "assets_ready": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "effective": {
+              "const": true
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "effective": {
+              "const": false
+            }
+          }
+        }
       },
       "RecoveryRequest": {
         "additionalProperties": false,
@@ -1040,6 +1250,204 @@
           "confirm_password"
         ],
         "type": "object"
+      },
+      "ListeningPosition": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Use the music catalog resource_id, or media_id when resource_id is absent."
+          },
+          "content_version": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Opaque version from the current music catalog entry."
+          },
+          "position_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 604799999,
+            "description": "Elapsed milliseconds within this track, strictly less than duration_ms."
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 604800000
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "playing",
+              "paused"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "Current visible parent directory, relative to the media root."
+          },
+          "title": {
+            "type": "string"
+          },
+          "track_number": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "One-based index in the current visible queue. For display only."
+          }
+        },
+        "required": [
+          "resource_id",
+          "content_version",
+          "position_ms",
+          "duration_ms",
+          "state",
+          "path",
+          "title",
+          "track_number"
+        ]
+      },
+      "ListeningPositionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "scope": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "description": "Session scope returned by the account status check."
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ListeningPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unavailable": {
+            "type": "boolean",
+            "description": "True when the saved track cannot be offered. A missing or completed position has position null and unavailable false."
+          }
+        },
+        "required": [
+          "scope",
+          "generation",
+          "revision",
+          "position",
+          "unavailable"
+        ]
+      },
+      "ListeningPositionUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "scope": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "description": "Session scope returned by the account status check."
+          },
+          "writer": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "A fresh random lowercase UUID v4 for each deliberate playback takeover."
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Send the generation observed at takeover for sequence 1, then the generation from the acknowledgment."
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Start at 1 and increase for each subsequent update by this writer."
+          },
+          "resource_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Use the music catalog resource_id, or media_id when resource_id is absent."
+          },
+          "content_version": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Opaque version from the current music catalog entry."
+          },
+          "position_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 604800000,
+            "description": "Elapsed milliseconds within this track. Must be less than duration_ms except on completion, when they must be equal."
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 604800000
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "playing",
+              "paused",
+              "completed"
+            ]
+          }
+        },
+        "required": [
+          "scope",
+          "writer",
+          "generation",
+          "sequence",
+          "resource_id",
+          "content_version",
+          "position_ms",
+          "duration_ms",
+          "state"
+        ]
+      },
+      "ListeningPositionAck": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "scope": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "description": "Session scope returned by the account status check."
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "updated_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Server update time in milliseconds since the Unix epoch."
+          }
+        },
+        "required": [
+          "scope",
+          "generation",
+          "revision",
+          "sequence",
+          "updated_ms"
+        ]
       },
       "VerifyCode": {
         "additionalProperties": false,
@@ -4231,6 +4639,7 @@
           }
         },
         "summary": "Get Media Catalog Data",
+        "description": "Music entries include content_version. For listening-position requests, pair this value with the entry's resource_id or, when absent, media_id.",
         "tags": [
           "MediaCenter"
         ],
@@ -5374,6 +5783,128 @@
         "description": "Start or resume a pre-session. An active voluntary rebind also requires the original public session. The response may contain enrollment material. Never store or log it."
       }
     },
+    "/api/v1/karaoke/account/listening-position": {
+      "get": {
+        "operationId": "read_listening_position",
+        "summary": "Read the account's latest music position",
+        "description": "Takes no query parameters. Reading leaves playback ownership unchanged and never issues a media URL.",
+        "tags": [
+          "PublicAccount"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current position or null, plus version and availability information",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Includes no-store."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListeningPositionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameters"
+          },
+          "401": {
+            "description": "Full public session missing, expired or revoked"
+          },
+          "403": {
+            "description": "Access or request verification denied"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "save_listening_position",
+        "summary": "Save a track-local music position",
+        "description": "Takes no query parameters. Take over only after actual playback starts. Sequence 1 conditionally advances the generation. Subsequent updates must match both writer and generation. Retrying the identical last request is idempotent. Completion requires a fresh writer on the next play. Saving does not increment play counts.",
+        "tags": [
+          "PublicAccount"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PublicWriteCSRF"
+          },
+          {
+            "in": "header",
+            "name": "Origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The origin of the current public entry."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListeningPositionUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted update or identical retry",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Includes no-store."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListeningPositionAck"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload, position or query parameters"
+          },
+          "401": {
+            "description": "Full public session missing, expired or revoked"
+          },
+          "403": {
+            "description": "Access or request verification denied"
+          },
+          "404": {
+            "description": "Music track missing, hidden or replaced"
+          },
+          "409": {
+            "description": "Stale session scope, generation, writer or sequence"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/karaoke/account/logout-all": {
       "post": {
         "operationId": "end_all_sessions",
@@ -5797,7 +6328,14 @@
         "operationId": "inspect_portal_rendering_settings",
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Master configuration and optional animation package health",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFestivalStatus"
+                }
+              }
+            }
           },
           "400": {
             "description": "Malformed request"
@@ -5833,6 +6371,7 @@
       },
       "post": {
         "operationId": "set_portal_rendering_mode",
+        "description": "Submit the current revision on the Master. Enabling first announces preparation under the previous revision. Read the status again after a conflict or an uncertain result.",
         "parameters": [
           {
             "in": "header",
@@ -5855,7 +6394,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Verified configuration after the write or an unchanged choice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFestivalStatus"
+                }
+              }
+            }
           },
           "400": {
             "description": "Malformed request"
@@ -5943,9 +6489,33 @@
     "/api/v1/media/festival-renderer": {
       "get": {
         "operationId": "read_effective_portal_mode",
+        "description": "No session creation or renewal. Only a fresh, trusted, non-preparing disabled revision permits the lightweight portal. Keep the themed shell through errors, missing assets and uncertain state.",
+        "security": [],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Master choice, trust, preparation and animation availability",
+            "headers": {
+              "X-Fc-Portal": {
+                "description": "The selected ingress requires version 2.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["2"]
+                }
+              },
+              "Cache-Control": {
+                "description": "Always includes no-store.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicFestivalStatus"
+                }
+              }
+            }
           },
           "400": {
             "description": "Malformed request"
@@ -5969,7 +6539,7 @@
             "description": "Dependency unavailable"
           }
         },
-        "summary": "Read effective portal mode",
+        "summary": "Read portal configuration and animation availability",
         "tags": [
           "PublicAccount"
         ]
