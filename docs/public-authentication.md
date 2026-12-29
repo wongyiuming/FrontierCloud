@@ -28,11 +28,22 @@ telemetry or client-side persistent storage.
 | POST `/recover` | Flow, `mode`, `username`, `challenge`, `captcha`, `recovery_code` and the additional proof below | Restricted `rebind` or `reset` step |
 | POST `/reset` | Reset flow, `new_password` and `confirm_password` | Returns to login |
 | GET `/profile` | Full public session, no query parameter | Session scope, own account and `storage_available` upload hint. An unavailable storage pool leaves the profile accessible |
+| GET `/listening-position` | Full public session, no query parameters | Returns the account's latest resumable [music position](music-progress.md), or `null` in `position`, with the current session scope, generation and revision |
+| POST `/listening-position` | Full public session, no query parameters, matching origin and CSRF proof. Send the [writer, track version and progress](music-progress.md) in JSON | Returns the accepted generation, sequence, revision, session scope and server update time. A stale writer receives 409 |
 | POST `/logout` or `/logout-all` | Full public session | Revokes this session or all sessions for this account |
 | POST `/password` | Full session, `current_password`, `code`, `new_password`, `confirm_password` | Changes the password and requires a new login |
 | POST `/rebind` | Full session, `current_password` and `code` | Provisional new factor. Old factor remains usable until confirmation |
 | POST `/recovery-codes` | Full session, `current_password` and `code` | Replaces all codes and shows the new set once |
 | DELETE base path | Full session, `current_password` and `code` | Starts the existing durable deletion of the account and recordings. Returns `deleting` or `deleted` |
+
+The canonical DELETE path has no trailing slash. Its exact Nginx location
+shares the account proxy settings with the other account operations and
+does not redirect or retry a request. A cancelled form sends no mutation.
+Both public and administrative views distinguish a pending cleanup from a
+completed deletion. The public page carries only the non-identifying result
+to the home page for one display. If a response is lost, the portal checks
+the session without replaying the DELETE. A missing session alone cannot
+prove that recordings or quota have been reclaimed.
 
 Owner deletion carries the authenticated session generation into the
 storage transaction. Staging consumes that generation atomically with
@@ -211,16 +222,16 @@ The store concurrency test is `TestKaraokeRegistrationQuotaConcurrencyPasswordAn
 
 ### Offline switch and rollback checklist
 
-Follow the [generation 17 copy procedure](../migrations/README.md). The following
+Follow the [generation 18 copy procedure](../migrations/README.md). The following
 steps require a separate rehearsal before any deployment.
 
 - [ ] Block public traffic at every ingress and owner, drain streams and
       stop writers. Retain matching binaries, configuration, keys, original
-      generation 16 databases and media separately. Verify restore access.
+      generation 16 or 17 databases and media separately. Verify restore access.
 - [ ] Convert only cleanly stopped copies with `plain-auth-copy` into
       unused paths. Check schema, account counts and ownership, usage,
       media inventories and recording checksums before accepting a copy.
-- [ ] Start matching generation 17 nodes in isolation with fresh caches.
+- [ ] Start matching generation 18 nodes in isolation with fresh caches.
       Test a known synthetic account across enrollment, restart and fresh
       login. Confirm anonymous requests, legacy cookies and tickets fail.
 - [ ] Preserve the private `runtime_secrets` volume and its original

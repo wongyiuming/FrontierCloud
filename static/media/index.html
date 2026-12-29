@@ -20,7 +20,9 @@ body{min-height:100vh;min-height:100dvh;color:#fff;background:#000}
 #refreshHotspot{left:0}
 #elevateHotspot{right:0}
 @media(max-width:560px){.container{gap:12px;padding:14px}.card-grid{gap:10px}.card{border-radius:16px}.brand-main{width:min(76vw,360px);height:clamp(58px,18vw,108px)}.card-logo{width:86%;max-height:42%}}
+#account-result{position:fixed;inset:auto 1rem 1rem;z-index:5;max-width:36rem;margin:auto;padding:1rem 1.25rem;background:#17242b;color:white;border:1px solid #8dbab4;border-radius:1rem;text-align:center;box-shadow:0 6px 20px #0006}
 </style>
+    <link rel="stylesheet" href="/static/css/music-resume.css">
 </head>
 <body>
 <main class="container">
@@ -75,6 +77,21 @@ fiveRapidClicks(document.getElementById('elevateHotspot'),async()=>{
 <script>
 (() => {
     let pending, destination;
+    // Consume only a non-identifying receipt from this tab's successful DELETE.
+    try {
+        const receipt = sessionStorage.getItem('fc:account:receipt');
+        sessionStorage.removeItem('fc:account:receipt');
+        if (receipt === 'deleted' || receipt === 'deleting') {
+            const message = document.createElement('p');
+            message.id = 'account-result';
+            message.setAttribute('role', 'status');
+            document.body.append(message);
+            message.textContent = receipt === 'deleted' ? '账号已注销，录音和配额已清理。'
+                : '注销申请已受理，账号已停止使用。录音和配额正在清理。';
+            setTimeout(() => message.remove(), 12000);
+            window.addEventListener('pagehide', () => message.remove(), {once: true});
+        }
+    } catch { /* The portal also supports tabs without storage. */ }
     const reset = () => {
         pending?.abort();
         pending = destination = null;
@@ -107,6 +124,9 @@ fiveRapidClicks(document.getElementById('elevateHotspot'),async()=>{
         });
     }
 })();
-</script><script src="{{NETWORK_OBSERVATION_JS_URL}}"></script>
+</script>
+<script src="/static/js/music-progress.js"></script>
+<script src="/static/js/music-resume.js"></script>
+<script async src="{{NETWORK_OBSERVATION_JS_URL}}"></script>
 </body>
 </html>

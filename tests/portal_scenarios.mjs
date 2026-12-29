@@ -93,7 +93,7 @@ export async function checkDeletion(page, origin, themed, {password, account, ca
     const response = (path, method) => page.waitForResponse(r => r.url() === origin + account + path &&
         r.request().method() === method);
     const login = async () => {
-        await at('登录前沿娱乐');
+        await at('登录');
         await page.fill('#username', user);
         await page.fill('#password', password);
         await page.press('#password', 'Enter');
@@ -163,8 +163,17 @@ export async function checkDeletion(page, origin, themed, {password, account, ca
     await page.locator('.notice[role=alert]').waitFor();
     assert.ok(await page.evaluate(async path => (await fetch(path + '/profile')).ok, account));
 
-    assert.equal((await submit(password)).status(), 200);
+    // A cross-document redirect can retire the old document's response body.
+    // Read the one-time receipt before the home page consumes it.
+    await page.addInitScript(() => {
+        if (location.pathname === '/api/v1/media') window.deletionStatus = sessionStorage.getItem('fc:account:receipt');
+    });
+    const receipt = await submit(password);
+    assert.equal(receipt.status(), 200);
     await page.waitForURL(origin + '/api/v1/media');
+    assert.equal(await page.evaluate(() => window.deletionStatus), 'deleted');
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('fc:account:receipt')), null);
+    await page.locator('#account-result').filter({hasText: '账号已注销'}).waitFor();
     assert.ok(!(await page.context().cookies(origin)).some(cookie => cookie.name.endsWith('karaoke_session')));
     assert.deepEqual(await page.evaluate(async path => {
         const status = await (await fetch(path + '/status')).json();

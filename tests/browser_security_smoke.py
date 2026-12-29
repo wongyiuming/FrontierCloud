@@ -6,7 +6,7 @@ import urllib.parse
 
 from playwright.sync_api import sync_playwright
 
-from browser_public_account import sign_in
+from browser_public_account import check_deletion, sign_in
 
 
 def main():
@@ -63,7 +63,8 @@ def main():
             print('PASS: Admin maintenance on/off, hashed maintenance script and CSS, security headers on real 503')
             browser.close()
             return
-        sign_in(context, base)
+        deletion_proof = []
+        sign_in(context, base, deletion_proof=deletion_proof)
         for route in ('/api/v1/media', '/api/v1/media/music'):
             response = page.goto(base + route, wait_until='networkidle')
             assert response.status == 200
@@ -93,6 +94,7 @@ def main():
         assert 'no-store' in context.request.get(base + '/karaoke/').headers['cache-control']
         assert page.evaluate('window.cspViolations') == []
         assert page.evaluate("(document.permissionsPolicy||document.featurePolicy).allowsFeature('microphone')") is True
+        check_deletion(context, deletion_proof)
         response = context.request.post(base + '/api/v1/media/admin/elevate', form={'token': admin_key})
         if response.status != 200:
             try:

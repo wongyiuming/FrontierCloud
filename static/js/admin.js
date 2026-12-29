@@ -1862,7 +1862,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                         grant, action('已交付并关闭', close));
                     expiry = setTimeout(close, result.expires_in * 1000);
                 } else close();
-                await load().catch(err => { $u('usersSummary').textContent = '操作已提交，刷新失败。' + err.message; });
+                const receipt = key !== 'delete' ? '' : result.status === 'deleted'
+                    ? '账号已注销，录音和配额已清理。' : result.status === 'deleting'
+                        ? '注销申请已受理，账号已停止使用。录音和配额正在清理。'
+                        : '注销结果待确认，请查看审计记录。';
+                await load(receipt).catch(err => {
+                    $u('usersSummary').textContent = (receipt || '操作已提交。') + '刷新失败。' + err.message;
+                });
             } catch (err) {
                 if (input.isConnected) error.textContent = err.message;
                 else $u('usersSummary').textContent = '操作结果未确认，请查看审计记录。';
@@ -1907,7 +1913,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         row.append(id, state, usage, operations);
         return row;
     }
-    async function load() {
+    async function load(receipt = '') {
         const params = new URLSearchParams({page: String(page), page_size: '50'});
         const query = $u('usersQuery').value.trim();
         if (query) params.set('q', query);
@@ -1916,7 +1922,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!data) return;
         page = data.pagination.page;
         pages = data.pagination.pages;
-        $u('usersSummary').textContent = '共 ' + data.pagination.total + ' 个用户';
+        $u('usersSummary').textContent = receipt + '共 ' + data.pagination.total + ' 个用户';
         $u('usersPageInfo').textContent = '第 ' + page + ' / ' + pages + ' 页';
         $u('usersPrev').disabled = page <= 1;
         $u('usersNext').disabled = page >= pages;
