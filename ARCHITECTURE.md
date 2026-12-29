@@ -9,13 +9,14 @@ under the media root. Administrative operations check the path, ownership
 and file type. Recordings keep their service-assigned object IDs. A file
 name alone never grants access.
 
-SQLite schema version 17 tracks directories, resource IDs, ownership,
-capacity, users and operation state. Initialization requires a fresh data
-volume. Startup rejects incompatible layouts and databases. Plain has no
+SQLite schema version 18 tracks directories, resource IDs, ownership,
+capacity, users, music progress and operation state. Initialization
+requires a fresh data volume. Startup rejects incompatible layouts and
+databases. Plain has no
 media keys, encrypted business files, path alias translation or legacy
 data import.
 
-For an existing generation 16 Plain installation, the only supported
+For an existing generation 16 or 17 Plain installation, the only supported
 transition is an [offline conversion of a separate copy](migrations/README.md).
 Keep the original data volume closed and intact.
 
@@ -28,6 +29,14 @@ one-use recovery verifiers. Redis holds expiring challenges, sessions and
 delivery bindings. Keep the matching `auth.key` in the private runtime
 secrets volume. Never serve it as an application asset. The administrator
 and the public user have separate cookies, authorities and lifecycles.
+
+The identity authority stores one music bookmark per immutable user ID.
+Its writer generation changes on takeover. A higher sequence within the
+same generation may move the position backward. Every accepted write
+commits the track, content version, directory context, millisecond offset,
+duration and playback state together. It does not change play counts or
+invalidate the shared catalog. Logout keeps the bookmark. Staging either
+form of account deletion removes it in the account transaction.
 
 Apply the [route policy](docs/public-auth-portal.md) before serving data,
 redirects or conditional results. A paired ingress attests the entry point.

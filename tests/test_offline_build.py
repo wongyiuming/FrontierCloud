@@ -115,7 +115,7 @@ class OfflineKitTests(unittest.TestCase):
                 relative = source.relative_to(ROOT)
                 if not any(part.startswith(".") for part in relative.parts):
                     self.assertIn(relative.as_posix(), names)
-        self.assertFalse({"protocol/v2/openapi.json", "migrations/sqlite/0017-schema.json",
+        self.assertFalse({"protocol/v2/openapi.json", "migrations/sqlite/0018-schema.json",
                           "internal/search/data/pinyin.json.gz"} - names)
 
     def test_repeatable_source_archive_tracks_real_changes(self):
