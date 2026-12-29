@@ -303,12 +303,13 @@
         if (!live(task) || signal.aborted || session.scope !== task.scope || session.csrf() !== task.cookie) throw new Error();
         const reuse = document.body.classList.contains('audio-player-page');
         if (!mounted) {
-            const controls = ['personal-entry', 'playerSection', 'playerSidebar', 'fullscreenLyrics']
-                .map(id => source.getElementById(id));
-            const styles = ['player','lyrics-window'].map(name => [...source.head.querySelectorAll('link[rel=stylesheet]')]
-                .map(link => link.getAttribute('href')).find(href => asset(href, '/static/css/' + name + '.css')));
-            if (!reuse && (styles.some(href => !href) || controls.some(item => !item ||
-                item.parentElement !== source.body || item.querySelector('script,style,link,meta,[nonce],[style]')))) throw new Error();
+            const controls = ['a#personal-entry', 'div#playerSection', 'div#playerSidebar', 'section#fullscreenLyrics']
+                .map(selector => source.body.querySelector(':scope > ' + selector));
+            const urls = [...source.head.querySelectorAll('link[rel=stylesheet]')].map(link => link.getAttribute('href'));
+            const styles = ['player','lyrics-window'].map(name => urls.find(href => asset(href, '/static/css/' + name + '.css')));
+            const excluded = 'script,style,link,meta,iframe,object,embed,[nonce],[style]';
+            if (!reuse && (styles.some(href => !href) ||
+                controls.some(item => !item || item.matches(excluded) || item.querySelector(excluded)))) throw new Error();
             window.dispatchEvent(new Event('music-resume-enter'));
             if (!reuse) {
                 for (const style of document.head.querySelectorAll('style,link[rel=stylesheet]')) {

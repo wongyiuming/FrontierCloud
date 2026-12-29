@@ -28,7 +28,8 @@ class AudioPlayerResponsiveLayoutTests(unittest.TestCase):
         self.assertIn("window.setTimeout(() => setCollapsed(true, false), PLAYER_SIDEBAR_IDLE_MS)", LAYOUT)
 
     def test_desktop_navigation_rail_is_on_the_left(self):
-        self.assertIn("flex-direction: row-reverse", STYLE)
+        self.assertRegex(STYLE, r"\.audio-player-page\s*\{[^}]*flex-direction: row-reverse;")
+        self.assertNotRegex(STYLE, r"(?m)^\s*\.sidebar-toggle\b")
         self.assertIn("border-right: 1px solid #282828", STYLE)
         self.assertIn("border-right-color: transparent", STYLE)
         self.assertIn("left: 12px", STYLE)
