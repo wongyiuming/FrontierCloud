@@ -26,6 +26,7 @@
     let dining = false;
     let suspended = false;
     let checking = null;
+    let bootstrapRead = null;
     let step = '';
     let panel, form, feedback;
     let flowCSRF = '';
@@ -142,6 +143,7 @@
         busy = false;
         challenge = null;
         checking = null;
+        bootstrapRead = null;
         suspended = false;
         if (panel) {
             for (const input of panel.querySelectorAll('input')) input.value = '';
@@ -624,11 +626,18 @@
         dispose();
         scope = flowCSRF = sessionCSRF = '';
         const signal = active.signal;
+        // Only the initial GET sequence can be resumed. A completed panel
+        // retires this marker in dispose(), including any input or proof step.
+        const read = bootstrapRead = {preferred, message};
+        function unavailable(detail, transient) {
+            failure(detail);
+            if (transient && document.hidden) bootstrapRead = read;
+        }
         statusPanel('正在确认登录状态…');
         try {
             const status = await request('/status');
             if (signal.aborted) return;
-            if (status.available === false || typeof status.authenticated !== 'boolean') return failure('账号服务暂不可用。');
+            if (status.available === false || typeof status.authenticated !== 'boolean') return unavailable('账号服务暂不可用。', true);
             if (!status.authenticated) clearBusinessState();
             if (status.authenticated) {
                 scope = status.scope;
@@ -651,7 +660,9 @@
                 flow(state, preferred, message);
             }
         } catch (error) {
-            if (!signal.aborted) failure(error.message);
+            if (!signal.aborted) unavailable(error.message, !error.status || error.status >= 500);
+        } finally {
+            if (!signal.aborted) bootstrapRead = null;
         }
     }
     // Detach private content while hidden. Keep one-time codes in memory
@@ -711,11 +722,10 @@
         if (retired || dining) return;
         if (document.hidden) {
             if (panel && (scope || step === 'codes')) suspend();
+        } else if (bootstrapRead) {
+            start(bootstrapRead.preferred, bootstrapRead.message);
         } else if (suspended) {
             checkSession();
-        } else if (!panel && location.pathname === paths.account && root.hasChildNodes()) {
-            // A profile request may have started before the tab was hidden.
-            start('account');
         }
     });
     if (waitingForSite) {

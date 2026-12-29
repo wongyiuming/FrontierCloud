@@ -77,6 +77,25 @@ try {
         await page.fill('#password', 'fixture');
         await click('登录');
     }
+    for (const endpoint of ['/status','/flow']) {
+        const waiting = pause(account + endpoint);
+        await page.goto(origin + '/auth');
+        const blocked = await waiting;
+        await visibility(true);
+        await blocked.abort('timedout');
+        await page.getByRole('button', {name:'重试', exact:true}).waitFor();
+        await visibility(false);
+        await page.waitForSelector('#username');
+        assert.equal(submitted, 0, 'returning from a hidden failed read only repeats bootstrap GETs');
+    }
+    const delayedFlow = pause(account + '/flow');
+    await page.goto(origin + '/auth');
+    const superseded = await delayedFlow;
+    await visibility(true);
+    await visibility(false);
+    await page.waitForSelector('#username');
+    await superseded.fulfill({status:503,json:{}});
+    assert.ok(await page.locator('#username').isEditable());
     await page.goto(origin + '/auth');
     await login();
     await page.locator('.notice[role=alert]').waitFor();
