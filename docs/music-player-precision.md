@@ -16,6 +16,13 @@ checkpoint also requires advancement. A stall cannot complete a track.
 A lone MP3 retains continuous repeat when Media Source Extensions (MSE)
 support MPEG audio. A lone native WAV can reach a terminal end.
 
+Buffer pruning triggered by a playback clock update shares the source
+buffer queue with appends and seeks. A rejected play request can retire
+the session while that work is queued. The session error handler ignores
+that retired work and handles failures of the active session. To reproduce
+the race, run `node --unhandled-rejections=strict tests/audio_continuous_stream_smoke.mjs`.
+The test stops the session before a queued prune can execute.
+
 Cold MP3 resume reads from the origin through the requested time with
 bounded MSE appends. Large offsets can increase startup latency. A complete
 in-memory track allows an indexed restart by counting MPEG samples.

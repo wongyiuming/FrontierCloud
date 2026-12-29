@@ -1175,7 +1175,7 @@
                 this.preloadNext();
                 void this.ensureLookahead().catch(error => this.fail(error));
             }
-            void this.pruneBeforeActive();
+            void this.pruneBeforeActive().catch(error => this.fail(error));
         }
 
         async start() {
