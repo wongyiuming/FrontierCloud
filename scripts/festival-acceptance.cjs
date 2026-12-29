@@ -254,7 +254,11 @@ async function nativeTabs() {
         '--remote-debugging-pipe','about:blank',
     ], {windowsHide:true,stdio:['ignore','ignore','ignore','pipe','pipe']});
     const pipe = {
-        send(message){ child.stdio[3].write(JSON.stringify(message)+'\0'); },
+        send(message){
+            // Keep native tab visibility when Playwright requests focus emulation.
+            if (message.method === 'Emulation.setFocusEmulationEnabled') message.params.enabled = false;
+            child.stdio[3].write(JSON.stringify(message)+'\0');
+        },
         close(){ child.stdio[3].end(); },
     };
     let buffer='';
@@ -485,7 +489,9 @@ async function run(){
         if (process.argv.includes('--background')) {
             // A fullscreen tab can lose its composited image layers during the
             // browser's automatic resize back to the window on deactivation.
-            const other = await page.context().newPage();
+            const other = page.context().pages().find(tab=>tab!==page);
+            assert(other,'Expected the initial blank tab in the same browser window');
+            await other.setContent('<title>Standby</title>');
             const session = await page.context().newCDPSession(page);
             await page.bringToFront();
             await page.setViewportSize({width:1100,height:720});
