@@ -92,8 +92,15 @@
         updateTools();
     }
 
+    let fullscreenFrame;
+    function cancelFullscreenEntry() {
+        if (fullscreenFrame != null) cancelAnimationFrame(fullscreenFrame);
+        fullscreenFrame = null;
+    }
+
     function toggleDinner() {
         if (dinner) {
+            cancelFullscreenEntry();
             dinner = false;
             try {
                 if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -104,7 +111,15 @@
             if (data.mode !== 'on' || !window.frontierPortal?.enterDinner()) return;
             dinner = true;
             root.setAttribute('data-dinner', '');
-            try { root.requestFullscreen?.().catch(() => {}); } catch { /* Keep the scrubbed viewport. */ }
+            // A same-task resize can promote the last composited form to
+            // fullscreen. Give the scrubbed scene a paint before resizing.
+            fullscreenFrame = requestAnimationFrame(() => {
+                fullscreenFrame = requestAnimationFrame(() => {
+                    fullscreenFrame = null;
+                    if (!visible() || !dinner || data.mode !== 'on') return;
+                    try { root.requestFullscreen?.().catch(() => {}); } catch { /* Keep the scrubbed viewport. */ }
+                });
+            });
         }
         showTools();
         updateTools();
@@ -192,6 +207,7 @@
     function mode(next) {
         if (data.mode === next) return;
         const previous = data.mode;
+        if (next !== 'on') cancelFullscreenEntry();
         selection = null;
         data.mode = next;
         if (next === 'off') delete data.theme;
@@ -276,6 +292,7 @@
 
     function suspend() {
         hidden = true;
+        cancelFullscreenEntry();
         clearTimeout(idle);
         clearTimeout(poll);
         clearTimeout(expiry);

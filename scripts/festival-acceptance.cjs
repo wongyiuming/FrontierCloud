@@ -496,6 +496,29 @@ async function run(){
             await page.bringToFront();
             await page.setViewportSize({width:1100,height:720});
             await page.goto(origin+'/auth');
+            for (const action of ['cancel','freeze']) {
+                await page.locator('#username').waitFor();
+                const attempts = await page.evaluate(async action=>{
+                    const root = document.documentElement;
+                    const button = document.querySelector('[data-action=dinner]');
+                    let calls = 0;
+                    root.requestFullscreen = async ()=>{ calls++; };
+                    button.click();
+                    if (!root.hasAttribute('data-dinner')) throw Error('Expected presentation mode');
+                    if (action==='cancel') button.click();
+                    else {
+                        // Deliver the lifecycle interruption before the next paint.
+                        document.dispatchEvent(new Event('freeze'));
+                        document.dispatchEvent(new Event('resume'));
+                    }
+                    for (let i=0;i<4;i++) await new Promise(requestAnimationFrame);
+                    if (root.hasAttribute('data-dinner')) button.click();
+                    delete root.requestFullscreen;
+                    return calls;
+                },action);
+                record('fullscreen-'+action,{attempts});
+                assert.equal(attempts,0,'Unexpected fullscreen request after '+action);
+            }
             const frames = [];
             session.on('Page.screencastFrame',event=>{
                 session.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(()=>{});
@@ -515,8 +538,27 @@ async function run(){
                 await page.goto(origin+'/auth');
                 await page.locator('#username').waitFor();
                 await themed(theme);
+                // Count paint opportunities only when all private nodes are gone.
+                await page.evaluate(()=>{
+                    const root = document.documentElement;
+                    const request = root.requestFullscreen.bind(root);
+                    let clean = 0;
+                    function frame() {
+                        if (root.hasAttribute('data-dinner') && !document.querySelector('#portal-panel,input,dialog[open],audio,video')) clean++;
+                        else clean = 0;
+                        requestAnimationFrame(frame);
+                    }
+                    requestAnimationFrame(frame);
+                    root.requestFullscreen = (...args)=>{
+                        window.cleanFramesBeforeFullscreen = clean;
+                        return request(...args);
+                    };
+                });
                 await click('dinner');
                 await page.waitForFunction(()=>document.fullscreenElement);
+                const cleanFrames = await page.evaluate(()=>window.cleanFramesBeforeFullscreen);
+                record('fullscreen-entry-'+theme,{cleanFrames});
+                assert(cleanFrames>=2,'Give the scrubbed scene a paint before entering fullscreen');
                 for(let n=0;n<50&&!requested;n++)await sleep(100);
                 assert(requested,'Expected to enter presentation mode while the manifest was pending');
                 assert.equal(await scene.locator('img,canvas').count(),0);
@@ -537,7 +579,7 @@ async function run(){
                 await session.send('Page.stopScreencast');
                 const first = frames.find(f=>f.at>=trigger);
                 assert(first,'Expected a compositor frame after activation');
-                const range = await other.evaluate(async data=>{
+                const range = await page.evaluate(async data=>{
                     const image = new Image();
                     image.src = 'data:image/jpeg;base64,'+data;
                     await image.decode();

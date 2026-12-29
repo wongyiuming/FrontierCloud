@@ -18,8 +18,11 @@ checks the local preference `portal.festival.theme`. Only `christmas` and
 Selecting another theme decodes its matching still before updating the
 scene and controls. The preference cannot enable or disable the site setting.
 
-On login, registration or account pages, the display button requests
-fullscreen in the click handler. If the browser refuses, the scene fills the
+On login, registration or account pages, the display button removes the
+private panel immediately. The next two animation callbacks allow an
+intervening paint of the scrubbed scene before requesting fullscreen.
+Leaving display mode, hiding the page or losing the enabled state cancels
+the pending request. If the browser refuses, the scene fills the
 viewport. A pending security step can suppress this button. There is no
 sound, media request or user-identifying scene state. Move the pointer, tap
 or use a key to reveal controls after three seconds of inactivity. Pause,
