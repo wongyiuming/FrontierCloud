@@ -1,11 +1,11 @@
-# Plain edition, independent volumes and locally built images.
+# Plain edition. Use pre-pulled images or the local source builds.
 name: ${COMPOSE_PROJECT_NAME:-frontiercloud-gin-plain}
 
 x-app-image: &app-image
   env_file:
     - path: .env
       required: false
-  image: &web-image frontiercloud-plain-web:local
+  image: &web-image ${FRONTIERCLOUD_WEB_IMAGE:-frontiercloud-plain-web:local}
   pull_policy: never
 
 x-app-environment: &app-environment
@@ -204,7 +204,7 @@ services:
     logging: *service-logging
 
   nginx:
-    image: frontiercloud-plain-nginx:local
+    image: ${FRONTIERCLOUD_NGINX_IMAGE:-frontiercloud-plain-nginx:local}
     pull_policy: never
     build:
       context: .

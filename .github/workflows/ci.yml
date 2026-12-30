@@ -9,7 +9,15 @@ jobs:
   source:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    outputs:
+      release_branch: ${{ steps.branch.outputs.release_branch }}
     steps:
+      # Actions expressions compare strings without regard to case.
+      - id: branch
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/pre-release|refs/heads/main) echo 'release_branch=true' >> "$GITHUB_OUTPUT" ;;
+          esac
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -50,3 +58,25 @@ jobs:
           # The Linux bootstrap fixtures change ownership to the runtime UID.
           export FRONTIERCLOUD_TEST_COMPOSE_JSON_DIR="$RUNNER_TEMP/compose"
           go test -p 1 -count=1 -timeout 5m -exec 'sudo --preserve-env=FRONTIERCLOUD_TEST_REDIS_URL,FRONTIERCLOUD_TEST_COMPOSE_JSON_DIR' ./...
+  publish:
+    needs: [source, go]
+    if: >-
+      github.event_name == 'push' && !github.event.deleted &&
+      github.repository_id == '1511553285' && github.repository_owner == 'wongyiuming' &&
+      needs.source.outputs.release_branch == 'true'
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: plain-ghcr
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Build, publish and verify Web and Nginx
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-images.sh

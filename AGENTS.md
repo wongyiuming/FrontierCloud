@@ -16,7 +16,7 @@ Their architecture and contribution constraints apply throughout this repository
 - Apply this baseline to public pages, players, Admin GUI and all future UI
   changes. The authoritative policy is the frontend baseline in `ARCHITECTURE.md`.
 
-The sole exception is optional Rust compiled to WebAssembly for the two
+The sole exception is optional Rust compiled to WebAssembly for the four
 festival scenes on the public authentication and account portal. Forms,
 navigation and all other pages remain native. The default lightweight
 portal loads no festival code. No third-party scene engine is allowed.

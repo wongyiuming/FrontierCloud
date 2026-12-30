@@ -1,4 +1,4 @@
-# FrontierCloud-Gin-Plain architecture
+# fronitercloud architecture
 
 ## Business data
 
@@ -91,7 +91,7 @@ each new operation. Access fails closed if the check is unavailable.
 
 All frontend work MUST use HTML, CSS and native JavaScript. Use the DOM, CSS, Canvas, SVG and browser Web APIs. No JSX, TSX, frontend frameworks, framework runtimes or third-party rendering engines are shipped. This applies to public pages, players and administration.
 
-The sole exception is optional Rust compiled to WebAssembly for the two
+The sole exception is optional Rust compiled to WebAssembly for the four
 festival scenes on the public authentication and account portal. Forms,
 navigation and all other pages remain native. The default lightweight
 portal loads no festival code. No third-party scene engine is allowed.
@@ -114,8 +114,13 @@ their own access and caching rules independent of public playback.
 
 [Deployment and backups](README.md) · [SQLite schema](migrations/README.md) · [Protocol](protocol/v2/specification.md) · [Certificates](docs/storage-certificate-control.md) · [Logging](docs/log-export.md)
 
-Build containers from this repository. Source checks neither publish images
-nor operate deployed environments. Use isolated test data for acceptance.
+Build containers from this repository. The source and Go jobs have read-only
+repository access. Only a separate job can publish Web and Nginx images to
+GitHub Container Registry. It runs after both checks pass on a push to
+`pre-release` or `main` in the upstream repository. Deployments are separate
+from CI. Pin each node to the same reviewed revision and its image digests.
+
+Use isolated test data for acceptance.
 Compare the original paths and bytes before and after upload. Verify resumed
 reads, permission denials, invalid credentials, recovery after network loss
 and node identity after restart. Simulated certificate and browser tests

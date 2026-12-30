@@ -1,4 +1,4 @@
-# FrontierCloud-Gin-Plain
+# fronitercloud
 # Use a test Master that you control. Set origin to its HTTPS management origin
 # without a trailing slash. Keep certificate verification and cookies enabled.
 # Supply adminKey, csrfToken and planId privately. Never save real values here.

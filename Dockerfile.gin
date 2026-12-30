@@ -39,6 +39,7 @@ RUN apt-get update && \
     chown 10001:10001 /app/data /data
 
 WORKDIR /app
+COPY docker-compose.yaml docker-compose.storage.yaml /app/deploy/
 COPY --from=build /out/frontiercloud /app/frontiercloud
 COPY --from=build /out/frontiercloud-host-security /app/frontiercloud-host-security
 COPY --chown=10001:10001 static /app/static
