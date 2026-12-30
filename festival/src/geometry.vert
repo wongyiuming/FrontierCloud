@@ -94,6 +94,28 @@ void main(){
         w.xy+=vec2(sin(a),cos(a))*(1.-pow(1.-progress,3.))*(1.6+.59*cos(k*1.47))*sqrt(k/134.);
         color*=intensity*step(.9,age)+step(k,.5);
         if(age>4.1) color=vec3(0.);
+    } else if(anim>=15 && anim<=18){
+        // The eyes and accessories share the parent's pivot and breathing cycle.
+        if(anim==16){
+            float blink=smoothstep(.994,.9998,abs(sin(phase*23.+seed*.63)));
+            w.y=mix(w.y,-.955,blink*.94);
+            w.z+=blink*.005;
+            if(kind==2) color=mix(color,vec3(.09,.035,.05),smoothstep(.38,.86,blink));
+        }else if(anim==17){
+            vec2 elbow=vec2(1.87*seed,-2.25);
+            mat2 wave=rotation((seed>0.?.116:.045)*sin(phase*67.+seed));
+            w.xy=wave*(w.xy-elbow)+elbow;
+            normal.xy=wave*normal.xy;
+        }else if(anim==18){
+            float tip=smoothstep(-.34,.84,w.y);
+            w.x+=.068*tip*sin(phase*49.+p.x*2.);
+        }
+        vec2 neck=vec2(seed*1.21,-1.71);
+        float h=smoothstep(-3.16,-1.81,p.y);
+        mat2 sway=rotation(.032*h*sin(phase*28.+seed*1.72));
+        w.xy=sway*(w.xy-neck)+neck;
+        normal.xy=sway*normal.xy;
+        w.y+=.032*h*sin(phase*52.+seed*.87);
     } else if(anim==11){
         w.x+=.72*sin(phase*14.+seed);
         w.y+=mod(seed+4.3-time*.5,10.)-4.3-seed;

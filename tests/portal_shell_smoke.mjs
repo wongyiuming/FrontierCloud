@@ -7,8 +7,9 @@ import { runInNewContext } from 'node:vm';
 const asset = name => readFileSync(new URL('../static/' + name, import.meta.url));
 const html = asset('media/portal.html').toString();
 const head = html.split('</head>')[0];
+const themes = ['christmas', 'ice', 'spring', 'courtyard'];
 
-test('the theme, complete component styles and both core scenes precede the panel', () => {
+test('the theme, complete component styles and all core scenes precede the panel', () => {
     assert.match(head, /<html[^>]*{{PORTAL_THEME_ATTR}}/);
     assert.match(head, /<style nonce="{{PORTAL_NONCE}}">[\s\S]*{{PORTAL_STYLE}}/);
     assert.doesNotMatch(head, /{{PORTAL_SCENE}}|{{PORTAL_CSS_URL}}/);
@@ -19,7 +20,7 @@ test('the theme, complete component styles and both core scenes precede the pane
     assert.match(css, /:root\[data-mode="off"\]/);
     assert.match(css, /:is\(#portal-panel, \.portal-status\) \.brand::before/);
     assert.match(css, /:is\(#portal-panel, \.portal-status\) :is\(input, select\):focus/);
-    for (const theme of ['spring', 'christmas']) {
+    for (const theme of themes) {
         // A CSS image can have layout dimensions before its first visible pixel.
         const image = '<img id="still-' + theme + '" decoding="sync" alt="" src="data:image/webp;base64,{{PORTAL_' +
             theme.toUpperCase() + '}}">';
@@ -46,11 +47,13 @@ function beforePaint(mode, value, age = 50) {
 }
 
 test('device preference only selects a theme, stale disabled HTML cannot expose a light form', () => {
-    assert.equal(beforePaint('on', 'spring').theme, 'spring');
-    assert.equal(beforePaint('unknown', 'spring').theme, 'spring');
+    for (const theme of themes) {
+        assert.equal(beforePaint('on', theme).theme, theme);
+        assert.equal(beforePaint('unknown', theme).theme, theme);
+        assert.equal(beforePaint('off', theme).theme, undefined);
+        assert.equal(beforePaint('off', theme, 2600).theme, theme);
+        assert.notEqual(beforePaint('off', theme, 2600).mode, 'off');
+    }
     assert.equal(beforePaint('on', 'off').theme, 'christmas');
     assert.equal(beforePaint('on', new Error('denied')).theme, 'christmas');
-    assert.equal(beforePaint('off', 'spring').theme, undefined);
-    assert.equal(beforePaint('off', 'spring', 2600).theme, 'spring');
-    assert.notEqual(beforePaint('off', 'spring', 2600).mode, 'off');
 });

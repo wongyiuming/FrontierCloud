@@ -357,11 +357,21 @@ func testFestivalAdminAndFallback(t *testing.T, cache admin.Cache) {
 	}
 	portal("on", digestHex(manifest))
 	expect(call("POST", setting, `{"enabled":true,"revision":1}`, true), 200)
-	w := call("GET", asset, "", false)
-	if w.Code != 200 || w.Header().Get("Content-Type") != "application/wasm" {
-		t.Fatal("invalid wasm response", w.Code)
+	for _, theme := range []string{"christmas", "ice", "spring", "courtyard"} {
+		for ext, mime := range map[string]string{".wasm": "application/wasm", ".webp": "image/webp"} {
+			file := theme + ext
+			hash := pack.Files[file]
+			if len(hash) != 64 {
+				t.Fatal("missing scene asset", file)
+			}
+			path := "/static/festival/" + file + "?v=" + hash[:16]
+			w := call("GET", path, "", false)
+			if w.Code != 200 || w.Header().Get("Content-Type") != mime || w.Body.String() != file {
+				t.Fatal("unexpected scene asset", file, w.Code)
+			}
+			expect(call("GET", path+"0", "", false), 404)
+		}
 	}
-	expect(call("GET", asset+"0", "", false), 404)
 	// Simulate opening a pre-upgrade data root with an acknowledged choice,
 	// its matching SQLite audit and no checkpoint yet.
 	legacyChoice, err := os.ReadFile(filepath.Join(root, festivalStateFile))

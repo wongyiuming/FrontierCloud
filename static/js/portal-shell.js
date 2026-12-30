@@ -9,8 +9,10 @@
     const scene = document.querySelector('#portal-scene');
     const musicStyle = document.querySelector('#portal-music-style');
     if (musicStyle) musicStyle.media = 'all';
+    const themes = ['christmas', 'ice', 'spring', 'courtyard'];
+    const actions = [...themes, 'pause', 'dinner'];
     const controls = {};
-    for (const key of ['spring', 'christmas', 'pause', 'dinner', 'retry']) {
+    for (const key of [...actions, 'retry']) {
         controls[key] = document.querySelector('[data-action="' + key + '"]');
     }
     const life = new AbortController();
@@ -56,13 +58,12 @@
     }
 
     function updateTools() {
-        for (const key of ['christmas', 'spring', 'pause', 'dinner']) {
+        for (const key of actions) {
             const button = controls[key];
             if (data.mode === 'off' && !(key === 'dinner' && dinner)) button.remove();
             else if (!button.isConnected) tools.append(button);
         }
-        controls.spring.setAttribute('aria-pressed', String(theme === 'spring'));
-        controls.christmas.setAttribute('aria-pressed', String(theme === 'christmas'));
+        for (const key of themes) controls[key].setAttribute('aria-pressed', String(theme === key));
         controls.dinner.hidden = !dinner && (data.mode !== 'on' || !window.frontierPortal?.canDisplay?.());
         if (!dinner) controls.dinner.textContent = '背景版';
         controls.pause.textContent = paused ? '继续动画' :
@@ -177,7 +178,7 @@
             }
             const manifest = JSON.parse(new TextDecoder().decode(bytes));
             const names = ['portal.js', 'render.js', 'worker.js', 'festival.css',
-                'christmas.webp', 'spring.webp', 'christmas.wasm', 'spring.wasm'];
+                ...themes.flatMap(key => [key + '.webp', key + '.wasm'])];
             const files = asset.files = manifest.files;
             // The first format ran a self-mounting controller which could
             // remove the portal's protection before handing control back.
@@ -357,8 +358,7 @@
         if (event.key === 'Escape' && dinner && document.fullscreenElement) document.exitFullscreen().catch(() => {});
     });
     on(controls.retry, 'click', confirm);
-    on(controls.spring, 'click', () => select('spring'));
-    on(controls.christmas, 'click', () => select('christmas'));
+    for (const key of themes) on(controls[key], 'click', () => select(key));
     on(controls.dinner, 'click', toggleDinner);
     on(controls.pause, 'click', () => {
         const retry = !paused && (scene.dataset.failed === 'true' || failures > 0);

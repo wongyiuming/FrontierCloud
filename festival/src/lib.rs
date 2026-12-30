@@ -1,8 +1,16 @@
 //! Optional portal renderer. No window, input, identity or network imports.
-#[cfg(feature = "christmas")]
+#[cfg(all(feature = "christmas", not(feature = "ice")))]
 mod christmas;
+#[cfg(feature = "courtyard")]
+mod couplets;
+#[cfg(feature = "courtyard")]
+mod courtyard;
+#[cfg(feature = "courtyard")]
+mod friends;
+#[cfg(feature = "ice")]
+mod ice;
 mod mesh;
-#[cfg(feature = "spring")]
+#[cfg(all(feature = "spring", not(feature = "courtyard")))]
 mod spring;
 use mesh::*;
 
@@ -17,7 +25,7 @@ extern "C" {
     );
     fn shader(index: u32, text: *const u8, length: usize);
     fn camera(scale: f32, cx: f32, cy: f32, theta: f32, mood: f32, t: f32, sky: f32);
-    #[cfg(feature = "spring")]
+    #[cfg(all(feature = "spring", not(feature = "courtyard")))]
     fn pose(values: *const V, count: usize);
     fn pass(stage: u32, first: usize, length: usize);
 }
@@ -31,13 +39,26 @@ const GLSL: [&str; 5] = [
     include_str!("finish.frag"),
 ];
 
+fn model() -> Mesh {
+    let mut m = Mesh::new();
+    #[cfg(all(feature = "christmas", not(feature = "ice")))]
+    christmas::model(&mut m);
+    #[cfg(all(feature = "spring", not(feature = "courtyard")))]
+    spring::model(&mut m);
+    #[cfg(feature = "ice")]
+    ice::model(&mut m);
+    #[cfg(feature = "courtyard")]
+    {
+        courtyard::model(&mut m);
+        couplets::model(&mut m);
+        friends::model(&mut m);
+    }
+    m
+}
+
 #[no_mangle]
 pub extern "C" fn init() -> usize {
-    let mut m = Mesh::new();
-    #[cfg(feature = "christmas")]
-    christmas::model(&mut m);
-    #[cfg(feature = "spring")]
-    spring::model(&mut m);
+    let m = model();
     let mut light = Vec::new();
     let mut solids = Vec::with_capacity(m.indices.len());
     let mut moving = Vec::new();
@@ -73,7 +94,7 @@ pub extern "C" fn init() -> usize {
 #[no_mangle]
 pub extern "C" fn frame(seconds: f32, aspect: f32, dinner: bool, count: usize, stacked: bool) {
     let t = seconds.rem_euclid(180.);
-    #[cfg(feature = "spring")]
+    #[cfg(all(feature = "spring", not(feature = "courtyard")))]
     let phase = t * TAU / 180.;
     let choir = if SPRING {
         pulse(t, 54., 11.) + pulse(t, 138., 9.)
@@ -96,8 +117,15 @@ pub extern "C" fn frame(seconds: f32, aspect: f32, dinner: bool, count: usize, s
     };
     let yaw = if dinner { 0.0 } else { 0.013 };
     unsafe {
-        camera(scale, x, y, yaw, choir, t, SPRING as u8 as f32);
-        #[cfg(feature = "spring")]
+        let scene = if cfg!(feature = "ice") {
+            2.
+        } else if cfg!(feature = "courtyard") {
+            3.
+        } else {
+            SPRING as u8 as f32
+        };
+        camera(scale, x, y, yaw, choir, t, scene);
+        #[cfg(all(feature = "spring", not(feature = "courtyard")))]
         {
             let rig = spring::spine(phase);
             pose(rig.as_ptr(), rig.len());
@@ -117,11 +145,7 @@ mod tests {
     use super::*;
     #[test]
     fn finite_geometry() {
-        let mut m = Mesh::new();
-        #[cfg(feature = "christmas")]
-        christmas::model(&mut m);
-        #[cfg(feature = "spring")]
-        spring::model(&mut m);
+        let m = model();
         assert!(m.vertices.len() > 15000);
         assert!(m.indices.iter().all(|&i| (i as usize) < m.vertices.len()));
         for a in &m.vertices {

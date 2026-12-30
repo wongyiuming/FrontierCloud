@@ -11,7 +11,7 @@ float noise(vec2 p){
 void main(){
     vec2 uv=(st*2.-1.-camera.yz)*vec2(camera.w,1.)/camera.x;
     float phase=clock.x*(6.2831853/180.);
-    float edge=clock.z>.5?-.84:-10.;
+    float edge=clock.z==1.?-.84:-10.;
     vec2 source=st;
     float y=max(0.,edge-uv.y);
     float wave=0.;
@@ -35,7 +35,7 @@ void main(){
     }
     vec2 lens=st-vec2(.5);
     scene*=max(.57,1.05-dot(lens,lens)*.87);
-    if(clock.z>.5) scene+=clock.y*vec3(.093,.047,.026)*exp(-.39*length(uv-vec2(.65,.14)));
+    if(clock.z==1. || clock.z==3.) scene+=clock.y*vec3(.093,.047,.026)*exp(-.39*length(uv-vec2(.65,.14)));
     scene=scene/(.943+.19*scene);
     scene=pow(max(scene,vec3(0.)),vec3(1.09,1.09,1.04));
     frag=vec4(scene+.007*(noise(gl_FragCoord.xy)-.5),1.);
