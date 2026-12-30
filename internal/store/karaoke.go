@@ -22,8 +22,9 @@ type KaraokeUser struct {
 	Used         int64  `json:"used_bytes"`
 	CreatedAt    int64  `json:"created_at"`
 	UpdatedAt    int64  `json:"-"`
-	// Session resolution pins the credential version for later owner writes.
-	SessionEpoch int64 `json:"-"`
+	// Session resolution pins both the credential version and proof for later owner writes.
+	SessionEpoch int64  `json:"-"`
+	SessionProof string `json:"-"`
 }
 
 // AuthState is versioned independently of recording and account lifecycle state.
@@ -32,6 +33,19 @@ type AuthState struct {
 	Revision, Epoch, LastStep, LastLogin, PasswordChanged, Failures, FailedAt, LockedUntil, GrantUntil int64
 	Factor                                                                                             string
 	Seed, Codes, GrantDigest                                                                           string `json:"-"`
+}
+
+// SessionProof identifies the only proof a completed login can use in this state.
+func (v AuthState) SessionProof() string {
+	if v.LastLogin > 0 {
+		switch v.Factor {
+		case "bound":
+			return "totp"
+		case "password":
+			return "password"
+		}
+	}
+	return ""
 }
 
 type AccountEvent struct {
@@ -49,6 +63,11 @@ type KaraokeAudit struct {
 	Detail                                         map[string]any
 }
 type RegistrationCounts struct{ Failures, Successes int }
+type RegistrationPolicy struct {
+	Require2FA bool  `json:"require_2fa"`
+	Revision   int64 `json:"revision"`
+}
+
 type UserPage struct {
 	Items              []KaraokeUser
 	Page, Pages, Total int
@@ -62,6 +81,8 @@ type KaraokeRepository interface {
 	UserByID(context.Context, string) (*KaraokeUser, error)
 	UserByName(context.Context, string) (*KaraokeUser, error)
 	RegistrationCounts(context.Context, string, string) (RegistrationCounts, error)
+	RegistrationPolicy(context.Context) (RegistrationPolicy, error)
+	SetRegistrationPolicy(context.Context, RegistrationPolicy, KaraokeAudit) (RegistrationPolicy, error)
 	RegisterUser(context.Context, KaraokeUser, string, string, KaraokeAudit) error
 	RegistrationFailure(context.Context, string, string, KaraokeAudit) error
 	AccountAudit(context.Context, KaraokeAudit) error

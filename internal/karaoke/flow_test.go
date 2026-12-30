@@ -125,8 +125,8 @@ func (a *authFixture) start() *Flow {
 func (a *authFixture) login() *Flow {
 	a.t.Helper()
 	f := a.start()
-	if err := a.Login(a.t.Context(), f, a.user.Username, a.password, "", "", a.info); err != nil {
-		a.t.Fatal(err)
+	if session, err := a.Login(a.t.Context(), f, a.user.Username, a.password, "", "", a.info); err != nil || session != (Session{}) {
+		a.t.Fatal("expected a challenge without a session", err)
 	}
 	return f
 }
@@ -328,7 +328,7 @@ func TestPublicRecoveryRequiresTwoProofsRotatesAndNeverSignsIn(t *testing.T) {
 	if err = a.Reset(ctx, reset, password, password, a.info); err == nil {
 		t.Fatal("reset challenge reused")
 	}
-	if err = a.Login(ctx, a.start(), a.user.Username, a.password, "", "", a.info); err == nil {
+	if _, err = a.Login(ctx, a.start(), a.user.Username, a.password, "", "", a.info); err == nil {
 		t.Fatal("old password accepted")
 	}
 	a.password = password
@@ -348,7 +348,7 @@ func TestPublicAssistedRecoveryBanLockAndLostKey(t *testing.T) {
 		}
 	}
 	var rejection *Error
-	if err := a.Login(ctx, a.start(), a.user.Username, a.password, "", "", a.info); !errors.As(err, &rejection) || rejection.Status != 429 || rejection.RetryAfter <= 0 {
+	if _, err := a.Login(ctx, a.start(), a.user.Username, a.password, "", "", a.info); !errors.As(err, &rejection) || rejection.Status != 429 || rejection.RetryAfter <= 0 {
 		t.Fatal("reopening bypassed cooldown", err)
 	}
 	if err := a.MutateUser(ctx, a.user.ID, "ban", 0, a.info, "fixture-operator"); err != nil {
@@ -458,7 +458,7 @@ func TestPublicIndependentAccountsAtOneAddress(t *testing.T) {
 	}
 	// Registration exhaustion must not affect other accounts signing in.
 	second := a.start()
-	if err := a.Login(ctx, second, "second_account", a.password, "", "", a.info); err != nil {
+	if _, err := a.Login(ctx, second, "second_account", a.password, "", "", a.info); err != nil {
 		t.Fatal("existing account locked by the gateway quota", err)
 	}
 	_, session := a.enroll(second)
@@ -477,7 +477,7 @@ func TestPublicSyntheticBackupAndSerialization(t *testing.T) {
 		t.Fatal("missing current user", err)
 	}
 	body, err := json.Marshal(user)
-	if err != nil || bytes.Contains(body, []byte(a.user.PasswordHash)) || bytes.Contains(body, []byte("SessionEpoch")) {
+	if err != nil || bytes.Contains(body, []byte(a.user.PasswordHash)) || bytes.Contains(body, []byte("SessionEpoch")) || bytes.Contains(body, []byte("SessionProof")) {
 		t.Fatal("private account fields in user representation", err)
 	}
 	file := filepath.Join(t.TempDir(), "copy.db")
@@ -500,12 +500,74 @@ func TestPublicSyntheticBackupAndSerialization(t *testing.T) {
 	}
 }
 
+func TestPasswordSessionProofAndRevocation(t *testing.T) {
+	a := newAuthFixture(t)
+	ctx := t.Context()
+	if _, err := a.repo.SetRegistrationPolicy(ctx, store.RegistrationPolicy{Require2FA: false}, store.KaraokeAudit{}); err != nil {
+		t.Fatal(err)
+	}
+	user := a.user
+	user.ID = hash(rand.Text())[:32]
+	user.Username, user.NameKey = "pw"+user.ID[:14], "pw"+user.ID[:14]
+	if err := a.repo.RegisterUser(ctx, user, a.info.IP, registrationDay(), store.KaraokeAudit{}); err != nil {
+		t.Fatal(err)
+	}
+	f := a.start()
+	login := func() (Session, error) {
+		return a.Login(ctx, f, user.Username, a.password, "", "", a.info)
+	}
+	session, err := login()
+	if err != nil || session.Token == "" || session.CSRF == "" {
+		t.Fatal("password login did not create a session", err)
+	}
+	if next, err := login(); err == nil || next != (Session{}) {
+		t.Fatal("consumed login flow reused")
+	}
+	current, err := a.CurrentUser(ctx, session.Token, session.CSRF, session.CSRF, true, false)
+	if err != nil || current == nil || current.ID != user.ID || current.SessionProof != "password" {
+		t.Fatal("wrong password session identity", err)
+	}
+	if _, err := a.CurrentUser(ctx, session.Token, session.CSRF, "", true, false); err == nil {
+		t.Fatal("missing CSRF accepted")
+	}
+	key := SessionPrefix + hash(session.Token)
+	fp := CredentialFingerprint(user.PasswordHash, current.SessionEpoch)
+	check := func(proof string, want bool) {
+		t.Helper()
+		valid, err := a.cache.UseSession(ctx, key, user.ID, session.CSRF, fp, proof)
+		if err != nil || valid != want {
+			t.Fatal("incorrect cached session validity", err)
+		}
+	}
+	check("password", true)
+	check("totp", false)
+	for _, proof := range []string{"totp", "invalid", "", "password"} {
+		if err := a.cache.client.HSet(ctx, key, "mfa", proof).Err(); err != nil {
+			t.Fatal(err)
+		}
+		a.active(session.Token, proof == "password")
+		check("password", proof == "password")
+		if proof == "invalid" || proof == "" {
+			check(proof, false)
+		}
+	}
+	if err := a.cache.RevokeUser(ctx, user.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("password", false)
+	a.active(session.Token, false)
+}
+
 func TestPublicExpiryMissingProofAndCacheOutage(t *testing.T) {
 	a := newAuthFixture(t)
 	ctx := t.Context()
 	_, bound := a.enroll(a.login())
 	token := bound.Session.Token
 	key := SessionPrefix + hash(token)
+	if err := a.cache.client.HSet(ctx, key, "mfa", "password").Err(); err != nil {
+		t.Fatal(err)
+	}
+	a.active(token, false)
 	if err := a.cache.client.HDel(ctx, key, "mfa").Err(); err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +584,7 @@ func TestPublicExpiryMissingProofAndCacheOutage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = a.Login(ctx, flow, a.user.Username, a.password, "", "", a.info); err != nil {
+	if _, err = a.Login(ctx, flow, a.user.Username, a.password, "", "", a.info); err != nil {
 		t.Fatal(err)
 	}
 	if err = a.cache.client.Expire(ctx, flow.key, 0).Err(); err != nil {
@@ -534,7 +596,7 @@ func TestPublicExpiryMissingProofAndCacheOutage(t *testing.T) {
 	if _, err := a.db.Database().Exec("UPDATE public_auth SET seed='',factor='unbound' WHERE user_id=?", a.user.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err = a.Login(ctx, a.start(), a.user.Username, a.password, "", "", a.info); err == nil {
+	if _, err = a.Login(ctx, a.start(), a.user.Username, a.password, "", "", a.info); err == nil {
 		t.Fatal("degraded to first enrollment")
 	}
 	a.cache.client.Close()
@@ -685,7 +747,7 @@ func TestPublicFlowResetRacesOldPassword(t *testing.T) {
 	if err != nil || logins != 1 {
 		t.Fatal("failed login recorded as successful", logins, err)
 	}
-	if err = a.Login(ctx, a.start(), a.user.Username, a.password, "", "", a.info); err == nil {
+	if _, err = a.Login(ctx, a.start(), a.user.Username, a.password, "", "", a.info); err == nil {
 		t.Fatal("old password remained valid")
 	}
 	a.password = password

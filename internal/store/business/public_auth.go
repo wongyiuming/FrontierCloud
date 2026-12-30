@@ -10,15 +10,46 @@ import (
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
 )
 
-func (r *Repository) AuthState(ctx context.Context, id string) (v store.AuthState, err error) {
-	err = r.db.QueryRowContext(ctx, "SELECT revision,epoch,factor,seed,last_step,codes,grant_digest,grant_until,last_login,password_changed,failures,failed_at,locked_until FROM public_auth WHERE user_id=?", id).
-		Scan(&v.Revision, &v.Epoch, &v.Factor, &v.Seed, &v.LastStep, &v.Codes, &v.GrantDigest, &v.GrantUntil, &v.LastLogin, &v.PasswordChanged, &v.Failures, &v.FailedAt, &v.LockedUntil)
-		// Never treat a damaged or partially restored binding as permission to enroll.
-	inconsistent := v.Factor == "unbound" && (v.LastLogin != 0 || v.LastStep != 0 || v.Codes != "[]" || v.GrantDigest != "" || v.GrantUntil != 0)
-	if err == nil && (inconsistent || v.Epoch < 1 || v.Revision < 1 || (v.Factor == "unbound") != (v.Seed == "") || !json.Valid([]byte(v.Codes))) {
-		err = errors.New("invalid public account authentication state")
+const authColumns = `a.revision,a.epoch,a.factor,a.seed,a.last_step,a.codes,a.grant_digest,a.grant_until,
+	a.last_login,a.password_changed,a.failures,a.failed_at,a.locked_until,
+	EXISTS(SELECT 1 FROM password_accounts p WHERE p.user_id=a.user_id)`
+
+func validAuthState(v store.AuthState) bool {
+	if v.Revision < 1 || v.Epoch < 1 || v.LastLogin < 0 {
+		return false
 	}
-	return
+	switch v.Factor {
+	case "password", "unbound":
+		return (v.Factor == "password" || v.LastLogin == 0) && v.Seed == "" && v.LastStep == 0 &&
+			v.Codes == "[]" && v.GrantDigest == "" && v.GrantUntil == 0
+	case "bound", "recovering":
+		return v.Seed != "" && json.Valid([]byte(v.Codes))
+	}
+	return false
+}
+
+func scanAuthState(row rowScanner, leading ...any) (store.AuthState, error) {
+	var v store.AuthState
+	var eligible bool
+	err := row.Scan(append(leading, &v.Revision, &v.Epoch, &v.Factor, &v.Seed, &v.LastStep, &v.Codes, &v.GrantDigest, &v.GrantUntil,
+		&v.LastLogin, &v.PasswordChanged, &v.Failures, &v.FailedAt, &v.LockedUntil, &eligible)...)
+	if err != nil {
+		return v, err
+	}
+	// Never infer eligibility from an empty or partially restored binding.
+	if eligible && v.Factor == "unbound" {
+		v.Factor = "password"
+	} else if eligible || v.Factor == "password" {
+		return store.AuthState{}, errors.New("invalid public account enrollment")
+	}
+	if !validAuthState(v) {
+		return store.AuthState{}, errors.New("invalid public account authentication state")
+	}
+	return v, nil
+}
+
+func (r *Repository) AuthState(ctx context.Context, id string) (store.AuthState, error) {
+	return scanAuthState(r.db.QueryRowContext(ctx, "SELECT "+authColumns+" FROM public_auth a WHERE a.user_id=?", id))
 }
 
 func (r *Repository) HasFactors(ctx context.Context) (bool, error) {
@@ -35,18 +66,42 @@ func (r *Repository) UpdateAuth(ctx context.Context, user store.KaraokeUser, v s
 		if err := r.identityAuthority(ctx, q); err != nil {
 			return err
 		}
-		current, err := scanUser(q.QueryRowContext(ctx, "SELECT "+userColumns+" FROM karaoke_users WHERE user_id=?"+r.lock(), user.ID))
+		var status, hash string
+		current, err := scanAuthState(q.QueryRowContext(ctx, `SELECT u.status,u.password_hash,`+authColumns+`
+			FROM karaoke_users u JOIN public_auth a ON a.user_id=u.user_id WHERE u.user_id=?`+r.lock(), user.ID), &status, &hash)
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.ErrUserMissing
 		}
 		if err != nil {
 			return err
 		}
-		if current.Status != user.Status || current.PasswordHash != user.PasswordHash || (current.Status != "active" && !(current.Status == "banned" && audit.Action == "admin-user-unlock")) {
+		if status != user.Status || hash != user.PasswordHash || (status != "active" && !(status == "banned" && audit.Action == "admin-user-unlock")) {
 			return store.ErrAccountConflict
 		}
+		if !validAuthState(v) || v.Epoch < current.Epoch || v.Revision != current.Revision {
+			return store.ErrAccountConflict
+		}
+		// Only registration can grant password access. Enrollment consumes
+		// the grant and invalidates every session that depended on it.
+		if v.Factor != current.Factor {
+			if v.Factor == "password" || v.Factor == "unbound" {
+				return store.ErrAccountConflict
+			}
+			if current.Factor == "password" {
+				if v.Factor != "bound" || v.Epoch == current.Epoch {
+					return store.ErrAccountConflict
+				}
+				if _, err := q.ExecContext(ctx, "DELETE FROM password_accounts WHERE user_id=?", user.ID); err != nil {
+					return err
+				}
+			}
+		}
+		factor := v.Factor
+		if factor == "password" {
+			factor = "unbound"
+		}
 		change, err := q.ExecContext(ctx, "UPDATE public_auth SET revision=revision+1,epoch=?,factor=?,seed=?,last_step=?,codes=?,grant_digest=?,grant_until=?,last_login=?,password_changed=?,failures=?,failed_at=?,locked_until=? WHERE user_id=? AND revision=?",
-			v.Epoch, v.Factor, v.Seed, v.LastStep, v.Codes, v.GrantDigest, v.GrantUntil, v.LastLogin, v.PasswordChanged, v.Failures, v.FailedAt, v.LockedUntil, user.ID, v.Revision)
+			v.Epoch, factor, v.Seed, v.LastStep, v.Codes, v.GrantDigest, v.GrantUntil, v.LastLogin, v.PasswordChanged, v.Failures, v.FailedAt, v.LockedUntil, user.ID, v.Revision)
 		if err != nil {
 			return err
 		}

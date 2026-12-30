@@ -169,6 +169,12 @@ func (r *Repository) RegisterUser(ctx context.Context, v store.KaraokeUser, ip, 
 		if _, err := q.ExecContext(ctx, "INSERT INTO public_auth(user_id,password_changed) VALUES (?,?)", v.ID, now); err != nil {
 			return err
 		}
+		// Pin eligibility at registration. The absence of a policy or grant always
+		// leaves enrollment mandatory, including for accounts from older copies.
+		if _, err := q.ExecContext(ctx, `INSERT INTO password_accounts(user_id)
+			SELECT ? FROM registration_policy WHERE id=1 AND require_2fa=0`, v.ID); err != nil {
+			return err
+		}
 		if _, err := q.ExecContext(ctx, "UPDATE karaoke_registration_daily SET success_count=success_count+1,updated_at=? WHERE client_ip=? AND day_key=?", now, ip, day); err != nil {
 			return err
 		}

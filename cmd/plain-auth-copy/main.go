@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/schema"
@@ -24,13 +25,18 @@ import (
 func main() {
 	args := os.Args[1:]
 	copyDB, target := copyPlain, 17
-	if len(args) > 0 && args[0] == "-progress" {
-		args = args[1:]
-		copyDB, target = copyProgress, 18
+	if len(args) > 0 {
+		switch args[0] {
+		case "-progress":
+			args, copyDB, target = args[1:], copyProgress, 18
+		case "-registration-policy":
+			args, copyDB, target = args[1:], copyRegistrationPolicy, 19
+		}
 	}
 	if len(args) != 2 {
 		fmt.Fprintln(os.Stderr, "Usage: plain-auth-copy STOPPED_PLAIN_16_DB NEW_PLAIN_17_DB")
 		fmt.Fprintln(os.Stderr, "       plain-auth-copy -progress STOPPED_PLAIN_17_DB NEW_PLAIN_18_DB")
+		fmt.Fprintln(os.Stderr, "       plain-auth-copy -registration-policy STOPPED_PLAIN_18_DB NEW_PLAIN_19_DB")
 		os.Exit(2)
 	}
 	if err := copyDB(context.Background(), args[0], args[1]); err != nil {
@@ -55,6 +61,10 @@ func copyPlain(ctx context.Context, src, dst string) error {
 
 func copyProgress(ctx context.Context, src, dst string) error {
 	return copyStopped(ctx, src, dst, 17)
+}
+
+func copyRegistrationPolicy(ctx context.Context, src, dst string) error {
+	return copyStopped(ctx, src, dst, 18)
 }
 
 func copyStopped(ctx context.Context, src, dst string, generation int) error {
@@ -145,10 +155,10 @@ func copyStopped(ctx context.Context, src, dst string, generation int) error {
 }
 
 // Hash all original tables in deterministic order after exact schema
-// verification. Only the generation marker and the new table can change.
+// verification. Only the generation marker and the newly added tables can change.
 // Never print the row values or their digest.
-func businessDigest(ctx context.Context, db *sql.DB, newTable string) ([]byte, error) {
-	tables, err := db.QueryContext(ctx, "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT IN ('frontiercloud_schema', ?) ORDER BY name", newTable)
+func businessDigest(ctx context.Context, db *sql.DB, newTables []string) ([]byte, error) {
+	tables, err := db.QueryContext(ctx, "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name <> 'frontiercloud_schema' ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
@@ -158,6 +168,9 @@ func businessDigest(ctx context.Context, db *sql.DB, newTable string) ([]byte, e
 		var table string
 		if err := tables.Scan(&table); err != nil {
 			return nil, err
+		}
+		if slices.Contains(newTables, table) {
+			continue
 		}
 		queries = append(queries, `SELECT rowid,* FROM "`+strings.ReplaceAll(table, `"`, `""`)+`" ORDER BY rowid`)
 	}
@@ -220,11 +233,18 @@ func convert(ctx context.Context, path string, generation int) error {
 	if err := verifyCopy(ctx, db, generation); err != nil {
 		return err
 	}
-	table := "public_auth"
-	if generation == 17 {
-		table = "music_progress"
+	var additions []string
+	switch generation {
+	case 16:
+		additions = []string{"public_auth"}
+	case 17:
+		additions = []string{"music_progress"}
+	case 18:
+		additions = []string{"registration_policy", "password_accounts"}
+	default:
+		return fmt.Errorf("unsupported source generation %d", generation)
 	}
-	before, err := businessDigest(ctx, db, table)
+	before, err := businessDigest(ctx, db, additions)
 	if err != nil {
 		return err
 	}
@@ -232,17 +252,26 @@ func convert(ctx context.Context, path string, generation int) error {
 	if err != nil {
 		return err
 	}
-	if len(statements) == 0 || !strings.HasPrefix(statements[len(statements)-1], "CREATE TABLE IF NOT EXISTS "+table+" (") {
+	previous, err := migrations.SQLiteSnapshot(generation)
+	if err != nil {
+		return err
+	}
+	if len(statements) != len(previous)+len(additions) {
 		return errors.New("unexpected snapshot layout")
 	}
-	ddl := statements[len(statements)-1]
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, strings.Replace(ddl, " IF NOT EXISTS", "", 1)); err != nil {
-		return err
+	for i, table := range additions {
+		ddl := statements[len(previous)+i]
+		if !strings.HasPrefix(ddl, "CREATE TABLE IF NOT EXISTS "+table+" (") {
+			return errors.New("unexpected snapshot layout")
+		}
+		if _, err = tx.ExecContext(ctx, strings.Replace(ddl, " IF NOT EXISTS", "", 1)); err != nil {
+			return err
+		}
 	}
 	if generation == 16 {
 		if _, err = tx.ExecContext(ctx, "INSERT INTO public_auth(user_id) SELECT user_id FROM karaoke_users"); err != nil {
@@ -258,7 +287,7 @@ func convert(ctx context.Context, path string, generation int) error {
 	if err = verifyCopy(ctx, db, generation+1); err != nil {
 		return err
 	}
-	after, err := businessDigest(ctx, db, table)
+	after, err := businessDigest(ctx, db, additions)
 	if err != nil {
 		return err
 	}
@@ -270,8 +299,12 @@ func convert(ctx context.Context, path string, generation int) error {
 		if err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM karaoke_users LEFT JOIN public_auth USING(user_id) WHERE public_auth.user_id IS NULL OR factor<>'unbound' OR password_changed<>0 OR last_login<>0").Scan(&count); err != nil || count != 0 {
 			return errors.New("initial authentication state mismatch")
 		}
-	} else if err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_progress").Scan(&count); err != nil || count != 0 {
-		return errors.New("initial progress table must be empty")
+	} else {
+		for _, table := range additions {
+			if err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table).Scan(&count); err != nil || count != 0 {
+				return fmt.Errorf("initial %s table must be empty", table)
+			}
+		}
 	}
 	return db.Close()
 }

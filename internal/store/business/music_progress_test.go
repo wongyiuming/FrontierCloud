@@ -35,6 +35,7 @@ func progressUser(t testing.TB, db *sqlite.Store, id, name string) store.Karaoke
 		t.Fatal(err)
 	}
 	current.SessionEpoch = auth.Epoch
+	current.SessionProof = "totp"
 	return *current
 }
 

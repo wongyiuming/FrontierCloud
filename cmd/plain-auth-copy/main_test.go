@@ -168,11 +168,17 @@ func TestStoppedCopyProgressAndRollback(t *testing.T) {
 	if err := copyProgress(ctx, src, dst); err != nil {
 		t.Fatal(err)
 	}
-	candidate, err := sqlite.OpenExisting(ctx, dst)
+	candidate, err := sql.Open("sqlite", dst)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer candidate.Close()
+	if err := schema.VerifySQLiteSnapshot(ctx, candidate, 18); err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.VerifyPreparedSQLiteRuntime(ctx, candidate); err == nil {
+		t.Fatal("generation 18 admitted by current runtime")
+	}
 	for _, query := range []string{
 		"SELECT generation=18 FROM frontiercloud_schema",
 		"SELECT COUNT(*)=0 FROM music_progress",
@@ -184,7 +190,7 @@ func TestStoppedCopyProgressAndRollback(t *testing.T) {
 		"SELECT node_id='s' AND role='Master' AND private_key='fixture' FROM node_identity",
 	} {
 		var ok bool
-		if err = candidate.Database().QueryRow(query).Scan(&ok); err != nil || !ok {
+		if err = candidate.QueryRow(query).Scan(&ok); err != nil || !ok {
 			t.Fatalf("generation 18 copy did not preserve the fixture: %v", err)
 		}
 	}
@@ -214,6 +220,76 @@ func TestStoppedCopyProgressAndRollback(t *testing.T) {
 	}
 	if after, err := os.ReadFile(src); err != nil || !bytes.Equal(original, after) {
 		t.Fatal("stopped generation 17 source changed", err)
+	}
+}
+
+func TestStoppedCopyRegistrationPolicy(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "18.db"), filepath.Join(dir, "19.db")
+	definitions, err := migrations.SQLiteSnapshot(18)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pin the published pre-release snapshot independently of the converter.
+	const prior = "42b86264436f2e67e854fadef0e53e7864d6765c28dff25596e109f0ddad42d7"
+	if len(definitions) != 83 || fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(definitions, "\n")))) != prior {
+		t.Fatal("fixture differs from the published generation 18 schema")
+	}
+	db, err := sql.Open("sqlite", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, ddl := range definitions {
+		if _, err := db.Exec(ddl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, stmt := range []string{
+		"INSERT INTO frontiercloud_schema VALUES(1,18,100)",
+		"INSERT INTO karaoke_users VALUES('a','Demo','demo','fixture','active',2000,12,17,18),('b','Other','other','legacy','active',700,0,17,18)",
+		"INSERT INTO public_auth(user_id,revision,epoch,factor,seed,last_step,codes,last_login) VALUES('a',7,4,'bound','sealed',93,'[\"digest\"]',99)",
+		"INSERT INTO public_auth(user_id) VALUES('b')",
+		"INSERT INTO music_progress VALUES('a',hex(zeroblob(32)),hex(zeroblob(32)),'music/demo.mp3',137420,275000,'paused',hex(zeroblob(32)),3,5,17,12345)",
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = copyRegistrationPolicy(ctx, src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if copyRegistrationPolicy(ctx, src, dst) == nil || copyRegistrationPolicy(ctx, dst, filepath.Join(dir, "again.db")) == nil {
+		t.Fatal("existing output or already converted copy admitted")
+	}
+	if after, err := os.ReadFile(src); err != nil || !bytes.Equal(original, after) {
+		t.Fatal("stopped generation 18 source changed", err)
+	}
+	candidate, err := sqlite.OpenExisting(ctx, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer candidate.Close()
+	for _, query := range []string{
+		"SELECT generation=19 AND created_at=100 FROM frontiercloud_schema",
+		"SELECT COUNT(*)=0 FROM registration_policy",
+		"SELECT COUNT(*)=0 FROM password_accounts",
+		"SELECT revision=7 AND epoch=4 AND factor='bound' AND seed='sealed' AND last_step=93 AND codes='[\"digest\"]' AND last_login=99 FROM public_auth WHERE user_id='a'",
+		"SELECT factor='unbound' AND last_login=0 FROM public_auth WHERE user_id='b'",
+		"SELECT position_ms=137420 AND duration_ms=275000 AND state='paused' AND generation=3 AND sequence=5 AND revision=17 FROM music_progress WHERE user_id='a'",
+	} {
+		var ok bool
+		if err := candidate.Database().QueryRow(query).Scan(&ok); err != nil || !ok {
+			t.Fatalf("generation 19 copy did not preserve the fixture: %v", err)
+		}
 	}
 }
 
@@ -282,7 +358,11 @@ func TestStoppedCopyFollowerAndInvalidSources(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			copy, err := sqlite.OpenExisting(ctx, dst)
+			current := filepath.Join(dir, "19.db")
+			if err := copyRegistrationPolicy(ctx, dst, current); err != nil {
+				t.Fatal(err)
+			}
+			copy, err := sqlite.OpenExisting(ctx, current)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -309,7 +389,8 @@ func TestPlain16ExistingUserEnrollmentAndOfflineRollbackRealRedis(t *testing.T) 
 
 	ctx := t.Context()
 	dir := t.TempDir()
-	src, intermediate, dst := filepath.Join(dir, "plain16.db"), filepath.Join(dir, "plain17.db"), filepath.Join(dir, "plain18.db")
+	src, auth := filepath.Join(dir, "plain16.db"), filepath.Join(dir, "plain17.db")
+	progress, dst := filepath.Join(dir, "plain18.db"), filepath.Join(dir, "plain19.db")
 	legacy := newPlain16(t, src)
 	if _, err = legacy.Exec("INSERT INTO node_identity VALUES(1,?,'Master','https://master.test','fixture',100)", strings.Repeat("a", 32)); err != nil {
 		t.Fatal(err)
@@ -334,10 +415,13 @@ func TestPlain16ExistingUserEnrollmentAndOfflineRollbackRealRedis(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = copyPlain(ctx, src, intermediate); err != nil {
+	if err = copyPlain(ctx, src, auth); err != nil {
 		t.Fatal(err)
 	}
-	if err = copyProgress(ctx, intermediate, dst); err != nil {
+	if err = copyProgress(ctx, auth, progress); err != nil {
+		t.Fatal(err)
+	}
+	if err = copyRegistrationPolicy(ctx, progress, dst); err != nil {
 		t.Fatal(err)
 	}
 
@@ -355,7 +439,7 @@ func TestPlain16ExistingUserEnrollmentAndOfflineRollbackRealRedis(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = service.Login(ctx, flow, name, password, "", "", info); err != nil || flow.Step != step {
+		if _, err = service.Login(ctx, flow, name, password, "", "", info); err != nil || flow.Step != step {
 			t.Fatal("legacy password did not reach expected step", step, err)
 		}
 		if current, err := service.CurrentUser(ctx, preSession, "", "", false, true); err != nil || current != nil {

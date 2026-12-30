@@ -23,9 +23,9 @@ type Cache interface {
 	TakeCaptcha(context.Context, string, string) (string, error)
 	Counter(context.Context, string) (int64, error)
 	ReserveLogin(context.Context, string, bool) (int64, error)
-	SaveSession(context.Context, string, string, string, string) error
+	SaveSession(context.Context, string, string, string, string, string) error
 	Session(context.Context, string) (map[string]string, error)
-	UseSession(context.Context, string, string, string, string) (bool, error)
+	UseSession(context.Context, string, string, string, string, string) (bool, error)
 	Delete(context.Context, string) error
 	RevokeUser(context.Context, string) error
 }
@@ -54,10 +54,20 @@ return 1`)
 // do not create keys or extend the fixed window, even with rotating usernames.
 var requestReserve = redis.NewScript(`for i,k in ipairs(KEYS) do if tonumber(redis.call('GET',k) or '0')>=tonumber(ARGV[i]) then return 0 end end; for i,k in ipairs(KEYS) do local n=redis.call('INCR',k); if n==1 then redis.call('EXPIRE',k,60) end end; return 1`)
 var loginReserve = redis.NewScript(`local n=tonumber(redis.call('GET',KEYS[1]) or '0'); if n>=3 and ARGV[1]~='1' then return -1 end; n=redis.call('INCR',KEYS[1]); redis.call('EXPIRE',KEYS[1],86400); return n`)
-var sessionSave = redis.NewScript(`if redis.call('EXISTS',KEYS[1])~=0 then return 0 end; local g=redis.call('GET',KEYS[2]) or '0'; redis.call('HSET',KEYS[1],'user_id',ARGV[1],'csrf',ARGV[2],'password_fp',ARGV[3],'generation',g,'mfa','totp'); redis.call('EXPIRE',KEYS[1],ARGV[4]); return 1`)
-var sessionUse = redis.NewScript(`local ttl=redis.call('TTL',KEYS[1])
-if ttl<0 or ttl>tonumber(ARGV[4]) then return 0 end
-local g=redis.call('GET',KEYS[2]) or '0'; if redis.call('HGET',KEYS[1],'mfa')~='totp' or redis.call('HGET',KEYS[1],'user_id')~=ARGV[1] or redis.call('HGET',KEYS[1],'csrf')~=ARGV[2] or redis.call('HGET',KEYS[1],'password_fp')~=ARGV[3] or redis.call('HGET',KEYS[1],'generation')~=g then return 0 end; return 1`)
+var sessionSave = redis.NewScript(`if ARGV[4] ~= 'totp' and ARGV[4] ~= 'password' then return 0 end
+if redis.call('EXISTS',KEYS[1]) ~= 0 then return 0 end
+local g=redis.call('GET',KEYS[2]) or '0'
+redis.call('HSET',KEYS[1],'user_id',ARGV[1],'csrf',ARGV[2],'password_fp',ARGV[3],'generation',g,'mfa',ARGV[4])
+redis.call('EXPIRE',KEYS[1],ARGV[5])
+return 1`)
+var sessionUse = redis.NewScript(`if ARGV[4] ~= 'totp' and ARGV[4] ~= 'password' then return 0 end
+local ttl=redis.call('TTL',KEYS[1])
+if ttl<0 or ttl>tonumber(ARGV[5]) then return 0 end
+local g=redis.call('GET',KEYS[2]) or '0'
+if redis.call('HGET',KEYS[1],'mfa') ~= ARGV[4] or redis.call('HGET',KEYS[1],'user_id') ~= ARGV[1]
+    or redis.call('HGET',KEYS[1],'csrf') ~= ARGV[2] or redis.call('HGET',KEYS[1],'password_fp') ~= ARGV[3]
+    or redis.call('HGET',KEYS[1],'generation') ~= g then return 0 end
+return 1`)
 
 func userGeneration(id string) string { return "karaoke:user-generation:" + id }
 func cacheContext(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -146,12 +156,12 @@ func (c *RedisCache) ReserveLogin(ctx context.Context, key string, captcha bool)
 	}
 	return loginReserve.Run(ctx, c.client, []string{key}, verified).Int64()
 }
-func (c *RedisCache) SaveSession(ctx context.Context, key, id, csrf, fp string) error {
+func (c *RedisCache) SaveSession(ctx context.Context, key, id, csrf, fp, proof string) error {
 	ctx, cancel := cacheContext(ctx)
 	defer cancel()
-	v, err := sessionSave.Run(ctx, c.client, []string{key, userGeneration(id)}, id, csrf, fp, SessionTTL).Int()
+	v, err := sessionSave.Run(ctx, c.client, []string{key, userGeneration(id)}, id, csrf, fp, proof, SessionTTL).Int()
 	if err == nil && v != 1 {
-		return errors.New("session identifier collision")
+		return errors.New("session not accepted")
 	}
 	return err
 }
@@ -160,10 +170,10 @@ func (c *RedisCache) Session(ctx context.Context, key string) (map[string]string
 	defer cancel()
 	return c.client.HGetAll(ctx, key).Result()
 }
-func (c *RedisCache) UseSession(ctx context.Context, key, id, csrf, fp string) (bool, error) {
+func (c *RedisCache) UseSession(ctx context.Context, key, id, csrf, fp, proof string) (bool, error) {
 	ctx, cancel := cacheContext(ctx)
 	defer cancel()
-	v, err := sessionUse.Run(ctx, c.client, []string{key, userGeneration(id)}, id, csrf, fp, SessionTTL).Int()
+	v, err := sessionUse.Run(ctx, c.client, []string{key, userGeneration(id)}, id, csrf, fp, proof, SessionTTL).Int()
 	return v == 1, err
 }
 func (c *RedisCache) Delete(ctx context.Context, key string) error {

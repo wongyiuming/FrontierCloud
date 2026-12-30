@@ -270,8 +270,14 @@ on public routes. A change of origin requires a separate sign-in. See the
 
 Start with `GET /api/v1/karaoke/account/flow`. Pre-session writes use
 the returned `csrf` in `X-Karaoke-CSRF`. If `X-Public-Flow-Expired: 1`
-is returned, fetch a fresh form and discard the old submission. A
-registration or password response alone cannot authorize media access.
+is returned, fetch a fresh form and discard the old submission.
+Registration never issues a business session. For an account eligible
+under the [registration policy](../../docs/public-authentication.md#registration-policy),
+a successful password login returns HTTP 200 with `step` equal to
+`complete` and an opaque `scope`. Only this completed login response may
+forward business session and CSRF cookies from `/api/v1/karaoke/account/login`.
+For `bind` and `verify` steps, complete the challenge at
+`/api/v1/karaoke/account/verify` first.
 
 For same-origin session writes, including `POST /api/v1/media/playback`,
 active playback diagnostics and recording changes, send the matching
@@ -334,6 +340,13 @@ HTTPS management origin. Authenticate at `POST /elevate` with the form field
 matching cookie value in `X-CSRF-Token` and send the management `Origin`.
 Use same-origin requests. A public ingress cannot perform Admin media transfers.
 The business node must be Master or Standalone.
+
+Only the Master can configure enrollment at registration. Read
+`GET /site/registration-policy` and send an explicit `require_2fa` Boolean
+and the returned integer `revision` to `POST /site/registration-policy`.
+The default is `true` at revision zero. Saving returns the updated policy
+with the next revision. A stale revision returns 409. Read back after any
+conflict or uncertain result. Only subsequent registrations use the change.
 
 Only the Master may change the portal setting. Read `GET /site/festival-renderer`
 and submit `enabled` with the current `revision` to `POST /site/festival-renderer`.

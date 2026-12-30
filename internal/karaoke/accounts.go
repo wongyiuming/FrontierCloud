@@ -91,7 +91,7 @@ func randomToken(size int) (string, error) {
 	return protocol.Encode(value), err
 }
 func hash(value string) string { h := sha256.Sum256([]byte(value)); return hex.EncodeToString(h[:]) }
-func (s *Service) createSession(ctx context.Context, user store.KaraokeUser, epoch int64) (Session, error) {
+func (s *Service) createSession(ctx context.Context, user store.KaraokeUser, epoch int64, proof string) (Session, error) {
 	if s.cache == nil {
 		return Session{}, unavailable()
 	}
@@ -103,7 +103,7 @@ func (s *Service) createSession(ctx context.Context, user store.KaraokeUser, epo
 	if err != nil {
 		return Session{}, err
 	}
-	if err := s.cache.SaveSession(ctx, SessionPrefix+hash(token), user.ID, csrf, CredentialFingerprint(user.PasswordHash, epoch)); err != nil {
+	if err := s.cache.SaveSession(ctx, SessionPrefix+hash(token), user.ID, csrf, CredentialFingerprint(user.PasswordHash, epoch), proof); err != nil {
 		return Session{}, unavailable()
 	}
 	return Session{token, csrf}, nil
@@ -231,16 +231,16 @@ func (s *Service) Register(ctx context.Context, flow *Flow, username, password, 
 	}
 	return nil
 }
-func (s *Service) Login(ctx context.Context, flow *Flow, username, password, challenge, captcha string, info RequestInfo) error {
+func (s *Service) Login(ctx context.Context, flow *Flow, username, password, challenge, captcha string, info RequestInfo) (Session, error) {
 	if err := s.RequireIdentityAuthority(ctx); err != nil {
-		return err
+		return Session{}, err
 	}
 	if s.cache == nil {
-		return unavailable()
+		return Session{}, unavailable()
 	}
 	addresses, err := normalizeAddresses(info.Addresses)
 	if err != nil {
-		return err
+		return Session{}, err
 	}
 	info.Addresses = addresses
 	_, key, err := NormalizeUsername(username)
@@ -249,33 +249,33 @@ func (s *Service) Login(ctx context.Context, flow *Flow, username, password, cha
 	}
 	failureKey := "karaoke:login-fail:" + hash(info.IP+":"+key)
 	if err := s.admit(ctx, "login", info.IP, key); err != nil {
-		return err
+		return Session{}, err
 	}
 	count, err := s.cache.Counter(ctx, failureKey)
 	if err != nil {
-		return unavailable()
+		return Session{}, unavailable()
 	}
 	captchaVerified := false
 	if count >= 3 {
 		valid, err := s.consumeCaptcha(ctx, flow, "login", challenge, captcha)
 		if err != nil {
-			return err
+			return Session{}, err
 		}
 		if !valid {
-			return &Error{Status: 400, Detail: "第 4 次登录起必须完成验证码", Captcha: true}
+			return Session{}, &Error{Status: 400, Detail: "第 4 次登录起必须完成验证码", Captcha: true}
 		}
 		captchaVerified = true
 	}
 	count, err = s.cache.ReserveLogin(ctx, failureKey, captchaVerified)
 	if err != nil {
-		return unavailable()
+		return Session{}, unavailable()
 	}
 	if count < 0 {
-		return &Error{Status: 400, Detail: "第 4 次登录起必须完成验证码", Captcha: true}
+		return Session{}, &Error{Status: 400, Detail: "第 4 次登录起必须完成验证码", Captcha: true}
 	}
 	user, err := s.repo.UserByName(ctx, key)
 	if err != nil {
-		return err
+		return Session{}, err
 	}
 	encoded := dummyHash
 	if user != nil {
@@ -283,12 +283,12 @@ func (s *Service) Login(ctx context.Context, flow *Flow, username, password, cha
 	}
 	verified, err := VerifyPassword(ctx, password, encoded)
 	if err != nil {
-		return err
+		return Session{}, err
 	}
 	if !verified || user == nil || user.Status != "active" {
 		if user != nil && user.Status == "active" {
 			if err = s.failedProof(ctx, *user, info, "login"); err != nil {
-				return err
+				return Session{}, err
 			}
 		} else {
 			a := audit(info, "login", "failure")
@@ -296,25 +296,28 @@ func (s *Service) Login(ctx context.Context, flow *Flow, username, password, cha
 				a.UserID = user.ID
 			}
 			if err = s.repo.AccountAudit(ctx, a); err != nil {
-				return err
+				return Session{}, err
 			}
 		}
-		return &Error{Status: 401, Detail: "用户名或密码错误", Captcha: count >= 3}
+		return Session{}, &Error{Status: 401, Detail: "用户名或密码错误", Captcha: count >= 3}
 	}
 	state, err := s.repo.AuthState(ctx, user.ID)
 	if err != nil {
-		return unavailable()
+		return Session{}, unavailable()
 	}
 	if err := admitState(state); err != nil {
-		return err
+		return Session{}, err
+	}
+	if state.Factor == "password" {
+		return s.completePasswordLogin(ctx, flow, *user, state, failureKey, info)
 	}
 	stage := "verify"
 	if state.Factor == "unbound" {
 		stage = "bind"
 	} else if state.Factor != "bound" {
-		return &Error{Status: 409, Detail: "账号需要完成受控恢复"}
+		return Session{}, &Error{Status: 409, Detail: "账号需要完成受控恢复"}
 	}
-	return s.begin(ctx, flow, *user, state, stage, failureKey)
+	return Session{}, s.begin(ctx, flow, *user, state, stage, failureKey)
 }
 func CredentialFingerprint(passwordHash string, epoch int64) string {
 	return hash("public-v3:" + strconv.FormatInt(epoch, 10) + ":" + passwordHash)
@@ -366,7 +369,8 @@ func (s *Service) resolveSession(ctx context.Context, digest, cookieCSRF, suppli
 	if err != nil {
 		return nil, unavailable()
 	}
-	if len(value["csrf"]) != 32 || value["mfa"] != "totp" || value["user_id"] == "" || value["password_fp"] == "" || value["generation"] == "" {
+	proof := value["mfa"]
+	if len(value["csrf"]) != 32 || proof == "" || value["user_id"] == "" || value["password_fp"] == "" || value["generation"] == "" {
 		return unauth("登录已失效")
 	}
 	if mutation && (cookieCSRF == "" || supplied == "" || subtle.ConstantTimeCompare([]byte(cookieCSRF), []byte(supplied)) != 1 || subtle.ConstantTimeCompare([]byte(cookieCSRF), []byte(value["csrf"])) != 1) {
@@ -389,17 +393,17 @@ func (s *Service) resolveSession(ctx context.Context, digest, cookieCSRF, suppli
 	if err != nil {
 		return nil, unavailable()
 	}
-	if state.Factor != "bound" || state.LastLogin == 0 {
+	if state.SessionProof() != proof {
 		return unauth("登录已失效")
 	}
-	valid, err := s.cache.UseSession(ctx, key, user.ID, value["csrf"], CredentialFingerprint(user.PasswordHash, state.Epoch))
+	valid, err := s.cache.UseSession(ctx, key, user.ID, value["csrf"], CredentialFingerprint(user.PasswordHash, state.Epoch), proof)
 	if err != nil {
 		return nil, unavailable()
 	}
 	if !valid {
 		return unauth("登录已失效")
 	}
-	user.SessionEpoch = state.Epoch
+	user.SessionEpoch, user.SessionProof = state.Epoch, proof
 	return user, nil
 }
 func (s *Service) Logout(ctx context.Context, user store.KaraokeUser, token string, info RequestInfo) error {

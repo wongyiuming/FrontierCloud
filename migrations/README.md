@@ -1,7 +1,7 @@
 # Plain SQLite schema and offline migration
 
-Plain uses generation 18. An empty database receives the definitions in
-[0018-schema.json](sqlite/0018-schema.json) in one transaction. The application
+Plain uses generation 19. An empty database receives the definitions in
+[0019-schema.json](sqlite/0019-schema.json) in one transaction. The application
 checks the generation, tables, columns and indexes before opening the media
 volume. Incompatible databases are refused. Startup never converts them.
 Replace the snapshot and increment its generation on every schema change.
@@ -13,10 +13,10 @@ Node credentials and account authentication retain their own protections.
 ## Scope
 
 `cmd/plain-auth-copy` accepts a **stopped copy of the same Plain installation**.
-Use the original command for generation 16 to 17 and the `-progress` option
-for generation 17 to 18. The converter pins both historical layouts against
-the corresponding statement prefixes of the current snapshot. Generation
-16 matches pre-release commit `3d483a7270564f594ba474aaf0f400430a8a7bcb`.
+Each invocation advances one generation. The converter pins the three
+historical layouts against the corresponding statement prefixes of the
+current snapshot. Generation 16 matches pre-release commit
+`3d483a7270564f594ba474aaf0f400430a8a7bcb`.
 The converter has no path for the encrypted product, another generation,
 cross-installation imports or a live service. The original database, its
 volumes and its media remain intact. The destination must not already exist.
@@ -42,6 +42,18 @@ the visible catalog entry. A verified rename can change the directory.
 The authority commits each accepted update directly to SQLite. There is
 no deferred progress queue or Redis bookmark to replay after deletion.
 
+Generation 19 adds `registration_policy` and `password_accounts`. Both
+start empty. The default policy requires authenticator enrollment and
+has revision zero. Conversion preserves existing factors, recoveries and
+music bookmarks. It grants no existing account password-only access,
+including accounts that have never enrolled.
+
+When the administrator makes enrollment optional, new registrations
+receive a `password_accounts` row in the same transaction as the account.
+A policy change does not rewrite earlier registrations. Completing
+enrollment removes that permission. Keep both tables in every backup
+of the identity database.
+
 ## Rehearse before switching
 
 1. Identify each node's actual Plain version and database. Close public
@@ -57,28 +69,41 @@ no deferred progress queue or Redis bookmark to replay after deletion.
    SQLite tooling and close it cleanly. Never remove a journal by hand.
 3. From this checkout, build the converter with the project Go toolchain.
    Set the path variables to different private paths. Run with access to
-   the source copy and destination directory only. For a generation 17
-   source, use the following commands.
+   the source copy and destination directory only. Choose the command
+   matching the verified source generation. Keep intermediate copies
+   offline.
+
+   **Generation 18**
 
    ```sh
-   go build -o plain-auth-copy ./cmd/plain-auth-copy
-   ./plain-auth-copy -progress "$STOPPED_PLAIN_17_DB" "$NEW_PLAIN_18_DB"
+   go build -o plain-auth-copy ./cmd/plain-auth-copy &&
+     ./plain-auth-copy -registration-policy "$STOPPED_PLAIN_18_DB" "$NEW_PLAIN_19_DB"
    ```
 
-   For a generation 16 source, build the same tool and run both conversions
-   in order. Keep the intermediate output offline.
+   **Generation 17**
 
    ```sh
-   ./plain-auth-copy "$STOPPED_PLAIN_16_DB" "$NEW_PLAIN_17_DB" &&
-     ./plain-auth-copy -progress "$NEW_PLAIN_17_DB" "$NEW_PLAIN_18_DB"
+   go build -o plain-auth-copy ./cmd/plain-auth-copy &&
+     ./plain-auth-copy -progress "$STOPPED_PLAIN_17_DB" "$NEW_PLAIN_18_DB" &&
+     ./plain-auth-copy -registration-policy "$NEW_PLAIN_18_DB" "$NEW_PLAIN_19_DB"
+   ```
+
+   **Generation 16**
+
+   ```sh
+   go build -o plain-auth-copy ./cmd/plain-auth-copy &&
+     ./plain-auth-copy "$STOPPED_PLAIN_16_DB" "$NEW_PLAIN_17_DB" &&
+     ./plain-auth-copy -progress "$NEW_PLAIN_17_DB" "$NEW_PLAIN_18_DB" &&
+     ./plain-auth-copy -registration-policy "$NEW_PLAIN_18_DB" "$NEW_PLAIN_19_DB"
    ```
 
    The tool copies bytes before opening SQLite, checks the input layout,
-   adds one table in a transaction, checks the target snapshot, integrity
-   and foreign keys, and compares existing business rows. The first hop
-   verifies the initial unbound factor state. The second verifies that
-   progress starts empty and existing factors are preserved. It verifies
-   the input file digest again before exclusively publishing the destination.
+   adds the new tables in a transaction, checks the target snapshot,
+   integrity and foreign keys, and compares every original business table.
+   It verifies the initial unbound factor state at generation 17, empty
+   progress at generation 18 and empty policy and permission tables at
+   generation 19. It verifies the input file digest again before
+   exclusively publishing the destination.
    It does not inspect media bytes. Separately compare media inventories,
    ownership, recording checksums and quotas before accepting the copy.
    Verify a known synthetic account's password by logging in on the isolated
@@ -88,7 +113,7 @@ no deferred progress queue or Redis bookmark to replay after deletion.
    `.plain-auth-copy-*` temporary file. After confirming the process exited,
    isolate that file with its sidecars. Never start the server on a temporary
    file. A published destination is never overwritten, even by a retry.
-5. Assemble an **independent** generation 18 data directory per node. Place
+5. Assemble an **independent** generation 19 data directory per node. Place
    the verified copy at the configured SQLite path there, with access
    restricted to the application user (Compose UID 10001, mode 0600).
    Use consistent media, identity, configuration and private secrets.
@@ -99,7 +124,10 @@ no deferred progress queue or Redis bookmark to replay after deletion.
    playback, recordings and administrative recovery before reopening.
    Verify the restored factor key using a controlled test account. Confirm
    that a bookmark survives a restart and that deleting its disposable
-   account removes the row without changing another account.
+   account removes the row without changing another account. Check that
+   enrollment is required by default. With disposable accounts in isolation,
+   test both registration policies and verify existing accounts retain
+   their original requirements after a policy change.
 
 ## Rollback
 
@@ -116,6 +144,6 @@ credential tests deny access on every path.
 
 After the first binding, `auth.key` in the runtime secrets volume is necessary
 for future authenticator operations. Never replace it to repair a key error.
-Restore the matching key alongside its generation 17 or 18 dataset. See
+Restore the matching key alongside its generation 17, 18 or 19 dataset. See
 [Public authentication](../docs/public-authentication.md) for verification
 and recovery constraints.

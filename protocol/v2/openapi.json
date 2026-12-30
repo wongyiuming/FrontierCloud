@@ -411,6 +411,7 @@
         "type": "object"
       },
       "PasswordPayload": {
+        "description": "Always provide the current password. Bound accounts also require a fresh authenticator code.",
         "properties": {
           "current_password": {
             "maxLength": 128,
@@ -438,7 +439,6 @@
         },
         "required": [
           "current_password",
-          "code",
           "new_password",
           "confirm_password"
         ],
@@ -854,6 +854,7 @@
         }
       },
       "ActionProof": {
+        "description": "Always provide the current password. Bound accounts also require a fresh authenticator code.",
         "additionalProperties": false,
         "properties": {
           "code": {
@@ -869,8 +870,7 @@
           }
         },
         "required": [
-          "current_password",
-          "code"
+          "current_password"
         ],
         "type": "object"
       },
@@ -891,6 +891,25 @@
           "revision"
         ],
         "type": "object"
+      },
+      "RegistrationPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "require_2fa",
+          "revision"
+        ],
+        "properties": {
+          "require_2fa": {
+            "type": "boolean",
+            "description": "Require authenticator enrollment on first login for accounts created under this policy. The initial policy requires enrollment."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Return the last observed revision when saving."
+          }
+        }
       },
       "FestivalAuthority": {
         "type": "object",
@@ -1475,7 +1494,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "__Host-karaoke_session",
-        "description": "HTTPS public session issued after password and authenticator verification."
+        "description": "HTTPS public session issued after password verification and the second factor required for that account. Accounts registered with optional enrollment can sign in with a password until they bind an authenticator."
       },
       "AdminSession": {
         "type": "apiKey",
@@ -1789,7 +1808,8 @@
             "description": "Dependency unavailable"
           }
         },
-        "summary": "Verify first factor",
+        "summary": "Verify the password and apply the account enrollment policy",
+        "description": "A password-only account receives step complete, a scope and session cookies. Otherwise continue to enrollment or verification without issuing a session.",
         "tags": [
           "KaraokeUsers"
         ],
@@ -6052,7 +6072,7 @@
             "description": "Dependency unavailable"
           }
         },
-        "summary": "Start authenticator replacement",
+        "summary": "Start voluntary authenticator enrollment or replacement",
         "tags": [
           "PublicAccount"
         ],
@@ -6132,6 +6152,7 @@
     "/api/v1/karaoke/account/recovery-codes": {
       "post": {
         "operationId": "replace_recovery_codes",
+        "description": "Available only to accounts with a bound authenticator.",
         "parameters": [
           {
             "in": "header",
@@ -6147,7 +6168,16 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ActionProof"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ActionProof"
+                  },
+                  {
+                    "required": [
+                      "code"
+                    ]
+                  }
+                ]
               }
             }
           },
@@ -6434,6 +6464,95 @@
             "AdminSession": []
           }
         ]
+      }
+    },
+    "/api/v1/media/admin/site/registration-policy": {
+      "get": {
+        "operationId": "read_registration_policy",
+        "summary": "Read the Master policy for new accounts",
+        "tags": [
+          "MediaAdmin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current policy and revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationPolicy"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Administrator session missing or expired"
+          },
+          "409": {
+            "description": "Only the Master manages registration policy"
+          }
+        }
+      },
+      "post": {
+        "operationId": "set_registration_policy",
+        "summary": "Update the Master policy for new accounts",
+        "description": "Supply the current revision. Existing accounts retain their enrollment requirements. Read the current policy after a conflict or an uncertain result.",
+        "tags": [
+          "MediaAdmin"
+        ],
+        "security": [
+          {
+            "AdminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationPolicy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Committed policy and new revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationPolicy"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Administrator session missing or expired"
+          },
+          "403": {
+            "description": "CSRF validation failed"
+          },
+          "409": {
+            "description": "Stale revision or node is not the Master"
+          },
+          "422": {
+            "description": "Malformed or incomplete policy"
+          }
+        }
       }
     },
     "/api/v1/media/admin/users/{user_id}/audit": {

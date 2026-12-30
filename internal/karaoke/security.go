@@ -17,8 +17,8 @@ func (s *Service) LogoutAll(ctx context.Context, user store.KaraokeUser, info Re
 	return publicError(s.repo.UpdateAuth(ctx, user, v, "", audit(info, "logout-all", "success")))
 }
 
-// Sensitive verifies the current password and one fresh authenticator step
-// against the same account revision as the requested change.
+// Sensitive verifies the current password and, for enrolled accounts, one
+// fresh authenticator step against the revision authorizing the change.
 func (s *Service) Sensitive(ctx context.Context, user store.KaraokeUser, action, current, code, next, confirm string, f *Flow, info RequestInfo) ([]string, error) {
 	if err := s.admit(ctx, "password", info.IP, user.ID); err != nil {
 		return nil, err
@@ -27,7 +27,8 @@ func (s *Service) Sensitive(ctx context.Context, user store.KaraokeUser, action,
 	if err != nil {
 		return nil, unavailable()
 	}
-	if state.Factor != "bound" || state.Epoch != user.SessionEpoch {
+	passwordOnly := state.Factor == "password"
+	if (!passwordOnly && state.Factor != "bound") || state.Epoch != user.SessionEpoch {
 		return nil, invalidChallenge()
 	}
 	if err = admitState(state); err != nil {
@@ -45,19 +46,29 @@ func (s *Service) Sensitive(ctx context.Context, user store.KaraokeUser, action,
 	if err != nil {
 		return nil, err
 	}
-	secret, err := s.openFactor(ctx, user.ID, state.Seed)
-	if err != nil {
-		return nil, err
-	}
 	now := time.Now()
-	counter, ok := acceptedStep(secret, code, now, state.LastStep)
-	if !valid || !ok {
+	if passwordOnly {
+		if action == "recovery-codes" {
+			return nil, &Error{Status: 409, Detail: "请先启用两步验证"}
+		}
+	} else {
+		secret, err := s.openFactor(ctx, user.ID, state.Seed)
+		if err != nil {
+			return nil, err
+		}
+		counter, ok := acceptedStep(secret, code, now, state.LastStep)
+		valid = valid && ok
+		state.LastStep = counter
+	}
+	if !valid {
 		if err = s.failedProof(ctx, user, info, action); err != nil {
 			return nil, err
 		}
+		if passwordOnly {
+			return nil, &Error{Status: 400, Detail: "当前密码不正确"}
+		}
 		return nil, badProof()
 	}
-	state.LastStep = counter
 	state.Failures, state.FailedAt, state.LockedUntil = 0, 0, 0
 	var encoded string
 	var codes []string
@@ -131,7 +142,7 @@ func (s *Service) ManageSecurity(ctx context.Context, id, action string, info Re
 		v.Epoch++
 		v.GrantDigest, v.GrantUntil = "", 0
 	case "rebind":
-		if v.Factor == "unbound" {
+		if v.Factor != "bound" && v.Factor != "recovering" {
 			return "", publicError(store.ErrAccountConflict)
 		}
 		if _, err = s.openFactor(ctx, id, v.Seed); err != nil {

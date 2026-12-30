@@ -50,16 +50,16 @@ func (c *recordingTestCache) Counter(context.Context, string) (int64, error) { r
 func (c *recordingTestCache) ReserveLogin(context.Context, string, bool) (int64, error) {
 	return 1, nil
 }
-func (c *recordingTestCache) SaveSession(_ context.Context, key, user, csrf, fp string) error {
-	c.sessions[key] = map[string]string{"user_id": user, "csrf": csrf, "password_fp": fp, "generation": "0", "mfa": "totp"}
+func (c *recordingTestCache) SaveSession(_ context.Context, key, user, csrf, fp, proof string) error {
+	c.sessions[key] = map[string]string{"user_id": user, "csrf": csrf, "password_fp": fp, "generation": "0", "mfa": proof}
 	return nil
 }
 func (c *recordingTestCache) Session(_ context.Context, key string) (map[string]string, error) {
 	return c.sessions[key], nil
 }
-func (c *recordingTestCache) UseSession(_ context.Context, key, user, csrf, fp string) (bool, error) {
+func (c *recordingTestCache) UseSession(_ context.Context, key, user, csrf, fp, proof string) (bool, error) {
 	v := c.sessions[key]
-	return v != nil && v["user_id"] == user && v["csrf"] == csrf && v["password_fp"] == fp, nil
+	return v != nil && v["user_id"] == user && v["csrf"] == csrf && v["password_fp"] == fp && v["mfa"] == proof, nil
 }
 func (c *recordingTestCache) Delete(_ context.Context, key string) error {
 	delete(c.sessions, key)
@@ -300,7 +300,7 @@ func seedPublicSession(t *testing.T, repo store.KaraokeRepository, cache karaoke
 			t.Fatal(err)
 		}
 	}
-	if err := cache.SaveSession(ctx, karaoke.SessionPrefix+karaokeSessionHash(token), user.ID, csrf, karaoke.CredentialFingerprint(saved.PasswordHash, v.Epoch)); err != nil {
+	if err := cache.SaveSession(ctx, karaoke.SessionPrefix+karaokeSessionHash(token), user.ID, csrf, karaoke.CredentialFingerprint(saved.PasswordHash, v.Epoch), "totp"); err != nil {
 		t.Fatal(err)
 	}
 }

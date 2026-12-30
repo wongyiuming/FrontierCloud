@@ -18,12 +18,11 @@ const progressColumns = "resource_id,content_version,media_path,position_ms,dura
 // the progress operation. Deletion and logout-all use the same write lock.
 func progressOwner(ctx context.Context, q queryer, user store.KaraokeUser) (store.NodeIdentity, error) {
 	var node store.NodeIdentity
-	err := q.QueryRowContext(ctx, `SELECT n.node_id,n.role FROM node_identity n
+	auth, err := scanAuthState(q.QueryRowContext(ctx, `SELECT n.node_id,n.role,`+authColumns+` FROM node_identity n
         JOIN karaoke_users u ON u.user_id=? JOIN public_auth a ON a.user_id=u.user_id
         WHERE n.singleton=1 AND n.role IN ('Master','Standalone')
-        AND u.status='active' AND a.factor='bound' AND a.last_login>0 AND a.epoch=?`,
-		user.ID, user.SessionEpoch).Scan(&node.ID, &node.Role)
-	if errors.Is(err, sql.ErrNoRows) {
+        AND u.status='active' AND a.epoch=?`, user.ID, user.SessionEpoch), &node.ID, &node.Role)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (user.SessionProof == "" || user.SessionProof != auth.SessionProof()) {
 		return node, store.ErrAccountConflict
 	}
 	return node, err
