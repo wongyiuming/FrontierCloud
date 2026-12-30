@@ -168,7 +168,7 @@ func (s *Service) globalCatalog(ctx context.Context, kind, name, session string,
 			return nil, err
 		}
 		params := url.Values{"file_path": {row.Path}, "resource_id": {row.ID}}
-		item := Track{MediaPath: row.Path, Title: strings.TrimSuffix(path.Base(row.Path), path.Ext(row.Path)), Artist: "前沿娱乐", Type: row.Kind, URL: "/api/v1/media/stream?" + params.Encode(), Cover: "/favicon.ico", MediaID: row.ID, ResourceID: row.ID, ObjectID: row.ObjectID, Transport: row.Transport, SizeBytes: row.Bytes, PlaybackStats: row.PlaybackStats, KaraokeID: handle}
+		item := Track{MediaPath: row.Path, Title: strings.TrimSuffix(path.Base(row.Path), path.Ext(row.Path)), Artist: "前沿娱乐", Type: row.Kind, URL: "/api/v1/media/stream?" + params.Encode(), Cover: "/favicon.ico", MediaID: row.ID, ResourceID: row.ID, ObjectID: row.ObjectID, Transport: row.Transport, SizeBytes: row.Bytes, PlaybackStats: row.PlaybackStats, KaraokeID: handle, ownerID: row.MemberID}
 		if row.Kind == "audio" {
 			item.ContentVersion = store.GlobalMusicVersion(row)
 		}
@@ -178,6 +178,79 @@ func (s *Service) globalCatalog(ctx context.Context, kind, name, session string,
 	}
 	sortTracks(items)
 	return items, nil
+}
+
+// A saved choice is not a route. Before the first acknowledgement only the
+// Master can use a follower's original paired transport.
+func legacyPlaybackRoute(p store.NativeTransportPolicy, masterIngress bool, mode string) bool {
+	return masterIngress && mode != "" && p.AppliedTransport == "" && p.EffectiveTransport == mode
+}
+
+func confirmedPlaybackRoute(p store.NativeTransportPolicy) bool {
+	return p.Revision > 0 && p.ConfiguredTransport == p.AppliedTransport && p.EffectiveTransport == p.AppliedTransport &&
+		(p.EffectiveTransport == "Direct" || p.EffectiveTransport == "Relay")
+}
+
+// Catalog caches contain placement facts only. Classify the response copy
+// for the admitted ingress using one local policy read per distinct owner.
+// Missing routes leave the item browsable without advertising a transport.
+func (s *Service) catalogTransports(ctx context.Context, tracks []Track) ([]Track, error) {
+	if len(tracks) == 0 || tracks[0].ownerID == "" || IsAdminResourceContext(ctx) {
+		return tracks, nil
+	}
+	repo, ok := s.nodes.(interface {
+		ExistingNativeTransport(context.Context, string) (store.NativeTransportPolicy, error)
+	})
+	if !ok {
+		return tracks, nil
+	}
+	entry, local, verified := network.PublicIngressIdentityFromContext(ctx)
+	master := entry.NodeID
+	if !local {
+		identity, err := s.IdentityState(ctx)
+		if err != nil {
+			return nil, err
+		}
+		master = identity.ID
+		if !verified {
+			entry.NodeID = master
+		}
+	}
+	lookup := func(owner string) string {
+		var policy store.NativeTransportPolicy
+		var err error
+		if owner == master {
+			if s.control == nil {
+				return ""
+			}
+			policy, err = s.control.ExistingMasterNativePolicy(ctx, store.PublicIngress{
+				NodeID: entry.NodeID, Generation: entry.Generation, PublicOrigin: entry.PublicOrigin,
+			})
+		} else {
+			policy, err = repo.ExistingNativeTransport(ctx, owner)
+		}
+		if err != nil || policy.MemberID != owner || policy.State == "inactive" {
+			return ""
+		}
+		if legacyPlaybackRoute(policy, entry.NodeID == master, policy.LegacyTransport) {
+			return policy.LegacyTransport
+		}
+		// A missed heartbeat can prevent delivery without changing the
+		// acknowledged route. A mismatched policy revision cannot.
+		if (policy.State == "applied" || policy.PlaybackAcknowledged) && confirmedPlaybackRoute(policy) {
+			return policy.EffectiveTransport
+		}
+		return ""
+	}
+	routes := map[string]string{entry.NodeID: "Local"}
+	for i := range tracks {
+		owner := tracks[i].ownerID
+		if _, seen := routes[owner]; !seen {
+			routes[owner] = lookup(owner)
+		}
+		tracks[i].Transport = routes[owner]
+	}
+	return tracks, ctx.Err()
 }
 
 func (s *Service) resolveGlobal(ctx context.Context, id, name string) (store.GlobalMedia, *store.Relationship, error) {
@@ -267,13 +340,11 @@ func (s *Service) resolveGlobal(ctx context.Context, id, name string) (store.Glo
 		if e != nil || policy.MemberID != row.MemberID {
 			return row, relation, ErrUnavailable
 		}
-		// Until the first acknowledged change, the original paired route
-		// remains effective at Master. A peer ingress has no such route.
-		if relation != nil && ingress.NodeID == identity.ID && policy.AppliedTransport == "" && policy.EffectiveTransport == relation.Mode {
+		if relation != nil && legacyPlaybackRoute(policy, ingress.NodeID == identity.ID, relation.Mode) {
 			row.Transport = relation.Mode
 			return row, relation, nil
 		}
-		if policy.State != "applied" || policy.Revision < 1 || policy.ConfiguredTransport != policy.AppliedTransport || policy.EffectiveTransport != policy.AppliedTransport || (policy.EffectiveTransport != "Direct" && policy.EffectiveTransport != "Relay") {
+		if policy.State != "applied" || !confirmedPlaybackRoute(policy) {
 			return row, relation, ErrUnavailable
 		}
 		if relation != nil && policy.EffectiveTransport == "Direct" {

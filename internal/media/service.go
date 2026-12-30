@@ -80,6 +80,7 @@ type Track struct {
 	store.PlaybackStats
 	HasLyrics *bool  `json:"has_lyrics,omitempty"`
 	KaraokeID string `json:"karaoke_id"`
+	ownerID   string // Private placement identity for per-request routing.
 }
 
 func New(directory string, repo store.MediaRepository, identity *node.Identity) (*Service, error) {
@@ -405,6 +406,14 @@ func (s *Service) Subcategories(ctx context.Context, kind, name string, include 
 }
 
 func (s *Service) Catalog(ctx context.Context, kind, name, session string, include bool) ([]Track, error) {
+	tracks, err := s.catalogTracks(ctx, kind, name, session, include)
+	if err != nil {
+		return nil, err
+	}
+	return s.catalogTransports(ctx, tracks)
+}
+
+func (s *Service) catalogTracks(ctx context.Context, kind, name, session string, include bool) ([]Track, error) {
 	release, leaseErr := s.acquire(ctx, false)
 	if leaseErr != nil {
 		return nil, leaseErr

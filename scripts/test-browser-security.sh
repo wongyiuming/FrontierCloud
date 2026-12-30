@@ -265,7 +265,8 @@ for nodes in json.load(open(sys.argv[1])).values():
     for node in nodes:
         print(node['ip'], node['host'])
 PY
-  for i in 1 2 3 4; do
+  # Owner 0 is the Master. Owners 1 through 4 are the paired storage nodes.
+  for i in 0 1 2 3 4; do
     mkdir "$work/plain/owner-$i"
     cp "$work/plain/plain-fixture/02-second.mp3" "$work/plain/owner-$i/track-$i.mp3"
   done
