@@ -905,11 +905,11 @@ async function run(){
             record('views-only',{passed:true});
             return;
         }
-        if (controlsOnly) {
-            await page.evaluate(()=>localStorage.setItem('portal.festival.theme','spring'));
-            await visit('login');
-            await render();
-        }
+        // Start lifecycle checks from the same login view in both suites.
+        // The last scene visited by the view matrix can change independently.
+        await page.evaluate(()=>localStorage.setItem('portal.festival.theme','spring'));
+        await visit('login');
+        await render();
         await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
         await themed('spring');
         choose(false);
