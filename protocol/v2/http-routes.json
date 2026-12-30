@@ -882,6 +882,13 @@
     ]
   },
   {
+    "path": "/api/v1/media/admin/site/registration-policy",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
     "path": "/api/v1/media/admin/users/{user_id}/audit",
     "methods": [
       "GET"

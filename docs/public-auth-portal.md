@@ -1,6 +1,6 @@
 # Public identity and portal rollout
 
-## Baseline and change plan
+## Historical baseline and change plan
 
 Start from Plain pre-release `3d483a7270564f594ba474aaf0f400430a8a7bcb`.
 The only workflow runs source and Go checks on pushes, pull requests,
@@ -63,15 +63,21 @@ flow step, write proof, rate limit, error and administrative operation.
 | GET `/static/{asset}`, `/media-access.js` | Application assets only. The worker contains no session data. Raw HTML templates under `/static/media/` are unavailable. The separate festival prefix requires an enabled, versioned package. |
 | GET `/auth`, `/auth/register`, `/auth/2fa`, `/auth/recover` | Public portal shells with no-store responses. The server chooses the permitted step. |
 | GET `K/account/status`, `K/account/flow` and captcha endpoints | Public session check or flow-bound pre-session proof. No user directory. |
-| POST `K/account/register`, `login`, `verify`, `cancel`, `recover`, `reset` under that account prefix | Flow proof and allowed transition. Only enrollment or login verification can issue business credentials. |
+| POST `K/account/register`, `login`, `verify`, `cancel`, `recover`, `reset` under that account prefix | Flow proof and allowed transition. Registration never signs in. Only a completed password login for an eligible account or successful required factor verification issues business credentials. |
 | GET `/account`, `M/music`, `M/video`, their `/category` pages, `M/lyrics`, `/karaoke` and `/karaoke/` | Full session, otherwise a 303 to login. Canonical karaoke navigation follows authorization. |
 | GET `M/catalog/categories`, `M/catalog/media`, `M/catalog/artwork`, `M/cover`, `M/metadata`, `M/lyrics/content`, `K/context`, `K/lyrics` | Full session, object policy and applicable ingress lease. No anonymous ETag, title, path or redirect. |
 | GET and HEAD `M/stream`, `K/stream`, recording streams and downloads | Authorize before conditional or Range handling. Keep Local, Direct, Relay and Master Direct routing. |
 | POST `M/playback` and active continuity diagnostics | Full session and write proof. Retired diagnostics return 410 without reading a payload. Network observation keeps the separate site policy and gives no media grant. |
 | `K/account/profile`, other account operations and recording controls | Full public session. Owner isolation and write proof apply. Sensitive changes require fresh evidence as specified in the account contract. |
+| GET and POST `M/admin/site/registration-policy` | Master administrator only. Reads or saves the enrollment requirement for new public accounts. Writes require administrator CSRF proof and the current revision. |
 | `M/admin`, `M/admin/*`, `M/admin-handoff/authorize` | Existing administrative authentication, handoff and recovery policy only. Public cookies cannot elevate. |
 | `M/master-direct/{resource_id}` and `/internal/v1/` transfer routes | See [delivery admission](../protocol/v2/specification.md#8-capability-tokens). CORS OPTIONS can authorize a preflight only. |
 | Health, metrics, pairing, service control, disabled API browsers | Independent operational restrictions remain in force. A public login confers no additional access. |
+
+The [registration policy](public-authentication.md#registration-policy)
+is independent of the renderer and maintenance settings. After sign-in,
+both authentication methods return to the approved destination and use
+the same media authorization, music resume and logout paths.
 
 Navigation uses an allowlisted relative `return_to` rather than a database
 of redirects. This can expose the business path to browser history. Keep

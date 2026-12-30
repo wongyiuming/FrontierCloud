@@ -8,6 +8,16 @@ themed view. Only an acknowledged current shutdown admits the light layout.
 The historical measurements do not establish frame continuity or automatic
 recovery for the new build.
 
+The mandatory enrollment checks in A04 and P01 describe the default
+registration policy. Before accepting generation 19, run the
+[`registration-policy` browser scenario](portal-browser.md#reproduction)
+with isolated Redis. Check that registration alone grants no access in
+either mode. Verify that new password-only users can open a protected
+directory, change their password, delete their account or enroll voluntarily.
+After enrollment, check revocation across entry points and verify that a
+fresh login requires a dynamic code. Record the result separately from
+the historical matrix.
+
 Before accepting a replacement, run `TestFestivalAuthorityAndRecovery`,
 `TestFestivalAnonymousErrorPages`, `TestFestivalAdminAndFallback`,
 `TestFestivalAdminAndFallbackRealRedis` with isolated Redis and

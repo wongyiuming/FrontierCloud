@@ -853,8 +853,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
 	}
 	if karaokeAccountRoute(item.path) {
+		loginComplete := completedLogin(item.path, resp.StatusCode, controlBody)
 		for _, cookie := range resp.Cookies() {
-			if responseCookie(item.path, cookie.Name) && cookie.Domain == "" && cookie.Path == "/" && cookie.Secure && cookie.SameSite == http.SameSiteLaxMode && cookie.HttpOnly == (cookie.Name != "__Host-karaoke_csrf") && len(cookie.Value) <= 256 {
+			if responseCookie(item.path, cookie.Name, loginComplete) && cookie.Domain == "" && cookie.Path == "/" && cookie.Secure && cookie.SameSite == http.SameSiteLaxMode && cookie.HttpOnly == (cookie.Name != "__Host-karaoke_csrf") && len(cookie.Value) <= 256 {
 				http.SetCookie(w, cookie)
 			}
 		}

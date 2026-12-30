@@ -53,7 +53,7 @@ func TestStandaloneAccountDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = service.Login(ctx, flow, owner.Username, password, "", "", info); err != nil {
+	if _, err = service.Login(ctx, flow, owner.Username, password, "", "", info); err != nil {
 		t.Fatal(err)
 	}
 	seed, _, err := service.Enrollment(ctx, flow)
@@ -121,7 +121,11 @@ func TestStandaloneAccountDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	current.SessionEpoch = state.Epoch
+	state.Factor, state.Seed, state.LastLogin = "bound", "fixture-sealed-seed", 1
+	if err = db.Karaoke().UpdateAuth(ctx, *current, state, "", store.KaraokeAudit{Action: "test", Result: "success"}); err != nil {
+		t.Fatal(err)
+	}
+	current.SessionEpoch, current.SessionProof = state.Epoch, "totp"
 	if found, err := db.Karaoke().StageUserDeletion(ctx, owner.ID, current, store.KaraokeAudit{Action: "account-delete"}); err != nil || !found {
 		t.Fatal("stage interrupted deletion", err)
 	}

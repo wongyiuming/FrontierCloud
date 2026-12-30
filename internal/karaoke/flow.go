@@ -165,7 +165,8 @@ func (s *Service) flowState(ctx context.Context, f *Flow) (*store.KaraokeUser, s
 		return nil, empty, unavailable()
 	}
 	if f.Proof != CredentialFingerprint(u.PasswordHash, v.Epoch) ||
-		f.Step == "bind" && v.Factor != "unbound" || f.Step == "verify" && v.Factor != "bound" || f.Step == "rebind" && v.Factor == "unbound" {
+		f.Step == "bind" && v.Factor != "unbound" || f.Step == "verify" && v.Factor != "bound" ||
+		f.Step == "rebind" && (v.Factor == "unbound" || v.Factor == "password" && f.Holder == "") {
 		return nil, empty, invalidChallenge()
 	}
 	return u, v, nil
@@ -249,27 +250,47 @@ func (s *Service) Verify(ctx context.Context, f *Flow, code string, info Request
 			return empty, err
 		}
 	}
-	action := "login"
 	if f.Step == "rebind" {
 		result.Relogin = true
-		action = "factor-replacement"
-	} else {
-		if f.FailureKey != "" && s.cache.Delete(ctx, f.FailureKey) != nil {
-			return empty, unavailable()
+		if err = s.repo.UpdateAuth(ctx, *user, v, "", audit(info, "factor-replacement", "success")); err != nil {
+			return empty, publicError(err)
 		}
-		v.LastLogin = now.Unix()
-		result.Session, err = s.createSession(ctx, *user, v.Epoch)
-		if err != nil {
-			return empty, err
-		}
+		return result, nil
 	}
-	if err = s.repo.UpdateAuth(ctx, *user, v, "", audit(info, action, "success")); err != nil {
-		if result.Session.Token != "" {
-			_ = s.cache.Delete(ctx, SessionPrefix+hash(result.Session.Token))
-		}
-		return empty, publicError(err)
+	result.Session, err = s.finishLogin(ctx, *user, v, "totp", f.FailureKey, info)
+	if err != nil {
+		return empty, err
 	}
 	return result, nil
+}
+
+func (s *Service) completePasswordLogin(ctx context.Context, f *Flow, user store.KaraokeUser, v store.AuthState, failureKey string, info RequestInfo) (Session, error) {
+	if f == nil || f.previous == "" || f.Step != "login" || v.Factor != "password" {
+		return Session{}, invalidChallenge()
+	}
+	if err := s.Cancel(ctx, f); err != nil {
+		return Session{}, err
+	}
+	return s.finishLogin(ctx, user, v, "password", failureKey, info)
+}
+
+// Both login methods consume the pre-session before issuing credentials. A
+// concurrent account change must also win against the durable revision check.
+func (s *Service) finishLogin(ctx context.Context, user store.KaraokeUser, v store.AuthState, proof, failureKey string, info RequestInfo) (Session, error) {
+	if failureKey != "" && s.cache.Delete(ctx, failureKey) != nil {
+		return Session{}, unavailable()
+	}
+	v.LastLogin = time.Now().Unix()
+	v.Failures, v.LockedUntil, v.FailedAt = 0, 0, 0
+	session, err := s.createSession(ctx, user, v.Epoch, proof)
+	if err != nil {
+		return Session{}, err
+	}
+	if err = s.repo.UpdateAuth(ctx, user, v, "", audit(info, "login", "success")); err != nil {
+		_ = s.cache.Delete(ctx, SessionPrefix+hash(session.Token))
+		return Session{}, publicError(err)
+	}
+	return session, nil
 }
 
 func (s *Service) Profile(ctx context.Context, u store.KaraokeUser) (store.AuthState, error) {
@@ -326,7 +347,7 @@ func (s *Service) Recover(ctx context.Context, f *Flow, mode, username, password
 	if err = admitState(v); err != nil {
 		return err
 	}
-	if v.Factor == "unbound" || mode == "forgot" && v.Factor != "bound" {
+	if v.Factor != "bound" && (mode == "forgot" || v.Factor != "recovering") {
 		return badProof()
 	}
 	secret, err := s.openFactor(ctx, user.ID, v.Seed)

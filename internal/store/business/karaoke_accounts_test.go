@@ -121,7 +121,16 @@ func TestKaraokeRegistrationQuotaConcurrencyPasswordAndDurableDeletion(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	current.SessionEpoch = v.Epoch
+	v.Factor, v.Seed, v.LastLogin = "bound", "fixture", time.Now().Unix()
+	v.Epoch++
+	if err := repo.UpdateAuth(ctx, *current, v, "", proof); err != nil {
+		t.Fatal(err)
+	}
+	v, err = repo.AuthState(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.SessionEpoch, current.SessionProof = v.Epoch, "totp"
 	stale := *current
 	stale.PasswordHash = u.PasswordHash
 	if _, err := repo.StageUserDeletion(ctx, u.ID, &stale, store.KaraokeAudit{Action: "account-delete", IP: ip}); !errors.Is(err, store.ErrAccountConflict) {

@@ -1,10 +1,39 @@
 # Public account authentication
 
 Music, video and karaoke share the existing karaoke account ID, normalized
-username, password verifier, quota and recording ownership. A public session
-requires a password and a verified authenticator. AdminGUI, node credentials
+username, password verifier, quota and recording ownership. AdminGUI, node credentials
 and public sessions have independent authority. AdminGUI cannot sign in as a
 user, retrieve a password or reveal an enrolled authenticator.
+
+## Registration policy
+
+On the Master, open `公共用户认证管理` in AdminGUI. The checkbox
+`新用户注册后强制绑定两步验证（2FA）` is selected by default. Change it,
+choose `保存注册策略` and confirm the displayed setting and revision.
+`刷新策略` discards an unsaved edit and reads the current policy.
+
+Every registration still requires the human challenge and returns to
+login. The account's first sign-in depends on the policy when the
+registration transaction commits. Opening a form does not reserve a policy.
+
+| Setting at registration | Account state | Sign-in and recovery |
+| --- | --- | --- |
+| Required | `unbound` | A correct password starts authenticator enrollment. Confirm the new code before accessing media. |
+| Optional | `password` | A correct password completes sign-in. Until enrollment there are no recovery codes, self-service reset or administrator-assisted authenticator replacement. |
+
+An eligible user can choose `个人中心` → `启用两步验证`, enter the current
+password, scan the QR code and confirm with a fresh authenticator code.
+Save the eight recovery codes offline and sign in again with both factors.
+Cancelling before confirmation leaves password access in place. Completing
+enrollment permanently removes password-only access for that identity and
+invalidates its previous sessions.
+
+Changing the setting affects only later registrations. Accounts enrolled
+under either policy always require both factors. Accounts in recovery must
+complete that process. Generation 18 accounts keep their original requirements,
+including any unfinished first enrollment. Only an explicit record in
+`password_accounts` permits password-only login. Missing factor data never
+grants that permission.
 
 ## HTTP contract
 
@@ -22,7 +51,7 @@ telemetry or client-side persistent storage.
 | GET `/captcha?purpose=register` | Flow. Other purposes are `login` and `recover` | `challenge`, `image_url`, `audio_url` |
 | GET `/captcha/:challenge` | Same flow and current challenge | PNG, or WAV with `?audio=1` |
 | POST `/register` | Flow, `username`, `password`, `confirm_password`, `challenge`, `captcha` | Creates the account and returns the login step |
-| POST `/login` | Flow, `username` and `password`, plus `challenge` and `captcha` when requested | `bind` or `verify`, without a session |
+| POST `/login` | Flow, `username` and `password`, plus `challenge` and `captcha` when requested | `password` accounts receive a session, `step: complete` and `scope`. Other eligible accounts receive `bind` or `verify` without a session |
 | POST `/verify` | Active bind, verify or rebind flow and `code`. A voluntary rebind also needs the original public session | New login session on bind or verify. A replacement returns to login. New enrollments show `recovery_codes` once |
 | POST `/cancel` | Flow | Consumes that flow. GET `/flow` to start again |
 | POST `/recover` | Flow, `mode`, `username`, `challenge`, `captcha`, `recovery_code` and the additional proof below | Restricted `rebind` or `reset` step |
@@ -31,10 +60,10 @@ telemetry or client-side persistent storage.
 | GET `/listening-position` | Full public session, no query parameters | Returns the account's latest resumable [music position](music-progress.md), or `null` in `position`, with the current session scope, generation and revision |
 | POST `/listening-position` | Full public session, no query parameters, matching origin and CSRF proof. Send the [writer, track version and progress](music-progress.md) in JSON | Returns the accepted generation, sequence, revision, session scope and server update time. A stale writer receives 409 |
 | POST `/logout` or `/logout-all` | Full public session | Revokes this session or all sessions for this account |
-| POST `/password` | Full session, `current_password`, `code`, `new_password`, `confirm_password` | Changes the password and requires a new login |
-| POST `/rebind` | Full session, `current_password` and `code` | Provisional new factor. Old factor remains usable until confirmation |
-| POST `/recovery-codes` | Full session, `current_password` and `code` | Replaces all codes and shows the new set once |
-| DELETE base path | Full session, `current_password` and `code` | Starts the existing durable deletion of the account and recordings. Returns `deleting` or `deleted` |
+| POST `/password` | Full session, `current_password`, `new_password`, `confirm_password` and, if enrolled, `code` | Changes the password and requires a new login |
+| POST `/rebind` | Full session, `current_password` and, if enrolled, `code` | Starts voluntary enrollment or replacement. Current sign-in method remains usable until confirmation |
+| POST `/recovery-codes` | Enrolled user's full session, `current_password` and `code` | Replaces all codes and shows the new set once |
+| DELETE base path | Full session, `current_password` and, if enrolled, `code` | Starts the existing durable deletion of the account and recordings. Returns `deleting` or `deleted` |
 
 The canonical DELETE path has no trailing slash. Its exact Nginx location
 shares the account proxy settings with the other account operations and
@@ -106,7 +135,7 @@ A network failure is insufficient evidence to infer logout.
   private and exclude it from diagnostic dumps.
 - Registration and recovery always require the human challenge. For a
   source IP and normalized login name, the fourth and subsequent attempts
-  require one until successful two-factor login or 24 hours of inactivity.
+  require one until successful login or 24 hours of inactivity.
   Per IP, at most three successful registrations and twenty failures are
   counted per Beijing calendar day. Shared gateways share these limits.
 - One-minute request windows enforce 20 per source IP per action, 10
@@ -127,14 +156,15 @@ A network failure is insufficient evidence to infer logout.
   first enrollments. Keep the authority clock synchronized. TOTP is
   susceptible to phishing. See the
   [NIST authenticator guidance](https://pages.nist.gov/800-63-4/sp800-63b.html).
-- A new random session and paired CSRF value are issued only after both
-  factors. The absolute Redis and cookie lifetime is seven days without
-  refresh on use. Every check requires the two-factor marker, active
-  account and matching password and credential epoch. Password changes,
+- Completing login issues a new random session and paired CSRF value.
+  The absolute Redis and cookie lifetime is seven days without refresh on
+  use. Every check requires an active account, a matching password fingerprint
+  and credential epoch, and the correct session marker (`password` for
+  eligible accounts or `totp` for enrolled accounts). Password changes,
   completed factor replacement, recovery, bans, deletion and forced
   sign-out invalidate earlier sessions and pending challenges. Unbanning
   never restores an old session. Session scope is a non-authorizing value
-  for browser isolation. A previous single-factor cookie grants nothing.
+  for browser isolation. Legacy cookies without a proof marker grant nothing.
 
 ## Recovery and key custody
 
@@ -174,12 +204,18 @@ sessions do not authorize them.
 
 | Method and route | Contract |
 | --- | --- |
+| GET `/api/v1/media/admin/site/registration-policy` | Reads `require_2fa` and the current `revision`. Initial values are `true` and `0` |
+| POST `/api/v1/media/admin/site/registration-policy` | Sends the explicit Boolean `require_2fa` and the last read integer `revision`. Returns the saved pair with the revision advanced by one |
 | GET `/api/v1/media/admin/users` | Optional `q` of at least two characters, `page`, `page_size` up to 100, and `status` of active, banned, deleting or locked. Each account includes ID, name, status, quota and usage, factor status, password presence, recent failures and relevant timestamps |
 | GET `/api/v1/media/admin/users/:user/audit` | Latest 50 events with action, result, UTC time, request ID and available reason and pseudonymous operator identifier |
 | POST `/api/v1/media/admin/users/:user` | `action` of ban, unban, delete, unlock, revoke, rebind or quota. Quota uses `quota_mib` and cannot drop below current usage. Other actions require `confirmed: true` and a nonempty `reason` of at most 200 characters |
 
+Each policy change commits together with its audit event. On a stale
+revision (409), timeout or lost response, read the setting again and
+review it before attempting another change. Do not replay a write blindly.
+
 Timestamps use UTC RFC 3339. Empty historical times mean unknown. Factor
-state is `unbound`, `bound` or `recovering` independent of the account status.
+state is `unbound`, `password`, `bound` or `recovering` independent of the account status.
 Unlock removes temporary cooldown only. Revoke invalidates all devices.
 Rebind also requires `verified: true`, records the operator decision and
 displays a single five-minute grant for personal delivery. The server
@@ -203,14 +239,14 @@ Inspect each named result for a pass, failure or skip.
   trap 'docker stop "$cid" >/dev/null' EXIT
   port=$(docker port "$cid" 6379/tcp | cut -d: -f2)
   export FRONTIERCLOUD_TEST_REDIS_URL="redis://127.0.0.1:$port/14"
-  go test -p 1 -count=1 -v ./cmd/plain-auth-copy ./internal/karaoke ./internal/store/business ./internal/httpapi \
-    -run '^(TestPlain16ExistingUser|TestStoppedCopy|TestPublic(Flow|Recovery|Assisted|Human|Expiry|IndependentAccounts|SyntheticBackup)|TestAuthenticatorStep|TestRedisAdmission|TestPythonScrypt|TestKaraoke|TestRecordingAccountHTTP|TestRecordingPlainLyricsHTTP)'
+  go test -p 1 -count=1 -v ./cmd/plain-auth-copy ./internal/karaoke ./internal/store/business ./internal/httpapi ./internal/publicproxy \
+    -run '^Test(AdminRegistrationPolicy|RegistrationPolicy|PasswordAccount|PasswordSession|LoginSessionCookies|Plain16ExistingUser|StoppedCopy|Public(Optional|Flow|Recovery|Assisted|Human|Expiry|IndependentAccounts|SyntheticBackup)|AuthenticatorStep|RedisAdmission|PythonScrypt|Karaoke|RecordingAccountHTTP|RecordingPlainLyricsHTTP)'
 )
 ```
 
 ### Scoped results
 
-The named tests passed on the development fixture. Each row identifies
+The named tests used the default mandatory enrollment policy. Each row identifies
 the portions exercised and the limits of **this run**. The HTTP account
 test below is `TestKaraokeAccountHTTPRealRedisCaptchaSessionCSRFRevocationAndAdmin`.
 The store concurrency test is `TestKaraokeRegistrationQuotaConcurrencyPasswordAndDurableDeletion`.
@@ -230,18 +266,22 @@ The store concurrency test is `TestKaraokeRegistrationQuotaConcurrencyPasswordAn
 
 ### Offline switch and rollback checklist
 
-Follow the [generation 18 copy procedure](../migrations/README.md). The following
+Follow the [generation 19 copy procedure](../migrations/README.md). The following
 steps require a separate rehearsal before any deployment.
 
 - [ ] Block public traffic at every ingress and owner, drain streams and
       stop writers. Retain matching binaries, configuration, keys, original
-      generation 16 or 17 databases and media separately. Verify restore access.
+      generation 16, 17 or 18 databases and media separately. Verify restore access.
 - [ ] Convert only cleanly stopped copies with `plain-auth-copy` into
-      unused paths. Check schema, account counts and ownership, usage,
+      unused paths. The final step from generation 18 uses `-registration-policy`.
+      Check schema, account counts, ownership, usage, music bookmarks,
       media inventories and recording checksums before accepting a copy.
-- [ ] Start matching generation 18 nodes in isolation with fresh caches.
+- [ ] Start matching generation 19 nodes in isolation with fresh caches.
       Test a known synthetic account across enrollment, restart and fresh
       login. Confirm anonymous requests, legacy cookies and tickets fail.
+      Check that enrollment is required by default. With a separate new
+      account exercise the optional policy, voluntary enrollment and
+      revocation of the password session. Restore the intended setting.
 - [ ] Preserve the private `runtime_secrets` volume and its original
       `auth.key` across restarts. Preserve mode 0600 and the application
       owner (Compose UID 10001). The initializer does not rotate it.

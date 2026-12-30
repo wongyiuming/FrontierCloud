@@ -9,24 +9,32 @@ under the media root. Administrative operations check the path, ownership
 and file type. Recordings keep their service-assigned object IDs. A file
 name alone never grants access.
 
-SQLite schema version 18 tracks directories, resource IDs, ownership,
-capacity, users, music progress and operation state. Initialization
+SQLite schema version 19 tracks directories, resource IDs, ownership,
+capacity, users, registration policy, music progress and operation state. Initialization
 requires a fresh data volume. Startup rejects incompatible layouts and
 databases. Plain has no
 media keys, encrypted business files, path alias translation or legacy
 data import.
 
-For an existing generation 16 or 17 Plain installation, the only supported
+For an existing generation 16, 17 or 18 Plain installation, the only supported
 transition is an [offline conversion of a separate copy](migrations/README.md).
 Keep the original data volume closed and intact.
 
 ## Public identity
 
-The Master owns the existing accounts and the second-factor state. A
-registration, password check or recovery challenge cannot issue a business
-session. SQLite holds salted password verifiers, sealed factor seeds and
-one-use recovery verifiers. Redis holds expiring challenges, sessions and
-delivery bindings. Keep the matching `auth.key` in the private runtime
+The Master owns the accounts and the [registration policy](docs/public-authentication.md#registration-policy).
+By default, a new user must enroll an authenticator at first login.
+The registration transaction records password-only eligibility for new
+accounts created while enrollment is optional. Changing the policy has no
+effect on existing accounts. Registration and recovery never issue a
+business session.
+
+SQLite holds salted password verifiers, sealed factor seeds and one-use
+recovery verifiers. Redis holds expiring challenges, sessions and delivery
+bindings. The identity authority checks the session's authentication method
+and credential epoch against the account. Voluntary enrollment removes
+password-only eligibility and revokes earlier sessions in the same
+transaction. Keep the matching `auth.key` in the private runtime
 secrets volume. Never serve it as an application asset. The administrator
 and the public user have separate cookies, authorities and lifecycles.
 

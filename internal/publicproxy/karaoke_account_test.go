@@ -96,13 +96,69 @@ func TestKaraokeAccountProxyAuthenticatesAndFiltersCredentials(t *testing.T) {
 	}
 }
 
+func TestLoginSessionCookiesRequireCompletedResponse(t *testing.T) {
+	const complete = `{"scope":"0123456789abcdef0123456789abcdef","step":"complete"}`
+	for _, tc := range []struct {
+		name, action, reply string
+		status              int
+		wantSession         bool
+	}{
+		{"password login", "login", complete, 200, true},
+		{"enrollment", "login", `{"step":"bind","csrf":"pending"}`, 200, false},
+		{"second factor", "login", `{"step":"verify","csrf":"pending"}`, 200, false},
+		{"rejected", "login", complete, 401, false},
+		{"missing scope", "login", `{"step":"complete"}`, 200, false},
+		{"bad scope", "login", `{"step":"complete","scope":"bad"}`, 200, false},
+		{"incomplete JSON", "login", complete[:len(complete)-1], 200, false},
+		{"registration", "register", complete, 200, false},
+		{"recovery", "recover", complete, 200, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Cookie") != "__Host-karaoke_flow=pending" {
+					t.Error("business credentials forwarded into password or recovery flow")
+				}
+				for _, name := range []string{"__Host-karaoke_session", "__Host-karaoke_csrf", "__Host-karaoke_flow", "admin"} {
+					http.SetCookie(w, &http.Cookie{Name: name, Value: "fixture", Path: "/", Secure: true, HttpOnly: name != "__Host-karaoke_csrf", SameSite: http.SameSiteLaxMode})
+				}
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.WriteHeader(tc.status)
+				// Split the reply at the last byte so the cookie decision must
+				// use the complete bounded control response.
+				_, _ = io.WriteString(w, tc.reply[:len(tc.reply)-1])
+				w.(http.Flusher).Flush()
+				_, _ = io.WriteString(w, tc.reply[len(tc.reply)-1:])
+			}))
+			defer server.Close()
+			h := testProxy(t, server)
+			req := incoming(http.MethodPost, accountPrefix+tc.action, strings.NewReader("{}"))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", "https://entry.example")
+			req.Header.Set("X-Karaoke-CSRF", "proof")
+			req.Header.Set("Cookie", "__Host-karaoke_flow=pending; __Host-karaoke_session=previous; __Host-karaoke_csrf=previous; admin=previous")
+			w := newRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != tc.status || w.Body.String() != tc.reply || w.Header().Get("Cache-Control") != "private, no-store" {
+				t.Fatalf("unexpected login reply, status %d", w.Code)
+			}
+			got := map[string]bool{}
+			for _, c := range w.Result().Cookies() {
+				got[c.Name] = true
+			}
+			if !got["__Host-karaoke_flow"] || got["admin"] || got["__Host-karaoke_session"] != tc.wantSession || got["__Host-karaoke_csrf"] != tc.wantSession {
+				t.Errorf("unexpected cookie names: %v", got)
+			}
+		})
+	}
+}
+
 func TestListeningPositionProxy(t *testing.T) {
 	const path = accountPrefix + "listening-position"
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		if !Eligible(incoming(method, path, nil)) || !requestCookie(method, path, "__Host-karaoke_session") ||
 			requestCookie(method, path, "__Host-karaoke_csrf") != (method == http.MethodPost) ||
 			requestCookie(method, path, "__Host-karaoke_flow") || requestCookie(method, path, "admin") ||
-			responseCookie(path, "__Host-karaoke_session") || responseCookie(path, "__Host-karaoke_csrf") {
+			responseCookie(path, "__Host-karaoke_session", false) || responseCookie(path, "__Host-karaoke_csrf", false) {
 			t.Fatalf("%s must use only the public session and write proof", method)
 		}
 	}

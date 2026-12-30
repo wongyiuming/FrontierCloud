@@ -59,6 +59,9 @@ func RegisterKaraokeAccounts(router *gin.Engine, service *karaoke.Service, publi
 	g.POST("/recovery-codes", a.sensitive("recovery-codes"))
 	g.DELETE("", a.sensitive("account-delete"))
 	if admin != nil {
+		policy := router.Group("/api/v1/media/admin/site/registration-policy", admin.transport, admin.authenticate)
+		policy.GET("", a.registrationPolicy)
+		policy.POST("", a.setRegistrationPolicy)
 		users := router.Group("/api/v1/media/admin/users", admin.transport, admin.authenticate)
 		users.GET("", a.listUsers)
 		users.GET("/:user/audit", a.userAudit)

@@ -1,5 +1,10 @@
 package publicproxy
 
+import (
+	"encoding/json"
+	"net/http"
+)
+
 const accountPrefix = "/api/v1/karaoke/account/"
 
 func publicWrite(path string) bool {
@@ -34,7 +39,18 @@ func requestCookie(method, path, name string) bool {
 	return false
 }
 
-func responseCookie(path, name string) bool {
+// A password-only login completes here. All other successful login responses
+// are intermediate challenges and may renew only the pre-session cookie.
+func completedLogin(path string, status int, body []byte) bool {
+	if path != accountPrefix+"login" || status != http.StatusOK {
+		return false
+	}
+	var result map[string]string
+	return json.Unmarshal(body, &result) == nil && len(result) == 2 &&
+		result["step"] == "complete" && validHex(result["scope"], 32)
+}
+
+func responseCookie(path, name string, loginComplete bool) bool {
 	if name == "__Host-karaoke_flow" {
 		return preSessionRoute(path) || path == accountPrefix+"rebind"
 	}
@@ -42,6 +58,8 @@ func responseCookie(path, name string) bool {
 		return false
 	}
 	switch path {
+	case accountPrefix + "login":
+		return loginComplete
 	case accountPrefix + "verify", accountPrefix + "logout", accountPrefix + "logout-all", accountPrefix + "password", accountPrefix + "rebind", accountPrefix + "reset", "/api/v1/karaoke/account":
 		return true
 	}

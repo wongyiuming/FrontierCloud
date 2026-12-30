@@ -63,7 +63,7 @@ func testRecordingAccountHTTP(t *testing.T, cache karaoke.Cache) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = accountsService.Login(ctx, flow, u.Username, password, "", "", info); err != nil {
+	if _, err = accountsService.Login(ctx, flow, u.Username, password, "", "", info); err != nil {
 		t.Fatal(err)
 	}
 	secret, _, err := accountsService.Enrollment(ctx, flow)

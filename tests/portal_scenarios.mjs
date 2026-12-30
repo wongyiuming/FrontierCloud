@@ -190,3 +190,172 @@ export async function checkDeletion(page, origin, themed, {password, account, ca
     console.error(themed ? 'Themed' : 'Lightweight', new URL(origin).hostname, 'recovery, deletion and subsequent access denial passed');
     return user;
 }
+
+// Use the two TLS names as independent cookie jars. Registration and the
+// first password login travel through the selected public ingress.
+export async function checkRegistrationPolicy(page, operator, origin, ingress, {password, account, captcha, code, scan}) {
+    const media = '/api/v1/media';
+    const route = origin + media + '/admin/site/registration-policy';
+    const passwordUser = '可选验证' + randomBytes(5).toString('hex');
+    const temporaryUser = '密码验证' + randomBytes(5).toString('hex');
+    const requiredUser = '必选验证' + randomBytes(5).toString('hex');
+    const at = (tab, name) => tab.getByRole('heading', {name, exact:true}).waitFor();
+    const click = (tab, name) => tab.getByRole('button', {name, exact:true}).click();
+    const readProfile = tab => tab.evaluate(async path => {
+        const r = await fetch(path + '/profile', {cache:'no-store'});
+        return r.ok ? (await r.json()).user.factor_status : r.status;
+    }, account);
+    async function login(tab, name, pass = password) {
+        await at(tab, '登录');
+        await tab.fill('#username', name);
+        await tab.fill('#password', pass);
+        const response = tab.waitForResponse(r => new URL(r.url()).pathname === account + '/login');
+        await click(tab, '登录');
+        assert.equal((await response).status(), 200);
+    }
+    async function register(tab, host, name) {
+        await tab.goto(host + '/auth/register?return_to=' + encodeURIComponent(media + '/video'));
+        await at(tab, '创建账号');
+        await captcha(tab);
+        await tab.fill('#username', name);
+        await tab.fill('#password', password);
+        await tab.fill('#confirm_password', password);
+        await click(tab, '注册');
+        await at(tab, '登录');
+        assert.equal(await readProfile(tab), 401);
+    }
+    async function checkDirectory(tab, host, factor) {
+        await tab.waitForURL(host + media + '/video');
+        await tab.locator('#categoryGrid a').first().waitFor();
+        assert.equal(await tab.evaluate(() => window.publicMediaReady), true);
+        assert.equal(await readProfile(tab), factor);
+        await tab.click('#personal-entry');
+        await at(tab, '个人中心');
+    }
+    async function bind(tab) {
+        const seed = await scan(tab);
+        if (Date.now() % 30000 > 27500) await tab.waitForTimeout(2500);
+        await tab.fill('#code', code(seed, -1));
+        await click(tab, '确认绑定');
+        await at(tab, '保存恢复码');
+        assert.ok((await tab.locator('.codes').innerText()).trim().split('\n').length > 1);
+        await click(tab, '我已保存，继续');
+        return seed;
+    }
+    const checkbox = tab => tab.locator('#registrationRequire2FA:enabled');
+    const policyResponse = (tab, method) => tab.waitForResponse(r => r.url() === route && r.request().method() === method);
+    async function openPolicy(tab, required) {
+        await tab.click('#usersPanel .module-heading');
+        assert.equal(await checkbox(tab).isChecked(), required);
+        assert.ok(await tab.locator('#registrationPolicySave').isDisabled());
+    }
+    async function setPolicy(required) {
+        await checkbox(operator).setChecked(required);
+        const saved = policyResponse(operator, 'POST');
+        await operator.click('#registrationPolicySave');
+        const response = await saved;
+        assert.equal(response.status(), 200);
+        const policy = await response.json();
+        assert.equal(policy.require_2fa, required);
+        assert.ok(Number.isSafeInteger(policy.revision) && policy.revision > 0);
+        const refreshed = policyResponse(operator, 'GET');
+        await operator.click('#registrationPolicyRefresh');
+        assert.deepEqual(await (await refreshed).json(), policy);
+        assert.equal(await checkbox(operator).isChecked(), required);
+    }
+
+    await openPolicy(operator, true);
+    const other = await operator.context().newPage();
+    await other.goto(origin + media + '/admin');
+    await openPolicy(other, true);
+    await checkbox(other).uncheck();
+    await setPolicy(false);
+    const stale = policyResponse(other, 'POST');
+    await other.click('#registrationPolicySave');
+    assert.equal((await stale).status(), 409);
+    assert.equal(await checkbox(other).isChecked(), false);
+    await other.close();
+    await operator.reload();
+    await openPolicy(operator, false);
+
+    await register(page, ingress, passwordUser);
+    await login(page, passwordUser);
+    await checkDirectory(page, ingress, 'password');
+    assert.ok(await page.locator('dd').first().innerText() === passwordUser);
+    assert.equal(await page.getByRole('button', {name:'重新生成恢复码'}).count(), 0);
+
+    // Requiring enrollment for new registrations cannot retroactively
+    // change this user's credentials or the permissions of a new session.
+    await setPolicy(true);
+    const peer = await page.context().newPage();
+    await peer.goto(origin + '/auth?return_to=%2Faccount');
+    await login(peer, passwordUser);
+    await at(peer, '个人中心');
+    assert.equal(await readProfile(peer), 'password');
+    assert.ok([401, 403].includes(await peer.evaluate(async url => (await fetch(url)).status, route)));
+    await setPolicy(false);
+    await page.bringToFront();
+    await click(page, '启用两步验证');
+    assert.equal(await page.locator('#code').count(), 0);
+    await page.fill('#current_password', password);
+    await click(page, '确认启用两步验证');
+    const seed = await bind(page);
+    await at(page, '登录');
+    assert.equal(await readProfile(page), 401);
+    assert.equal(await readProfile(peer), 401);
+    await peer.close();
+
+    await login(page, passwordUser);
+    await at(page, '两步验证');
+    assert.equal(await readProfile(page), 401);
+    await page.fill('#code', code(seed));
+    await click(page, '验证并登录');
+    await checkDirectory(page, ingress, 'bound');
+    await click(page, '注销账号');
+    await page.locator('#code').waitFor();
+    await click(page, '取消');
+    await at(page, '个人中心');
+    console.error('Password login, voluntary enrollment, peer revocation and mandatory subsequent OTP passed');
+
+    // An account that never enrolls still needs its current password to
+    // change credentials or confirm deletion. Neither form should ask for OTP.
+    await register(page, origin, temporaryUser);
+    await login(page, temporaryUser);
+    await checkDirectory(page, origin, 'password');
+    await click(page, '修改密码');
+    assert.equal(await page.locator('#code').count(), 0);
+    const nextPassword = password + 'x';
+    await page.fill('#current_password', password);
+    await page.fill('#new_password', nextPassword);
+    await page.fill('#confirm_password', nextPassword);
+    await click(page, '确认修改密码');
+    await at(page, '登录');
+    assert.equal(await readProfile(page), 401);
+    await login(page, temporaryUser, nextPassword);
+    await checkDirectory(page, origin, 'password');
+    await click(page, '注销账号');
+    assert.equal(await page.locator('#code').count(), 0);
+    async function remove(current) {
+        await page.fill('#current_password', current);
+        const result = page.waitForResponse(r => r.url() === origin + account && r.request().method() === 'DELETE');
+        await click(page, '确认注销并删除全部录音');
+        return (await result).status();
+    }
+    assert.equal(await remove(password), 400);
+    await page.locator('.notice[role=alert]').waitFor();
+    assert.equal(await readProfile(page), 'password');
+    assert.equal(await remove(nextPassword), 200);
+    await page.waitForURL(origin + media);
+    await page.locator('#account-result').filter({hasText:'账号已注销'}).waitFor();
+    assert.equal(await readProfile(page), 401);
+    console.error('Password change, stale password rejection and self-deletion passed');
+
+    await setPolicy(true);
+    await register(page, origin, requiredUser);
+    await login(page, requiredUser);
+    await at(page, '绑定验证器');
+    assert.equal(await readProfile(page), 401);
+    await bind(page);
+    await checkDirectory(page, origin, 'bound');
+    console.error('Administrator switch, stale save, reload and mandatory enrollment for new accounts passed');
+}

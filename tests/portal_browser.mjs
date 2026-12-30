@@ -5,7 +5,7 @@ import {randomBytes} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {createInterface} from 'node:readline';
-import {checkDeletion, checkUHD} from './portal_scenarios.mjs';
+import {checkDeletion, checkRegistrationPolicy, checkUHD} from './portal_scenarios.mjs';
 
 const require = createRequire(import.meta.url);
 const {chromium} = require(process.env.FC_PLAYWRIGHT_MODULE || 'playwright');
@@ -97,7 +97,14 @@ const lightweight = () => assert.deepEqual(paths.filter(path => path.includes('/
 try {
     const scenario = process.env.FC_PORTAL_SCENARIO || 'standard';
     if (scenario === 'standard') await standard();
-    else {
+    else if (scenario === 'registration-policy') {
+        const admin = await browser.newContext({ignoreHTTPSErrors:true});
+        admin.setDefaultTimeout(12000);
+        admin.on('page', tab => tab.on('pageerror', error => errors.push(error.name)));
+        const {operator} = await settings(admin);
+        await checkRegistrationPolicy(page, operator, origin, ingress, {password, account, captcha, code, scan});
+        await admin.close();
+    } else {
         assert.ok(['uhd', 'deletion', 'deletion-inverse'].includes(scenario), 'Unknown portal scenario');
         const fixture = {password, account, captcha, code, scan};
         const deletion = scenario !== 'uhd';
@@ -307,8 +314,8 @@ async function concurrentFirstVisit() {
     } finally { await fresh.close(); }
 }
 
-async function settings() {
-    const operator = await context.newPage();
+async function settings(operatorContext = context) {
+    const operator = await operatorContext.newPage();
     const route = home + '/admin/site/festival-renderer';
     const denied = await operator.goto(route);
     assert.ok([401, 403].includes(denied.status()));

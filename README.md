@@ -11,17 +11,19 @@ and HTTPS remain in place.
 **Deployment scope.** The installation commands below assume a fresh data
 directory, database and volumes. Plain cannot read legacy ciphertext or
 upgrade a live volume. Use the [offline copy procedure](migrations/README.md)
-only for the same Plain generation 16 or 17 installation. Keep the source
-intact. Generation 18 stores a private music bookmark per account. Rehearse
+only for the same Plain generation 16, 17 or 18 installation. Keep the source
+intact. Generation 19 adds the registration policy and preserves existing
+accounts, authenticator bindings and music bookmarks. Rehearse
 the conversion on every node and retain the matching authentication key.
 Build every node from the same reviewed commit. The online installer
 defaults to the stable branch. To evaluate these changes before release,
 use the source build below from the review branch in isolation.
 
 The home page remains public. Music, video, karaoke, recordings and the
-personal center require a public account, password and authenticator code.
-Start at `/auth/register` or sign in at `/auth`. Save the one-time recovery
-codes privately. Keep a protected backup of the matching runtime `auth.key`
+personal center require a public account. Register at `/auth/register`,
+then sign in at `/auth`. By default, the first login requires authenticator
+enrollment. Save the one-time recovery codes privately when you enroll.
+Keep a protected backup of the matching runtime `auth.key`
 separate from the database and media.
 An administrator login grants no public session. The optional festival
 scenes start disabled. See [access and settings](docs/public-auth-portal.md).
@@ -116,6 +118,13 @@ quota of 1 GiB. Writes must also leave 1 GiB of free disk space. Use the
 admin interface to manage directories and select a writable node for each
 upload. Test playback, seeking, and track changes in a browser without an
 administrator session.
+
+To configure two-factor authentication (2FA), open `公共用户认证管理` in
+the Master's AdminGUI. Set `新用户注册后强制绑定两步验证（2FA）` and choose
+`保存注册策略`. Clearing the checkbox allows new users to sign in with a
+password and enable 2FA later in `个人中心`. The [registration policy](docs/public-authentication.md#registration-policy)
+applies only to accounts created after the change. Existing accounts keep
+their login requirements.
 
 Run the following commands on each unpaired storage host. For Relay, replace
 the first command with `cd frontiercloud-plain-relay`. Storage nodes do not

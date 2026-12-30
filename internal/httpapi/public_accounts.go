@@ -163,13 +163,19 @@ func (a *KaraokeAccounts) credentials(register bool) gin.HandlerFunc {
 			return
 		}
 		var err error
+		var session karaoke.Session
 		if register {
 			err = a.service.Register(c.Request.Context(), f, body.Username, body.Password, body.Confirm, body.Challenge, body.Captcha, a.info(c))
 		} else {
-			err = a.service.Login(c.Request.Context(), f, body.Username, body.Password, body.Challenge, body.Captcha, a.info(c))
+			session, err = a.service.Login(c.Request.Context(), f, body.Username, body.Password, body.Challenge, body.Captcha, a.info(c))
 		}
 		if err != nil {
 			karaokeError(c, err)
+			return
+		}
+		if session.Token != "" {
+			a.cookies(c, session, false)
+			c.JSON(200, gin.H{"step": "complete", "scope": karaoke.SessionScope(session.Token)})
 			return
 		}
 		a.sendFlow(c, f)

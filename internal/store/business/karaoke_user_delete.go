@@ -46,6 +46,13 @@ func (r *Repository) StageUserDeletion(ctx context.Context, id string, expected 
 		stmt := "UPDATE public_auth SET revision=revision+1,epoch=epoch+1,grant_digest='',grant_until=0 WHERE user_id=?"
 		args := []any{id}
 		if expected != nil {
+			auth, err := scanAuthState(q.QueryRowContext(ctx, "SELECT "+authColumns+" FROM public_auth a WHERE a.user_id=?", id))
+			if err != nil {
+				return err
+			}
+			if expected.SessionProof == "" || expected.SessionProof != auth.SessionProof() {
+				return store.ErrAccountConflict
+			}
 			stmt += " AND epoch=?"
 			args = append(args, expected.SessionEpoch)
 		}

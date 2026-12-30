@@ -250,6 +250,16 @@
         <section id="usersPanel" class="admin-module users-panel" data-admin-module="users">
             <button class="module-heading" type="button" aria-expanded="false"><span><strong>公共用户认证管理</strong><small>账号安全、两步验证、录音配额与审计</small></span><b>＋</b></button>
             <div class="module-content">
+                <section id="registrationPolicy" class="site-access-note" aria-labelledby="registrationPolicyTitle" hidden>
+                    <div class="system-toolbar">
+                        <label id="registrationPolicyTitle"><input type="checkbox" id="registrationRequire2FA" disabled> 新用户注册后强制绑定两步验证（2FA）</label>
+                        <span class="spacer"></span>
+                        <button type="button" id="registrationPolicyRefresh">刷新策略</button>
+                        <button type="button" id="registrationPolicySave" disabled>保存注册策略</button>
+                    </div>
+                    <div id="registrationPolicyStatus" role="status">尚未读取注册策略。</div>
+                    <small>默认开启。关闭后，新用户可以仅凭密码登录，之后可在个人中心绑定验证器。修改只影响保存后注册的用户。</small>
+                </section>
                 <p class="site-access-note">封禁、注销和强制下线对音乐、视频和卡拉 OK 同时生效。解除临时锁定不会解除封禁，解封后必须重新登录。</p>
                 <form id="usersFilterForm" class="nodes-toolbar">
                     <input id="usersQuery" aria-label="搜索用户名" type="search" minlength="2" maxlength="64" placeholder="用户名（至少 2 个字符）">
