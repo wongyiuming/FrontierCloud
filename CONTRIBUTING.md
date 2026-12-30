@@ -9,7 +9,7 @@ interfaces, deployment instructions and regression tests together.
 
 All frontend work MUST use HTML, CSS and native JavaScript. Keep native DOM rendering and Web APIs on every public and administrative page. Do not ship JSX, TSX, frontend frameworks or rendering engines.
 
-The sole exception is optional Rust compiled to WebAssembly for the four
+The sole exception is optional Rust compiled to WebAssembly for the three
 festival scenes on the public authentication and account portal. Forms,
 navigation and all other pages remain native. The default lightweight
 portal loads no festival code. No third-party scene engine is allowed.

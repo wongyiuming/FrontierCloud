@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 const asset = name => readFileSync(new URL('../static/' + name, import.meta.url));
 const html = asset('media/portal.html').toString();
 const head = html.split('</head>')[0];
-const themes = ['christmas', 'ice', 'spring', 'courtyard'];
+const themes = ['christmas', 'ice', 'pelican'];
 
 test('the theme, complete component styles and all core scenes precede the panel', () => {
     assert.match(head, /<html[^>]*{{PORTAL_THEME_ATTR}}/);
@@ -20,6 +20,7 @@ test('the theme, complete component styles and all core scenes precede the panel
     assert.match(css, /:root\[data-mode="off"\]/);
     assert.match(css, /:is\(#portal-panel, \.portal-status\) \.brand::before/);
     assert.match(css, /:is\(#portal-panel, \.portal-status\) :is\(input, select\):focus/);
+    assert.deepEqual([...html.matchAll(/<img id="still-([a-z]+)"/g)].map(match => match[1]), themes);
     for (const theme of themes) {
         // A CSS image can have layout dimensions before its first visible pixel.
         const image = '<img id="still-' + theme + '" decoding="sync" alt="" src="data:image/webp;base64,{{PORTAL_' +

@@ -52,8 +52,8 @@ function state() {
 
 // Keep the two local browser harnesses on the same portal template, nonce
 // handling, public contract and immutable asset URLs as the HTTP fixture.
-const themes = ['christmas','spring','ice','courtyard'];
-function portal(response,theme=new Date().getMonth()===11?'christmas':'spring') {
+const themes = ['christmas','ice','pelican'];
+function portal(response,theme=new Date().getMonth()===11?'christmas':'pelican') {
     assert(themes.includes(theme));
     const nonce = randomBytes(32).toString('base64').replace(/=+$/,'');
     const s = state();
@@ -71,9 +71,8 @@ function portal(response,theme=new Date().getMonth()===11?'christmas':'spring') 
         PORTAL_BRAND:content('static/brand/frontier-entertainment.webp').toString('base64'),
         PORTAL_MODE:mode, PORTAL_REVISION:s.revision??'', PORTAL_THEME:theme,
         PORTAL_THEME_ATTR:mode==='off'?'':'data-theme="'+theme+'"',
-        PORTAL_SPRING:content('static/media/portal-spring.webp').toString('base64'),
+        PORTAL_PELICAN:content('static/media/portal-pelican.webp').toString('base64'),
         PORTAL_ICE:content('static/media/portal-ice.webp').toString('base64'),
-        PORTAL_COURTYARD:content('static/media/portal-courtyard.webp').toString('base64'),
         PORTAL_CHRISTMAS:content('static/media/portal-christmas.webp').toString('base64'),
     };
     const html = template.replace(/\{\{([A-Z_]+)\}\}/g, (_,key)=>{
@@ -294,7 +293,7 @@ async function checkLiveEnable(page) {
     const origin = 'http://127.0.0.1:' + server.address().port;
     const submitted = Date.now();
     preparing=true;
-    await page.locator('html[data-theme=spring]').waitFor({state:'attached',timeout:3500});
+    await page.locator('html[data-theme=pelican]').waitFor({state:'attached',timeout:3500});
     const prepared = Date.now();
     assert.equal(await scene.locator('canvas').count(),0);
     await sleep(Math.max(0,3500-(prepared-submitted)));
@@ -318,7 +317,7 @@ async function checkLiveEnable(page) {
         if (entry.mode==='off' && entry.at<dom.transitions[first].at) continue;
         assert(entry.theme && entry.styled && (entry.posted || entry.painted),JSON.stringify(entry));
     }
-    const applied = dom.transitions.slice(first).find(t=>t.mode==='on' && t.theme==='spring');
+    const applied = dom.transitions.slice(first).find(t=>t.mode==='on' && t.theme==='pelican');
     assert(applied);
     return {submitted,prepared,effective,confirmed,applied:applied.at,samples,dom};
 }
@@ -424,7 +423,7 @@ async function run(){
                 return;
             }
             await settle();
-            if(enabled) await page.locator('#portal-tools [data-action=spring]').waitFor();
+            if(enabled) await page.locator('#portal-tools [data-action=pelican]').waitFor();
         };
         const capture = async file=> {
             const overflow = await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
@@ -468,7 +467,7 @@ async function run(){
             for (const theme of themes) {
                 await page.evaluate(value=>localStorage.setItem('portal.festival.theme',value),theme);
                 for (const boundary of ['<body>', '<div id="portal-stills"', '<img id="still-christmas"',
-                    '<img id="still-spring"', '<img id="still-ice"', '<img id="still-courtyard"', '<div id="portal-scene"',
+                    '<img id="still-ice"', '<img id="still-pelican"', '<div id="portal-scene"',
                     '<main id="portal"', '<h1 id="portal-title"']) {
                     cutBefore = boundary;
                     await page.goto(origin+'/auth');
@@ -778,7 +777,7 @@ async function run(){
                 assert.equal(await input.inputValue(),'demo');
             }
 
-            await page.evaluate(()=>localStorage.setItem('portal.festival.theme','spring'));
+            await page.evaluate(()=>localStorage.setItem('portal.festival.theme','pelican'));
             for (const failure of ['unknown','invalid','stale-off','timeout','assets-not-ready','manifest','festival.css','portal.js']) {
                 activity=[];
                 fault=failure;
@@ -795,9 +794,9 @@ async function run(){
                 await sleep(300);
                 assert(activity.includes(rendererPath));
                 assert.equal(await page.locator('canvas').count(),0);
-                await themed('spring');
+                await themed('pelican');
                 fault='';
-                await recovered('recover-'+failure,'spring',Date.now());
+                await recovered('recover-'+failure,'pelican',Date.now());
                 if (failure!=='unknown') assert.equal(await input.inputValue(),'demo');
                 else assert(await input.isEditable());
             }
@@ -805,7 +804,7 @@ async function run(){
             await page.evaluate(()=>window.lastWorker.terminate());
             const terminated = Date.now();
             await page.locator('#portal-scene[data-engine=main] canvas.painted').waitFor();
-            await recovered('worker-stopped','spring',terminated);
+            await recovered('worker-stopped','pelican',terminated);
             assert.equal(await input.inputValue(),'demo');
 
         }
@@ -907,11 +906,11 @@ async function run(){
         }
         // Start lifecycle checks from the same login view in both suites.
         // The last scene visited by the view matrix can change independently.
-        await page.evaluate(()=>localStorage.setItem('portal.festival.theme','spring'));
+        await page.evaluate(()=>localStorage.setItem('portal.festival.theme','pelican'));
         await visit('login');
         await render();
         await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
-        await themed('spring');
+        await themed('pelican');
         choose(false);
         await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
         await page.locator('html:not([data-theme])').waitFor();
@@ -922,7 +921,7 @@ async function run(){
         await visit('login');
         await render();
         await input.fill('synthetic');
-        for(const name of ['christmas','ice','courtyard','spring']) await click(name);
+        for(const name of themes) await click(name);
         await render();
         assert.equal(await input.inputValue(),'synthetic');
         assert.equal(await scene.locator('canvas').count(),1);
@@ -940,7 +939,7 @@ async function run(){
         await page.emulateMedia({reducedMotion:'reduce'});
         activity=[];
         await visit('register');
-        await themed('spring');
+        await themed('pelican');
         assert.equal(await page.locator('canvas').count(),0);
         assert.equal(activity.filter(x=>x.includes('.wasm')).length,0);
         await capture('reduced-still');
@@ -1021,9 +1020,9 @@ async function run(){
         assert(!(await page.locator('body').innerText()).includes(account.username));
         assert(Date.now()-now<=60000);
         assert.equal(await page.locator('html[data-dinner]').count(),1);
-        record('fullscreen-denied-authority-failure',{suspendedMs:Date.now()-now,dom:await themed('spring')});
+        record('fullscreen-denied-authority-failure',{suspendedMs:Date.now()-now,dom:await themed('pelican')});
         fault='';
-        await recovered('dinner-reconnected','spring',Date.now());
+        await recovered('dinner-reconnected','pelican',Date.now());
         assert.equal(await page.locator('input,#portal-panel,dialog[open]').count(),0);
         assert(!(await page.locator('body').innerText()).includes(account.username));
         await click('dinner');

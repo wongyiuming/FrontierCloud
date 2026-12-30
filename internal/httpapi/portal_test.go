@@ -331,7 +331,7 @@ func testFestivalAdminAndFallback(t *testing.T, cache admin.Cache) {
 	}
 	manifest, _ := json.Marshal(pack)
 	write("manifest.json", manifest)
-	asset := "/static/festival/spring.wasm?v=" + pack.Files["spring.wasm"][:16]
+	asset := "/static/festival/pelican.wasm?v=" + pack.Files["pelican.wasm"][:16]
 	expect(call("GET", asset, "", false), 404)
 	results := make(chan int, 2)
 	start := time.Now()
@@ -357,7 +357,7 @@ func testFestivalAdminAndFallback(t *testing.T, cache admin.Cache) {
 	}
 	portal("on", digestHex(manifest))
 	expect(call("POST", setting, `{"enabled":true,"revision":1}`, true), 200)
-	for _, theme := range []string{"christmas", "ice", "spring", "courtyard"} {
+	for _, theme := range []string{"christmas", "ice", "pelican"} {
 		for ext, mime := range map[string]string{".wasm": "application/wasm", ".webp": "image/webp"} {
 			file := theme + ext
 			hash := pack.Files[file]

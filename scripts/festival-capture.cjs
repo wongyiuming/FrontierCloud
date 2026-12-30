@@ -10,6 +10,7 @@ const out = path.resolve(process.argv[2] || '.cache/scene/capture');
 const record = process.argv.includes('--record');
 const compact = process.argv.includes('--compact');
 const egl = process.argv.includes('--egl');
+const sceneIds = {christmas:0, ice:2, pelican:1};
 const sha = data => createHash('sha256').update(data).digest('hex');
 const {files} = JSON.parse(fs.readFileSync(path.join(root,'manifest.json')));
 const fetchAsset = name => {
@@ -49,7 +50,7 @@ async function capture(browser,theme) {
         const result={theme, ...frame.stats, sha256:sha(bytes)};
         if(record) {
             const download = page.waitForEvent('download',{timeout:780000});
-            const movie = await page.evaluate(async ({name,compact})=>{
+            const movie = await page.evaluate(async ({name,compact,scene})=>{
                 const canvas=document.querySelector('canvas');
                 const width=compact?1280:3840, height=compact?720:2160;
                 const stream=canvas.captureStream(compact?16:30);
@@ -65,7 +66,7 @@ async function capture(browser,theme) {
                 const original=WebGL2RenderingContext.prototype.uniform4fv;
                 let previous=0,frames=0,wrapped=false;
                 WebGL2RenderingContext.prototype.uniform4fv=function(location,values){
-                    if(values.length===4 && values[2]===['christmas','spring','ice','courtyard'].indexOf(name) && values[3]===0 && values[0]>0) {
+                    if(values.length===4 && values[2]===scene && values[3]===0 && values[0]>0) {
                         if(previous>175 && values[0]<5)wrapped=true;
                         if(values[0]!==previous) frames++;
                         previous=values[0];
@@ -86,7 +87,7 @@ async function capture(browser,theme) {
                 link.download=name+'.webm';
                 link.click();
                 return {width,height,durationMs:performance.now()-duration,frames,wrapped,bytes:file.size,format:opts.mimeType};
-            },{name:theme,compact});
+            },{name:theme,compact,scene:sceneIds[theme]});
             const clip = await download;
             await clip.saveAs(path.join(out,theme+'.webm'));
             result.recording = movie;
@@ -103,7 +104,7 @@ async function capture(browser,theme) {
         args:egl ? ['--enable-gpu','--use-angle=gl-egl','--enable-webgl'] : ['--enable-unsafe-swiftshader'],
     });
     try {
-        const variants = ['christmas','spring','ice','courtyard'];
+        const variants = Object.keys(sceneIds);
         const requested = process.argv.slice(3).filter(arg => !arg.startsWith('--'));
         for (const theme of requested.length ? requested : variants) {
             if (!variants.includes(theme)) throw new Error('Unknown theme');
