@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 VIEWPORTS = [(390, 844), (768, 1024), (1360, 768)]
 ASSETS = ["static/media/audio-player.html", "static/css/player.css",
           "static/css/lyrics-window.css", "static/js/player.js",
-          "static/js/audio-continuous-stream.js", "static/js/lyrics-window.js"]
+          "static/js/audio-continuous-stream.js", "static/js/lyrics-window.js", "static/js/player-layout.js"]
 
 # Use actual element/text-node identity, independent of implementation row keys.
 PROBE = r"""() => {
@@ -113,21 +113,22 @@ def shipped_page(assets):
     template = assets[ASSETS[0]]
     assert template.index('{{PLAYER_CSS_URL}}') < template.index('/static/css/lyrics-window.css')
     assert template.index('{{PLAYER_JS_URL}}') < template.index('/static/js/audio-continuous-stream.js') < template.index('/static/js/lyrics-window.js')
-    inline = re.findall(r'<script\s*>(.*?)</script>', template, re.S)
-    assert len(inline) == 2 and 'FrontierPlayerLayout' in inline[-1]
+    assert len(re.findall(r'<script\s*>', template)) == 1
+    assert '<script src="/static/js/player-layout.js"></script>' in template
+    assert 'FrontierPlayerLayout' in assets[ASSETS[-1]]
     markup = re.sub(r'<script\b[^>]*>.*?</script>', '', template, flags=re.S)
     for url, name in [('{{PLAYER_CSS_URL}}', 'static/css/player.css'),
                       ('/static/css/lyrics-window.css', 'static/css/lyrics-window.css')]:
         tag = re.compile(r'<link\b[^>]*href="' + re.escape(url) + r'"[^>]*>')
         markup, count = tag.subn(lambda _match: '<style>' + assets[name] + '</style>', markup)
         assert count == 1, name
-    return markup, inline[-1]
+    return markup
 
 
 def run(output, assets_root=None):
     root = (assets_root or Path(__file__).resolve().parents[1]).resolve()
     assets = {name: (root/name).read_text(encoding='utf-8') for name in ASSETS}
-    markup, layout_script = shipped_page(assets)
+    markup = shipped_page(assets)
     output.mkdir(parents=True, exist_ok=True)
     results, failures = [], []
     report = {'real_chromium': True, 'assets_root': str(root),
@@ -159,7 +160,6 @@ def run(output, assets_root=None):
                     page.add_script_tag(content="window.PLAYER_KIND = 'audio';")
                     for name in ASSETS[3:]:
                         page.add_script_tag(content=assets[name])
-                    page.add_script_tag(content=layout_script)
                     page.wait_for_timeout(300)
                     short = [{'time': index, 'text': f'第{index:02d}句 短歌词'} for index in range(18)]
                     mixed = [{'time': index, 'text': (f'第{index:02d}句 长歌词自动换行不改变字体大小并且完整保留文字顶端和底部' * 3)

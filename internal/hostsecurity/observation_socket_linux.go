@@ -12,6 +12,8 @@ import (
     "sync"
     "syscall"
     "time"
+
+    "golang.org/x/sys/unix"
 )
 
 // LocalObservation is sent across the monitor's private Compose volume. It
@@ -78,4 +80,25 @@ func (s *ObservationSocket) Send(event LocalObservation) error {
     }
     if err!=nil {s.consumer.Close();s.consumer=nil}
     return err
+}
+
+// Connected checks only the accepted, UID-verified socket. A quiet network
+// must not require synthetic packets to notice that the consumer went away.
+func (s *ObservationSocket) Connected() bool {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    if s.consumer == nil {
+        return false
+    }
+    raw, err := s.consumer.SyscallConn()
+    if err != nil {
+        return false
+    }
+    connected := false
+    err = raw.Control(func(fd uintptr) {
+        fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLRDHUP}}
+        n, err := unix.Poll(fds, 0)
+        connected = err == nil && n == 0
+    })
+    return err == nil && connected
 }

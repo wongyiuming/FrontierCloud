@@ -8,6 +8,7 @@ import (
 
 var capabilityName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
+const SessionDeliveryCapability = "session-delivery-v1"
 const PublicIngressProxyCapability = "public-ingress-proxy-v1"
 const NativePlainProofCapability = "native-plain-proof-v4"
 
@@ -21,7 +22,7 @@ func BaselineCapabilities() []string {
 // Keep it separate from the legacy fallback: a missing capability field must
 // never authorize migration on a peer that predates the migration protocol.
 func AdvertisedCapabilities() []string {
-	return []string{"media-v2", "native-transport-apply-v1", "node-auth-v2", "recordings-v2", "storage-v2"}
+	return []string{"media-v2", "native-transport-apply-v1", "node-auth-v2", "recordings-v2", SessionDeliveryCapability, "storage-v2"}
 }
 
 // ReadCapabilities is called only after authenticating a protocol-v2 peer.

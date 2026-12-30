@@ -6,6 +6,8 @@ import urllib.parse
 
 from playwright.sync_api import sync_playwright
 
+from browser_public_account import check_deletion, sign_in
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -61,6 +63,8 @@ def main():
             print('PASS: Admin maintenance on/off, hashed maintenance script and CSS, security headers on real 503')
             browser.close()
             return
+        deletion_proof = []
+        sign_in(context, base, deletion_proof=deletion_proof)
         for route in ('/api/v1/media', '/api/v1/media/music'):
             response = page.goto(base + route, wait_until='networkidle')
             assert response.status == 200
@@ -86,10 +90,28 @@ def main():
         assert page.evaluate('!!window.injectedScriptExecuted || !!window.injectedHandlerExecuted || !!window.injectedMarkerExecuted') is False
         media_id = page.evaluate('currentMediaList[0].karaoke_id')
         assert media_id
-        page.goto(base + '/karaoke/?media=' + urllib.parse.quote(media_id), wait_until='networkidle')
+        query = urllib.parse.urlencode({'media': media_id})
+        bare = base + '/karaoke?' + query
+        canonical = '/karaoke/?' + query
+        # Following redirects would hide an automatic Nginx 301 before Gin checks the session.
+        anonymous = browser.new_context()
+        try:
+            redirect = anonymous.request.get(bare, max_redirects=0)
+            assert redirect.status == 303, ('anonymous karaoke', redirect.status)
+            assert redirect.headers['location'] == '/auth?' + urllib.parse.urlencode({'return_to': canonical})
+            assert 'no-store' in redirect.headers['cache-control']
+        finally:
+            anonymous.close()
+        redirect = context.request.get(bare, max_redirects=0)
+        assert redirect.status == 303, ('signed-in karaoke', redirect.status)
+        assert redirect.headers['location'] == canonical
+        assert 'no-store' in redirect.headers['cache-control']
+        print('PASS: bare karaoke first hop preserves media for anonymous and signed-in users')
+        page.goto(base + canonical, wait_until='networkidle')
         assert 'no-store' in context.request.get(base + '/karaoke/').headers['cache-control']
         assert page.evaluate('window.cspViolations') == []
         assert page.evaluate("(document.permissionsPolicy||document.featurePolicy).allowsFeature('microphone')") is True
+        check_deletion(context, deletion_proof)
         response = context.request.post(base + '/api/v1/media/admin/elevate', form={'token': admin_key})
         if response.status != 200:
             try:

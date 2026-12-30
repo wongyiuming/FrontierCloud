@@ -33,7 +33,7 @@ func TestKaraokeAccountProxyAuthenticatesAndFiltersCredentials(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if r.Header.Get("X-Karaoke-CSRF") != "csrf-proof" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "__Host-karaoke_session=session; __Host-karaoke_csrf=csrf" {
+		if r.Header.Get("X-Karaoke-CSRF") != "csrf-proof" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "__Host-karaoke_flow=pending" {
 			t.Errorf("incorrect forwarded credential boundary: %v", r.Header)
 		}
 		body, _ := io.ReadAll(r.Body)
@@ -59,13 +59,13 @@ func TestKaraokeAccountProxyAuthenticatesAndFiltersCredentials(t *testing.T) {
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", "https://entry.example")
 		r.Header.Set("X-Karaoke-CSRF", "csrf-proof")
-		r.Header.Set("Cookie", "admin=must-not-forward; __Host-karaoke_session=session; __Host-karaoke_csrf=csrf")
+		r.Header.Set("Cookie", "admin=must-not-forward; __Host-karaoke_flow=pending; __Host-karaoke_session=session; __Host-karaoke_csrf=csrf")
 		r.Header.Set("Authorization", "Bearer must-not-forward")
 		return r
 	}
 	w := newRecorder()
 	h.ServeHTTP(w, request())
-	if w.Code != http.StatusOK || len(w.Result().Cookies()) != 2 || w.Header().Get("Cache-Control") != "private, no-store" || calls.Load() != 1 {
+	if w.Code != http.StatusOK || len(w.Result().Cookies()) != 0 || w.Header().Get("Cache-Control") != "private, no-store" || calls.Load() != 1 {
 		t.Fatalf("account response: status %d cookies %v calls %d", w.Code, w.Result().Cookies(), calls.Load())
 	}
 	if w.Header().Get("X-Captcha-Required") != "1" {
@@ -82,7 +82,7 @@ func TestKaraokeAccountProxyAuthenticatesAndFiltersCredentials(t *testing.T) {
 		t.Fatal("login refusal lost its captcha challenge")
 	}
 	duplicate := request()
-	duplicate.Header.Set("Cookie", "__Host-karaoke_session=a; __Host-karaoke_session=b")
+	duplicate.Header.Set("Cookie", "__Host-karaoke_flow=a; __Host-karaoke_flow=b")
 	w = newRecorder()
 	h.ServeHTTP(w, duplicate)
 	if w.Code != http.StatusBadRequest || calls.Load() != 3 {
@@ -93,6 +93,82 @@ func TestKaraokeAccountProxyAuthenticatesAndFiltersCredentials(t *testing.T) {
 	h.ServeHTTP(w, request())
 	if w.Code != http.StatusForbidden || calls.Load() != 3 {
 		t.Fatalf("stale ingress invoked account mutation: %d calls %d", w.Code, calls.Load())
+	}
+}
+
+func TestLoginSessionCookiesRequireCompletedResponse(t *testing.T) {
+	const complete = `{"scope":"0123456789abcdef0123456789abcdef","step":"complete"}`
+	for _, tc := range []struct {
+		name, action, reply string
+		status              int
+		wantSession         bool
+	}{
+		{"password login", "login", complete, 200, true},
+		{"enrollment", "login", `{"step":"bind","csrf":"pending"}`, 200, false},
+		{"second factor", "login", `{"step":"verify","csrf":"pending"}`, 200, false},
+		{"rejected", "login", complete, 401, false},
+		{"missing scope", "login", `{"step":"complete"}`, 200, false},
+		{"bad scope", "login", `{"step":"complete","scope":"bad"}`, 200, false},
+		{"incomplete JSON", "login", complete[:len(complete)-1], 200, false},
+		{"registration", "register", complete, 200, false},
+		{"recovery", "recover", complete, 200, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Cookie") != "__Host-karaoke_flow=pending" {
+					t.Error("business credentials forwarded into password or recovery flow")
+				}
+				for _, name := range []string{"__Host-karaoke_session", "__Host-karaoke_csrf", "__Host-karaoke_flow", "admin"} {
+					http.SetCookie(w, &http.Cookie{Name: name, Value: "fixture", Path: "/", Secure: true, HttpOnly: name != "__Host-karaoke_csrf", SameSite: http.SameSiteLaxMode})
+				}
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.WriteHeader(tc.status)
+				// Split the reply at the last byte so the cookie decision must
+				// use the complete bounded control response.
+				_, _ = io.WriteString(w, tc.reply[:len(tc.reply)-1])
+				w.(http.Flusher).Flush()
+				_, _ = io.WriteString(w, tc.reply[len(tc.reply)-1:])
+			}))
+			defer server.Close()
+			h := testProxy(t, server)
+			req := incoming(http.MethodPost, accountPrefix+tc.action, strings.NewReader("{}"))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", "https://entry.example")
+			req.Header.Set("X-Karaoke-CSRF", "proof")
+			req.Header.Set("Cookie", "__Host-karaoke_flow=pending; __Host-karaoke_session=previous; __Host-karaoke_csrf=previous; admin=previous")
+			w := newRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != tc.status || w.Body.String() != tc.reply || w.Header().Get("Cache-Control") != "private, no-store" {
+				t.Fatalf("unexpected login reply, status %d", w.Code)
+			}
+			got := map[string]bool{}
+			for _, c := range w.Result().Cookies() {
+				got[c.Name] = true
+			}
+			if !got["__Host-karaoke_flow"] || got["admin"] || got["__Host-karaoke_session"] != tc.wantSession || got["__Host-karaoke_csrf"] != tc.wantSession {
+				t.Errorf("unexpected cookie names: %v", got)
+			}
+		})
+	}
+}
+
+func TestListeningPositionProxy(t *testing.T) {
+	const path = accountPrefix + "listening-position"
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		if !Eligible(incoming(method, path, nil)) || !requestCookie(method, path, "__Host-karaoke_session") ||
+			requestCookie(method, path, "__Host-karaoke_csrf") != (method == http.MethodPost) ||
+			requestCookie(method, path, "__Host-karaoke_flow") || requestCookie(method, path, "admin") ||
+			responseCookie(path, "__Host-karaoke_session", false) || responseCookie(path, "__Host-karaoke_csrf", false) {
+			t.Fatalf("%s must use only the public session and write proof", method)
+		}
+	}
+	if Eligible(incoming(http.MethodDelete, path, nil)) || Eligible(incoming(http.MethodGet, path+"/other", nil)) {
+		t.Fatal("unreviewed position route eligible")
+	}
+	for _, file := range []string{"js/music-progress.js", "js/music-resume.js", "css/music-resume.css", "js/player-layout.js"} {
+		if !Eligible(incoming(http.MethodGet, "/static/"+file+"?v=abcdef0123456789", nil)) {
+			t.Errorf("missing public playback asset %s", file)
+		}
 	}
 }
 

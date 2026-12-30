@@ -141,6 +141,8 @@ def run(work, project, revision):
       - {work / 'certificate.test'}:/certificate.test:ro
       - {case}:/fixture
   web:
+    depends_on:
+      host-port-monitor: !reset null
     image: {native}
     cpus: 1
     mem_limit: 256m
@@ -339,6 +341,7 @@ def run_ip(work, project, revision):
             base = ROOT / ('docker-compose.yaml' if profile == 'business' else 'docker-compose.storage.yaml')
             cfg = json.loads(call(['docker', 'compose', '--project-directory', str(case), '--env-file', '/dev/null', '-f', str(base),
                                    'config', '--format', 'json'], env=environment))
+            cfg['services']['web']['depends_on'].pop('host-port-monitor')
             cfg['services'].pop('host-port-monitor')
             for service, spec in cfg['services'].items():
                 spec.pop('ports', None)

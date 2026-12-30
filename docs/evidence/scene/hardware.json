@@ -1,0 +1,146 @@
+{
+  "manifest_sha256": "ad95d1027efb62ebf98cf252847c2b489f12de14150969ac5494ea90846a4740",
+  "configuration": "Headless Chromium at 3840x2160 CSS and render pixels, DPR 1, WebGL2 EGL",
+  "christmas": {
+    "gpu": "ANGLE (AMD, AMD Radeon 680M (radeonsi rembrandt ACO), OpenGL ES 3.2)",
+    "browser": "151.0.7922.34",
+    "triangles": 123731,
+    "standalone_canvas": {
+      "count": 3562,
+      "elapsed_ms": 60005.3,
+      "submitted_interval_ms": {
+        "min": 15,
+        "median": 16.7,
+        "p95": 17,
+        "max": 40.3
+      }
+    },
+    "soak": {
+      "samples": 121,
+      "duration_ms": 3696145,
+      "shutdown_ms": 8354,
+      "round_trips": 6,
+      "frame_report_ms": {
+        "min": 16.7,
+        "median": 17.0,
+        "p95": 20.6,
+        "max": 22.4
+      },
+      "dispatch_ms": {
+        "min": 1.0,
+        "median": 5.0,
+        "p95": 113.0,
+        "max": 299.0
+      },
+      "yield_ms": {
+        "min": 0,
+        "median": 0.2,
+        "p95": 12.7,
+        "max": 46.2
+      },
+      "main_heap_bytes": {
+        "min": 1982748,
+        "median": 2789452,
+        "p95": 3286400,
+        "max": 3456764
+      },
+      "main_heap_block_min_bytes": [
+        1982748,
+        2352228,
+        2670468,
+        2142684,
+        2388588,
+        2589420
+      ],
+      "dom_nodes": {
+        "min": 31,
+        "median": 73,
+        "p95": 145,
+        "max": 145
+      },
+      "worker_wasm_bytes": [
+        22544384
+      ]
+    },
+    "clock_wrap": {
+      "width": 3840,
+      "height": 2160,
+      "durationMs": 204572,
+      "frames": 1766,
+      "wrapped": true,
+      "bytes": 35315914,
+      "format": "video/webm;codecs=vp8"
+    }
+  },
+  "spring": {
+    "gpu": "ANGLE (AMD, AMD Radeon 680M (radeonsi rembrandt ACO), OpenGL ES 3.2)",
+    "browser": "151.0.7922.34",
+    "triangles": 456656,
+    "standalone_canvas": {
+      "count": 3437,
+      "elapsed_ms": 60012.8,
+      "submitted_interval_ms": {
+        "min": 13,
+        "median": 16.7,
+        "p95": 17.6,
+        "max": 49.9
+      }
+    },
+    "soak": {
+      "samples": 121,
+      "duration_ms": 3696255,
+      "shutdown_ms": 8348,
+      "round_trips": 6,
+      "frame_report_ms": {
+        "min": 16.7,
+        "median": 17.2,
+        "p95": 19.6,
+        "max": 21.7
+      },
+      "dispatch_ms": {
+        "min": 2.0,
+        "median": 5.0,
+        "p95": 125.0,
+        "max": 286.0
+      },
+      "yield_ms": {
+        "min": 0,
+        "median": 0.3,
+        "p95": 12.2,
+        "max": 29.6
+      },
+      "main_heap_bytes": {
+        "min": 1982748,
+        "median": 2713588,
+        "p95": 3314308,
+        "max": 3479880
+      },
+      "main_heap_block_min_bytes": [
+        1982748,
+        2335152,
+        2665376,
+        2929296,
+        2152856,
+        2415540
+      ],
+      "dom_nodes": {
+        "min": 31,
+        "median": 73,
+        "p95": 145,
+        "max": 181
+      },
+      "worker_wasm_bytes": [
+        42139648
+      ]
+    },
+    "clock_wrap": {
+      "width": 3840,
+      "height": 2160,
+      "durationMs": 203944.30000019073,
+      "frames": 2104,
+      "wrapped": true,
+      "bytes": 68183427,
+      "format": "video/webm;codecs=vp8"
+    }
+  }
+}

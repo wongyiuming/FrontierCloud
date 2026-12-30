@@ -122,7 +122,8 @@ class AudioContinuousStreamContractTests(unittest.TestCase):
         self.assertIn("mediaPath(media).endsWith('.mp3')", self.core)
         self.assertIn("连续流不兼容 · 自动续播跳过", self.core)
         self.assertIn("Single-track playback only. This track will be skipped in continuous playback.", self.core)
-        self.assertIn("continuous-stream-warning", self.audio_page)
+        self.assertIn('href="{{PLAYER_CSS_URL}}"', self.audio_page)
+        self.assertIn(".audio-player-page .continuous-stream-warning", (ROOT / "static" / "css" / "player.css").read_text(encoding="utf-8"))
 
     def test_continuous_stream_has_bounded_track_window_and_no_server_cache_contract(self):
         self.assertIn("const LOOKAHEAD_TRACKS = 2;", self.core)

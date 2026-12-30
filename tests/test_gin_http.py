@@ -8,11 +8,15 @@ development-host runner; the caller must never supply production credentials.
 from __future__ import annotations
 
 import argparse
+import base64
+import copy
+import hmac
 import http.cookiejar
 import json
 import os
 import re
 from pathlib import Path
+import secrets
 import socket
 import subprocess
 import tempfile
@@ -24,6 +28,34 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 OPTIONS = None
+
+
+def registration_answer(challenge):
+    """Read only the synthetic registration challenge from this loopback fixture."""
+    redis = urllib.parse.urlsplit(OPTIONS.redis_url)
+    if (redis.scheme != "redis" or redis.hostname != "127.0.0.1" or not redis.port
+            or redis.username is not None or not re.fullmatch(r"/[0-9]+", redis.path)
+            or not re.fullmatch(r"[a-f0-9]{32}", challenge)):
+        raise AssertionError("expected the isolated native API Redis fixture")
+    # Redis inline commands keep this driver independent of redis-cli and pip.
+    with socket.create_connection((redis.hostname, redis.port), timeout=5) as conn:
+        with conn.makefile("rb") as response:
+            conn.sendall(f"SELECT {redis.path[1:]}\r\nGET karaoke:v3:captcha:{challenge}:image\r\n".encode())
+            if response.readline(32) != b"+OK\r\n" or response.readline(32) != b"$6\r\n":
+                raise AssertionError("missing registration challenge")
+            answer = response.read(8)
+            if not re.fullmatch(rb"[0-9]{6}\r\n", answer):
+                raise AssertionError("invalid registration challenge")
+            return answer[:6].decode("ascii")
+
+
+def authenticator_code(seed):
+    """RFC 6238 standard six-digit, 30-second proof for the temporary account."""
+    counter = (int(time.time()) // 30).to_bytes(8, "big")
+    mac = hmac.digest(base64.b32decode(seed), counter, "sha1")
+    offset = mac[-1] & 15
+    value = int.from_bytes(mac[offset:offset + 4], "big") & 0x7fffffff
+    return f"{value % 1000000:06d}"
 
 
 class GinHTTPTests(unittest.TestCase):
@@ -67,6 +99,10 @@ class GinHTTPTests(unittest.TestCase):
             "[00:00.00]native fixture\n", encoding="utf-8")
         cls.key = (cls.work / "secrets/admin_key").read_text().strip()
         cls.start()
+        # Enroll once per isolated database, including when tests restart Gin.
+        fixture = cls()
+        fixture.reset_client()
+        cls.public_cookies = fixture.enroll_public_account()
 
     @classmethod
     def cleanup(cls):
@@ -102,9 +138,50 @@ class GinHTTPTests(unittest.TestCase):
                 cls.process.kill()
                 cls.process.wait(timeout=5)
 
-    def setUp(self):
+    def reset_client(self):
         self.jar = http.cookiejar.CookieJar()
-        self.client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        self.client = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                                  urllib.request.HTTPCookieProcessor(self.jar))
+
+    def enroll_public_account(self):
+        account = "/api/v1/karaoke/account"
+
+        def call(path, payload=None, csrf=None):
+            headers = {"Origin": self.base, "X-Karaoke-CSRF": csrf} if csrf else {}
+            method = "GET" if payload is None else "POST"
+            status, _, body = self.request(method, account + path, payload, headers)
+            self.assertEqual(status, 200, path)
+            return json.loads(body)
+
+        flow = call("/flow")
+        challenge = call("/captcha?purpose=register")["challenge"]
+        credentials = {"username": "fixture_" + secrets.token_hex(8),
+                       "password": secrets.token_hex(16) + "Aa9!"}
+        registered = call("/register", {**credentials, "confirm_password": credentials["password"],
+                                        "challenge": challenge, "captcha": registration_answer(challenge)},
+                          flow["csrf"])
+        self.assertEqual(registered["step"], "login")
+        self.assertFalse(call("/status")["authenticated"])
+        pending = call("/login", credentials, registered["csrf"])
+        self.assertEqual(pending["step"], "bind")
+        self.assertEqual(self.request("GET", account + "/profile")[0], 401)
+        self.assertFalse(any(cookie.name == "karaoke_session" for cookie in self.jar))
+        verified = call("/verify", {"code": authenticator_code(pending["secret"])}, pending["csrf"])
+        self.assertEqual(verified["step"], "complete")
+        self.assertEqual(len(verified["recovery_codes"]), 8)
+        self.assertEqual(call("/profile")["user"]["username"], credentials["username"])
+        self.assertEqual(self.request("GET", "/api/v1/media/admin/status")[0], 401)
+        names = {"karaoke_session", "karaoke_csrf"}
+        cookies = [cookie for cookie in self.jar if cookie.name in names]
+        self.assertEqual({cookie.name for cookie in cookies}, names)
+        return cookies
+
+    def use_public_session(self):
+        for cookie in self.public_cookies:
+            self.jar.set_cookie(copy.copy(cookie))
+
+    def setUp(self):
+        self.reset_client()
         status, _, body = self.request("POST", "/api/v1/media/admin/elevate",
                                       urllib.parse.urlencode({"token": self.key}).encode(),
                                       {"Content-Type": "application/x-www-form-urlencoded"})
@@ -130,6 +207,7 @@ class GinHTTPTests(unittest.TestCase):
             return response.status, response.headers, response.read()
 
     def test_public_shell_and_versioned_assets(self):
+        self.use_public_session()
         status, _, body = self.request("GET", "/api/v1/media/music/category?path=music%2Ffixture")
         self.assertEqual(status, 200)
         self.assertNotIn(b"{{", body)
@@ -137,6 +215,7 @@ class GinHTTPTests(unittest.TestCase):
         self.assertRegex(body.decode(), r"player-directory-label\.js\?v=[0-9a-f]{16}")
 
     def test_real_gin_nonce_pages_admin_docs_and_microphone_scope(self):
+        self.use_public_session()
         seen = set()
         for route in ("/api/v1/media", "/api/v1/media", "/api/v1/media/music",
                       "/api/v1/media/music/category?path=music%2Ffixture",
@@ -169,6 +248,16 @@ class GinHTTPTests(unittest.TestCase):
         self.assertIn("frame-ancestors 'none'", headers['Content-Security-Policy'])
 
     def test_stream_range_and_path_fence(self):
+        # setUp authenticated only the administrator. Neither the body nor
+        # validators may be returned before a separate public sign-in.
+        status, headers, body = self.request(
+            "GET", "/api/v1/media/stream?file_path=music%2Ffixture%2Fsong.mp3",
+            headers={"Range": "bytes=3-9"})
+        self.assertEqual(status, 401)
+        self.assertIsNone(headers.get("Content-Range"))
+        self.assertIsNone(headers.get("ETag"))
+        self.assertNotIn(self.payload[3:10], body)
+        self.use_public_session()
         status, headers, body = self.request(
             "GET", "/api/v1/media/stream?file_path=music%2Ffixture%2Fsong.mp3",
             headers={"Range": "bytes=3-9"})
@@ -202,6 +291,8 @@ class GinHTTPTests(unittest.TestCase):
     def test_visibility_round_trip_and_reserved_lyric_protection(self):
         route = ("/api/v1/media/catalog/media?media_type=music&path=music%2Ffixture"
                  "&playback_session_id=20512c3b-5340-4185-b76d-20402279482a")
+        self.assertEqual(self.request("GET", route)[0], 401)
+        self.use_public_session()
         for _ in range(2):
             status, _, body = self.request("GET", route)
             self.assertEqual(status, 200, body)

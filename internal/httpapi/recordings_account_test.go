@@ -9,8 +9,10 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/pquerna/otp/totp"
 	"github.com/redis/go-redis/v9"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/karaoke"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
@@ -47,20 +49,43 @@ func testRecordingAccountHTTP(t *testing.T, cache karaoke.Cache) {
 	accounts := RegisterKaraokeAccounts(master.router, accountsService, master.public, nil, resolver)
 	manager := recording.NewManager(master.db.Recordings(), master.db.Karaoke(), master.db.Nodes(), master.db.Pool(), master.control, master.volume)
 	RegisterKaraokeRecordings(master.router, accounts, manager, master.volume)
-	u := store.KaraokeUser{ID: strings.Repeat("c", 32), Username: "record-http", NameKey: "record-http", PasswordHash: "fixture", Quota: 1024 * 1024}
+	const password = "Recorded!123"
+	encoded, err := karaoke.HashPassword(ctx, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := store.KaraokeUser{ID: strings.Repeat("c", 32), Username: "record_http", NameKey: "record_http", PasswordHash: encoded, Quota: 1024 * 1024}
 	if e := master.db.Karaoke().RegisterUser(ctx, u, "192.0.2.181", "20261001", store.KaraokeAudit{}); e != nil {
 		t.Fatal(e)
 	}
-	token, csrf := strings.Repeat("x", 43), strings.Repeat("c", 32)
-	key := "karaoke:session:" + karaokeSessionHash(token)
-	if e := cache.SaveSession(ctx, key, u.ID, csrf, karaokeSessionHash(u.PasswordHash)); e != nil {
-		t.Fatal(e)
+	info := karaoke.RequestInfo{IP: "192.0.2.181"}
+	flow, _, err := accountsService.StartFlow(ctx, info.IP)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if _, err = accountsService.Login(ctx, flow, u.Username, password, "", "", info); err != nil {
+		t.Fatal(err)
+	}
+	secret, _, err := accountsService.Enrollment(ctx, flow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := totp.GenerateCode(secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified, err := accountsService.Verify(ctx, flow, first, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, csrf := verified.Session.Token, verified.Session.CSRF
+	key := karaoke.SessionPrefix + karaokeSessionHash(token)
 	defer cache.Delete(ctx, key)
 	defer cache.Delete(ctx, "karaoke:user-generation:"+u.ID)
 	perform := func(method, target, body string, auth, withCSRF bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "https://record-master.test"+target, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", "https://record-master.test")
 		if auth {
 			r.AddCookie(&http.Cookie{Name: "__Host-karaoke_session", Value: token})
 			r.AddCookie(&http.Cookie{Name: "__Host-karaoke_csrf", Value: csrf})
@@ -131,7 +156,15 @@ func testRecordingAccountHTTP(t *testing.T, cache karaoke.Cache) {
 	if w = perform("POST", base+"/"+ready.ID+"/finalize", "", true, true); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if w = perform("DELETE", "/api/v1/karaoke/account", "", true, true); w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"deleted"`) {
+	if w = perform("DELETE", "/api/v1/karaoke/account", "{}", true, true); w.Code != 400 {
+		t.Fatal("account removal without reauthentication", w.Code)
+	}
+	code, err := totp.GenerateCode(secret, time.Now().Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof, _ := json.Marshal(gin.H{"current_password": password, "code": code})
+	if w = perform("DELETE", "/api/v1/karaoke/account", string(proof), true, true); w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"deleted"`) {
 		t.Fatal("account physical cleanup", w.Code, w.Body.String())
 	}
 	for _, id := range []string{ready.ID, pending.ID} {

@@ -301,13 +301,15 @@
   {
     "path": "/api/v1/karaoke/account/recordings/{recording_id}/stream",
     "methods": [
-      "GET"
+      "GET",
+      "HEAD"
     ]
   },
   {
     "path": "/api/v1/karaoke/account/recordings/{recording_id}/download",
     "methods": [
-      "GET"
+      "GET",
+      "HEAD"
     ]
   },
   {
@@ -647,6 +649,12 @@
     ]
   },
   {
+    "path": "/karaoke",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/karaoke/",
     "methods": [
       "GET"
@@ -713,6 +721,325 @@
     "path": "/api/v1/media/admin/upload/session/{upload_id}/cancel",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/.well-known/security.txt",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/account",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/cancel",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/flow",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/listening-position",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/logout-all",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/profile",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/rebind",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/recover",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/recovery-codes",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/reset",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/karaoke/account/verify",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin-handoff/authorize",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/handoff/redeem",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/handoff/start",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/login",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/public-routing",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/public-routing/candidates/{node_id}/check",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/public-routing/select",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/public-routing/transport/{node_id}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/{node_id}/retire/apply",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/nodes/{node_id}/retire/check",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/security/host-ports",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/security/port-whitelist/add",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/security/port-whitelist/remove",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/site/festival-renderer",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/site/registration-policy",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/v1/media/admin/users/{user_id}/audit",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/catalog/artwork",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/cover",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/festival-renderer",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/v1/media/master-direct/{resource_id}",
+    "methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ]
+  },
+  {
+    "path": "/api/v1/media/metadata",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/auth",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/auth/2fa",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/auth/recover",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/auth/register",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/internal/v1/delivery-admission",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/host-ip-policy",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/host-port-observation",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/native-plain-probe",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/observation-receipt",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/public-ingress-probe",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/resource-inventory",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/retirement",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/selected-admin-origin",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/storage-control/upload-absence",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/internal/v1/storage/{object}",
+    "methods": [
+      "OPTIONS",
+      "PUT"
+    ]
+  },
+  {
+    "path": "/media-access.js",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/robots.txt",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/sitemap.xml",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/static/{asset}",
+    "methods": [
+      "GET",
+      "HEAD"
     ]
   }
 ]

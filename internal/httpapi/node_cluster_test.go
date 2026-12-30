@@ -186,7 +186,7 @@ func clusterFixture(t *testing.T, origin string, transport *clusterHTTP, empty b
 
 func clusterFixtureRoots(t *testing.T, origin string, transport *clusterHTTP, empty bool, withRecordings []bool, nativeDirectories map[string]string) (*gin.Engine, *storeSQLite.Store, string, *Public, *node.Service) {
 	t.Helper()
-	router, db, dir, public := publicFixture(t, false)
+	router, db, dir, public := publicFixtureWithUser(t, false, !empty)
 	if empty {
 		for _, name := range []string{"music/artist/song.mp3", "music/nested/album/音乐.mp3", "vido/director/video.mp4"} {
 			if err := os.Remove(filepath.Join(dir, "media", name)); err != nil {
@@ -253,6 +253,8 @@ func clusterFixtureRoots(t *testing.T, origin string, transport *clusterHTTP, em
 	public.media.ConfigureCluster(db.Nodes(), db.Pool(), service)
 	resolver, _ := network.New(nil)
 	public.settings.TLSEnabled = true
+	public.ConfigureNetwork(service)
+	public.RegisterDeliveryAdmission(router, &memoryGrants{})
 	closeAdmission, err := RegisterNodeRetirementBarrier(router, public.settings, service)
 	if err != nil {
 		t.Fatal(err)
@@ -384,7 +386,13 @@ func TestClusterHTTPPairCatalogDirectRelayCapabilitiesAndGlobalStats(t *testing.
 	storageSettings.DeploymentMode = config.DeploymentStorage
 	storageResolver, _ := network.New(nil)
 	RegisterNodeMedia(storageRouter, storageSettings, storageResolver, follower, followerPublic.media)
-	publicRead := request(storageRouter, "GET", location, "")
+	if copied := request(storageRouter, "GET", location, ""); copied.Code != 401 || copied.Header().Get("X-Accel-Redirect") != "" {
+		t.Fatal("copied final location was readable", copied.Code)
+	}
+	browser := httptest.NewRequest("GET", location, nil)
+	browser.Header.Set(holderHeader, testHolder)
+	publicRead := httptest.NewRecorder()
+	storageRouter.ServeHTTP(publicRead, browser)
 	if publicRead.Code != 200 || publicRead.Body.String() != "ID33456789" {
 		t.Fatal("storage public read failed", publicRead.Code)
 	}
@@ -395,6 +403,16 @@ func TestClusterHTTPPairCatalogDirectRelayCapabilitiesAndGlobalStats(t *testing.
 	}
 	serverRequest := httptest.NewRequest("GET", "https://follower.test"+parsed.Path, nil)
 	serverRequest.Header.Set("X-Media-Capability", token)
+	forged := httptest.NewRecorder()
+	storageRouter.ServeHTTP(forged, serverRequest)
+	if forged.Code != 401 {
+		t.Fatal("browser ticket became a service ticket", forged.Code)
+	}
+	serviceToken, err := master.MediaCapability(ctx, relationID, upload.MemberID, upload.MediaID, upload.MediaID, "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverRequest.Header.Set("X-Media-Capability", serviceToken)
 	serverRead := httptest.NewRecorder()
 	storageRouter.ServeHTTP(serverRead, serverRequest)
 	if serverRead.Code != 200 || serverRead.Header().Get("X-Media-Resource-ID") != upload.MediaID || serverRead.Header().Get("X-Media-Object-ID") != upload.MediaID || serverRead.Header().Get("X-Media-Owner-ID") != upload.MemberID {
@@ -404,7 +422,17 @@ func TestClusterHTTPPairCatalogDirectRelayCapabilitiesAndGlobalStats(t *testing.
 		method, origin, rangeValue string
 		want                       int
 	}{{"GET", "https://master.test", "bytes=2-5", 206}, {"HEAD", "https://master.test", "", 200}, {"OPTIONS", "https://master.test", "", 200}, {"GET", "https://evil.test", "", 403}} {
-		r := httptest.NewRequest(v.method, location, nil)
+		dest := location
+		if v.method == "HEAD" {
+			dest = request(masterRouter, "HEAD", target, "").Header().Get("Location")
+			if dest == "" {
+				t.Fatal("missing HEAD grant")
+			}
+		}
+		r := httptest.NewRequest(v.method, dest, nil)
+		if v.method != "OPTIONS" {
+			r.Header.Set(holderHeader, testHolder)
+		}
 		r.Header.Set("Origin", v.origin)
 		if v.rangeValue != "" {
 			r.Header.Set("Range", v.rangeValue)
@@ -414,7 +442,7 @@ func TestClusterHTTPPairCatalogDirectRelayCapabilitiesAndGlobalStats(t *testing.
 		if out.Code != v.want {
 			t.Fatalf("owned media %+v: %d %s", v, out.Code, out.Body.String())
 		}
-		if v.want == 206 && !strings.HasPrefix(out.Header().Get("Cache-Control"), "private, max-age=") {
+		if v.want == 206 && !strings.Contains(out.Header().Get("Cache-Control"), "no-store") {
 			t.Fatal("approved public range lost playback cache policy", out.Header().Get("Cache-Control"))
 		}
 		if v.want == 206 && out.Body.String() != "3345" {
@@ -436,12 +464,12 @@ func TestClusterHTTPPairCatalogDirectRelayCapabilitiesAndGlobalStats(t *testing.
 		t.Fatal("plaintext capability accepted")
 	}
 	w = request(followerRouter, "GET", "/api/v1/media/stream?"+url.Values{"file_path": {path}}.Encode(), "")
-	if w.Code != 404 {
-		t.Fatal("Follower public catalog leaked placement")
+	if w.Code != 403 {
+		t.Fatal("Follower public catalog leaked placement", w.Code)
 	}
 	for range 2 {
 		body, _ := json.Marshal(map[string]any{"media_path": path, "resource_id": upload.MediaID, "playback_session_id": "20512c3b-5340-4185-b76d-20402279482a", "played_seconds": 30, "duration": 100})
-		w = request(masterRouter, "POST", "/api/v1/media/playback", string(body))
+		w = request(masterRouter, "POST", "https://master.test/api/v1/media/playback", string(body))
 		if w.Code != 200 {
 			t.Fatal("global playback", w.Code, w.Body.String())
 		}

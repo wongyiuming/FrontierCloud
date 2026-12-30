@@ -21,21 +21,22 @@ from playwright.sync_api import sync_playwright
 
 ASSETS = ['static/media/audio-player.html', 'static/css/player.css',
           'static/css/lyrics-window.css', 'static/js/player.js',
-          'static/js/audio-continuous-stream.js', 'static/js/lyrics-window.js']
+          'static/js/audio-continuous-stream.js', 'static/js/lyrics-window.js', 'static/js/player-layout.js']
 VIEWPORTS = [(390, 844), (768, 1024), (1360, 768)]
 
 
 def shipped_page(assets):
     template = assets[ASSETS[0]]
-    inline = re.findall(r'<script\s*>(.*?)</script>', template, re.S)
-    assert len(inline) == 2 and 'FrontierPlayerLayout' in inline[-1]
+    assert len(re.findall(r'<script\s*>', template)) == 1
+    assert '<script src="/static/js/player-layout.js"></script>' in template
+    assert 'FrontierPlayerLayout' in assets[ASSETS[-1]]
     markup = re.sub(r'<script\b[^>]*>.*?</script>', '', template, flags=re.S)
     for url, name in [('{{PLAYER_CSS_URL}}', ASSETS[1]),
                       ('/static/css/lyrics-window.css', ASSETS[2])]:
         markup, count = re.subn(r'<link\b[^>]*href="' + re.escape(url) + r'"[^>]*>',
                                lambda _: '<style>' + assets[name] + '</style>', markup)
         assert count == 1, name
-    return markup, inline[-1]
+    return markup
 
 
 def generated_audio():
@@ -91,7 +92,7 @@ def run(root, output, media=None):
     root = root.resolve()
     output.mkdir(parents=True, exist_ok=False)
     assets = {name: (root/name).read_text(encoding='utf-8') for name in ASSETS}
-    markup, layout = shipped_page(assets)
+    markup = shipped_page(assets)
     payload = media.read_bytes() if media else generated_audio()
     if not media:
         (output/'fixture.wav').write_bytes(payload)
@@ -120,7 +121,6 @@ def run(root, output, media=None):
                     page.add_script_tag(content='window.PLAYER_KIND="audio";let currentMediaList=[];')
                     for name in ASSETS[3:]:
                         page.add_script_tag(content=assets[name])
-                    page.add_script_tag(content=layout)
                     page.evaluate('''url=>{
                         art=new FrontierMediaPlayer({container:'#artplayer',url});
                         currentMediaList=[{title:'one',url,type:'audio'},{title:'two',url,type:'audio'}];

@@ -328,7 +328,7 @@ func TestHostPolicyAdminPortStatus(t *testing.T) {
 		{"missing", "", "unavailable"},
 		{"truncated", `{"state":"healthy",`, "unavailable"},
 		{"expired", `{"state":"healthy","checked_at":"2001-01-01T00:00:00Z","ipv4":[{}]}`, "stale"},
-		{"current", `{"state":"healthy","checked_at":"` + time.Now().UTC().Format(time.RFC3339Nano) + `","ipv4":[{"Protocol":"tcp","Destination":"0.0.0.0/0","Port":4399}]}`, "healthy"},
+		{"current", `{"state":"healthy","capture_state":"unavailable","checked_at":"` + time.Now().UTC().Format(time.RFC3339Nano) + `","ipv4":[{"Protocol":"tcp","Destination":"0.0.0.0/0","Port":4399}]}`, "healthy"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.body != "" {
@@ -340,13 +340,14 @@ func TestHostPolicyAdminPortStatus(t *testing.T) {
 			router.ServeHTTP(w, httptest.NewRequest("GET", "/ports", nil))
 			var result struct {
 				State string
+				Capture string `json:"capture_state"`
 				IPv4  []struct{ Port uint16 }
 			}
 			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || result.State != tc.state || w.Code != 200 || w.Header().Get("Cache-Control") != "private, no-store" {
 				t.Fatalf("unexpected status: %d %s", w.Code, w.Body.String())
 			}
 			if tc.state == "healthy" {
-				if len(result.IPv4) != 1 || result.IPv4[0].Port != 4399 {
+				if result.Capture != "unavailable" || len(result.IPv4) != 1 || result.IPv4[0].Port != 4399 {
 					t.Fatal("missing current port")
 				}
 			} else if len(result.IPv4) != 0 {

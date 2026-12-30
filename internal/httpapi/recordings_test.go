@@ -5,17 +5,20 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
 	"github.com/gin-gonic/gin"
+	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/karaoke"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/recording"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"strings"
-	"testing"
 )
 
 type recordingNode struct {
@@ -92,7 +95,25 @@ func TestRecordingClusterPrimaryDirectRelayRangeFinalizeOfflineDeleteAndTokenRep
 	if e := master.db.Karaoke().RegisterUser(ctx, u, "192.0.2.180", "20261001", store.KaraokeAudit{}); e != nil {
 		t.Fatal(e)
 	}
+	cache := &recordingTestCache{sessions: map[string]map[string]string{}}
+	master.public.accounts.service = karaoke.New(master.db.Karaoke(), master.db.Nodes(), cache)
+	master.public.accounts.service.ConfigureFactors(master.public.settings.SecretsDirectory)
+	seedPublicSession(t, master.db.Karaoke(), cache, u, strings.Repeat("p", 43), strings.Repeat("q", 32), master.public.settings.SecretsDirectory)
+	authorize := func(method, token string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest("GET", "https://record-master.test/account", nil)
+		withViewer(c.Request)
+		if !master.public.bindGrant(c, method, token, testHolder) {
+			t.Fatal("grant failed", w.Code, w.Body.String())
+		}
+	}
 	manager := recording.NewManager(master.db.Recordings(), master.db.Karaoke(), master.db.Nodes(), master.db.Pool(), master.control, master.volume)
+	if os.Getenv("FC_TEST_PUBLIC_ENTRY") == "1" {
+		accounts := RegisterKaraokeAccounts(master.router, master.public.accounts.service, master.public, nil, master.public.accounts.resolver)
+		RegisterKaraokeRecordings(master.router, accounts, manager, master.volume)
+	}
 	metadata := []byte(`{"version":1,"title":"尾部现场","lyrics":[{"time":1.25,"text":"中英歌词snow"}]}`)
 	data := append([]byte("opaque recording payload"), metadata...)
 	var length [8]byte
@@ -107,6 +128,9 @@ func TestRecordingClusterPrimaryDirectRelayRangeFinalizeOfflineDeleteAndTokenRep
 			if _, e := master.db.Database().Exec("UPDATE cluster_storage_members SET writable=CASE WHEN member_id=? THEN 1 ELSE 0 END", site.owner); e != nil {
 				t.Fatal(e)
 			}
+			if site.name == "direct" {
+				checkSelectedEntryBrowser(t, master.router, direct.router, "/api/v1/karaoke/account/recordings", "Recording")
+			}
 			ticket, e := manager.Ticket(ctx, u, int64(len(data)), "audio/webm", store.RecordingMetadata{Title: "起始标题", Lyrics: []store.RecordingLyric{}}, store.KaraokeAudit{})
 			if e != nil {
 				t.Fatal(e)
@@ -119,9 +143,18 @@ func TestRecordingClusterPrimaryDirectRelayRangeFinalizeOfflineDeleteAndTokenRep
 				if !ticket.Direct || ticket.Capability == nil {
 					t.Fatal(ticket)
 				}
+				copied := httptest.NewRequest("PUT", ticket.URL, bytes.NewReader(data))
+				copied.Header.Set("X-Recording-Capability", *ticket.Capability)
+				blocked := httptest.NewRecorder()
+				direct.router.ServeHTTP(blocked, copied)
+				if blocked.Code != 401 {
+					t.Fatal("copied recording upload", blocked.Code)
+				}
+				authorize("PUT", *ticket.Capability)
 				for range 2 {
 					r := httptest.NewRequest("PUT", ticket.URL, bytes.NewReader(data))
 					r.Header.Set("X-Recording-Capability", *ticket.Capability)
+					r.Header.Set(holderHeader, testHolder)
 					r.Header.Set("Origin", "https://record-master.test")
 					w := httptest.NewRecorder()
 					site.follower.router.ServeHTTP(w, r)
@@ -160,7 +193,10 @@ func TestRecordingClusterPrimaryDirectRelayRangeFinalizeOfflineDeleteAndTokenRep
 				release()
 			} else if site.name == "direct" {
 				for _, method := range []string{"GET", "HEAD"} {
+					dest, _ := url.Parse(target)
+					authorize(method, dest.Query().Get("token"))
 					r := httptest.NewRequest(method, target, nil)
+					r.Header.Set(holderHeader, testHolder)
 					r.Header.Set("Origin", "https://record-master.test")
 					r.Header.Set("Range", "bytes=1-4")
 					w := httptest.NewRecorder()
@@ -205,12 +241,17 @@ func TestRecordingClusterPrimaryDirectRelayRangeFinalizeOfflineDeleteAndTokenRep
 			}
 			if site.follower != nil {
 				tombstone, e := site.follower.db.Recordings().Recording(ctx, ticket.ID)
-				if e != nil || tombstone.State != "deleted" {
-					t.Fatal(tombstone, e)
+				if e != nil || tombstone == nil || tombstone.State != "deleted" || tombstone.UserID != u.ID {
+					t.Fatal("missing recording ownership tombstone", e)
+				}
+				if tombstone.Filename != ticket.ID+".bin" || tombstone.ContentType != "application/octet-stream" ||
+					tombstone.Bytes != 0 || tombstone.SHA256 != nil || tombstone.Title != "" || len(tombstone.Lyrics) != 0 {
+					t.Fatal("follower retained recording metadata")
 				}
 				if site.name == "direct" {
 					r := httptest.NewRequest("PUT", ticket.URL, bytes.NewReader(data))
 					r.Header.Set("X-Recording-Capability", *ticket.Capability)
+					r.Header.Set(holderHeader, testHolder)
 					w := httptest.NewRecorder()
 					direct.router.ServeHTTP(w, r)
 					if w.Code != 409 {
@@ -228,6 +269,20 @@ func TestRecordingClusterPrimaryDirectRelayRangeFinalizeOfflineDeleteAndTokenRep
 	if _, e := master.db.Database().Exec("UPDATE cluster_storage_members SET writable=CASE WHEN member_id=? THEN 1 ELSE 0 END", direct.id); e != nil {
 		t.Fatal(e)
 	}
+	abandoned, e := manager.Ticket(ctx, u, 101, "audio/webm", store.RecordingMetadata{}, store.KaraokeAudit{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	manager.AbandonTicket(ctx, u.ID, abandoned.ID, store.KaraokeAudit{})
+	if row, err := master.db.Recordings().Recording(ctx, abandoned.ID); err != nil || row == nil || row.State != "deleting" {
+		t.Fatal("unissued ticket not queued for recovery", err)
+	}
+	if err := manager.Delete(ctx, u.ID, abandoned.ID, true, store.KaraokeAudit{}); err != nil {
+		t.Fatal(err)
+	}
+	if user, err := master.db.Karaoke().UserByID(ctx, u.ID); err != nil || user.Used != 0 {
+		t.Fatal("abandoned quota", err)
+	}
 	unused, e := manager.Ticket(ctx, u, 100, "audio/webm", store.RecordingMetadata{}, store.KaraokeAudit{})
 	if e != nil {
 		t.Fatal(e)
@@ -236,6 +291,8 @@ func TestRecordingClusterPrimaryDirectRelayRangeFinalizeOfflineDeleteAndTokenRep
 		t.Fatal(e)
 	}
 	r := httptest.NewRequest("PUT", unused.URL, strings.NewReader(strings.Repeat("x", 100)))
+	authorize("PUT", *unused.Capability)
+	r.Header.Set(holderHeader, testHolder)
 	r.Header.Set("X-Recording-Capability", *unused.Capability)
 	w := httptest.NewRecorder()
 	direct.router.ServeHTTP(w, r)
@@ -277,6 +334,8 @@ func TestRecordingClusterPrimaryDirectRelayRangeFinalizeOfflineDeleteAndTokenRep
 		t.Fatal("tombstones block native offline inspection", maintenance, e)
 	}
 	r = httptest.NewRequest("PUT", oldOwnerTicket.URL, strings.NewReader(strings.Repeat("x", 100)))
+	authorize("PUT", *oldOwnerTicket.Capability)
+	r.Header.Set(holderHeader, testHolder)
 	r.Header.Set("X-Recording-Capability", *oldOwnerTicket.Capability)
 	w = httptest.NewRecorder()
 	direct.router.ServeHTTP(w, r)

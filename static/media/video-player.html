@@ -2,11 +2,18 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
+    <meta name="public-session-scope" content="{{PUBLIC_SESSION_SCOPE}}">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>{{PAGE_TITLE}}</title>
     <link rel="stylesheet" href="{{PLAYER_CSS_URL}}">
+    <link rel="stylesheet" href="/static/css/music-resume.css">
 </head>
 <body class="video-player-page">
+    <a id="personal-entry" href="/account" aria-label="个人中心" title="个人中心">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                    <circle cx="12" cy="8" r="4"/><path d="M4.5 21v-1a7.5 5.5 0 0 1 15 0v1"/>
+                </svg>
+            </a>
     <div class="player-section" id="playerSection">
         <div id="artplayer" class="artplayer-app"></div>
     </div>
@@ -21,14 +28,20 @@
         <ul id="mediaList" class="media-list"></ul>
     </div>
 
+    <script src="{{DIRECT_JS_URL}}"></script>
+    <script src="{{PUBLIC_SESSION_JS_URL}}"></script>
+    <script src="/static/js/music-progress.js"></script>
+    <script src="/static/js/music-resume.js"></script>
     <script>
-        let currentMediaList = {{MEDIA_JSON}};
-        const playbackSessionId = {{PLAYBACK_SESSION_ID}};
-        window.frontierCloudPlayerCatalogConfig = {{PLAYER_CATALOG_CONFIG_JSON}};
-        window.frontierCloudStunUrls = {{STUN_URLS_JSON}};
-        window.frontierCloudWebrtcIntervalMs = {{WEBRTC_INTERVAL_MS}};
-        const PAGE_TITLE = '{{PAGE_TITLE}}';
-        const PLAYER_KIND = 'video';
+        (() => {
+            const playbackSessionId = {{PLAYBACK_SESSION_ID}};
+            window.frontierCloudPlayerCatalogConfig = {{PLAYER_CATALOG_CONFIG_JSON}};
+            window.frontierCloudStunUrls = {{STUN_URLS_JSON}};
+            window.frontierCloudWebrtcIntervalMs = {{WEBRTC_INTERVAL_MS}};
+
+            const PLAYER_KIND = 'video';
+            Object.assign(window, {PLAYER_KIND, PAGE_TITLE:document.title, playbackSessionId, currentMediaList:{{MEDIA_JSON}}});
+        })();
     </script>
     <script src="{{NETWORK_OBSERVATION_JS_URL}}"></script>
     <script src="{{MEDIA_BROWSER_JS_URL}}"></script>

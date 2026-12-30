@@ -11,6 +11,7 @@ import (
 
 func RegisterSiteAdmin(router *gin.Engine, a *Admin, service *sitecontrol.Service) {
 	group := router.Group("/api/v1/media/admin/site", a.transport, a.authenticate)
+	a.registerFestivalAdmin(group)
 	group.GET("/maintenance", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 		defer cancel()

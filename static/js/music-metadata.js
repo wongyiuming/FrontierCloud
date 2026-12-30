@@ -93,7 +93,7 @@
         signal?.addEventListener('abort', abort, {once: true});
         const timeout = setTimeout(() => controller.abort(), 15000);
         try {
-            const response = await fetch(url, {credentials: 'same-origin', cache: 'no-store', priority: 'low', signal: controller.signal, headers: {Range: `bytes=${start}-${end}`}});
+            const response = await (window.FrontierPublicSession || globalThis).fetch(url, {credentials: 'same-origin', cache: 'no-store', priority: 'low', signal: controller.signal, headers: {Range: `bytes=${start}-${end}`}});
             if (response.status !== 206 || response.headers.get('Content-Range') !== `bytes ${start}-${end}/${size}`) {
                 await response.body?.cancel(); throw new Error('音乐标签分段读取失败');
             }
@@ -140,7 +140,7 @@
             let response;
             for (let attempt = 0; attempt < 2; attempt++) {
                 controller.signal.throwIfAborted();
-                response = await fetch('/api/v1/media/metadata?' + query, {
+                response = await (window.FrontierPublicSession || globalThis).fetch('/api/v1/media/metadata?' + query, {
                     credentials: 'same-origin', cache: 'no-store', priority: 'low', signal: controller.signal,
                 });
                 if (response.ok) break;
@@ -216,10 +216,11 @@
         }
         return cache.get(key);
     }
-    window.addEventListener('pagehide', event => {
-        if (event.persisted) return;
+    function clearMetadata() {
         for (const url of pictures.values()) URL.revokeObjectURL(url);
         pictures.clear(); cache.clear(); imageBytes = 0;
-    });
+    }
+    window.addEventListener('pagehide', event => { if (!event.persisted) clearMetadata(); });
+    window.addEventListener('public-session-ended', clearMetadata);
     window.FrontierMusicMetadata = {metadata, parse};
 })();

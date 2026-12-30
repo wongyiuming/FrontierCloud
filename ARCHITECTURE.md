@@ -9,11 +9,48 @@ under the media root. Administrative operations check the path, ownership
 and file type. Recordings keep their service-assigned object IDs. A file
 name alone never grants access.
 
-SQLite schema version 16 tracks directories, resource IDs, ownership,
-capacity, users and operation state. Initialization requires a fresh data
-volume. Startup rejects incompatible layouts and databases. Plain has no
+SQLite schema version 19 tracks directories, resource IDs, ownership,
+capacity, users, registration policy, music progress and operation state. Initialization
+requires a fresh data volume. Startup rejects incompatible layouts and
+databases. Plain has no
 media keys, encrypted business files, path alias translation or legacy
 data import.
+
+For an existing generation 16, 17 or 18 Plain installation, the only supported
+transition is an [offline conversion of a separate copy](migrations/README.md).
+Keep the original data volume closed and intact.
+
+## Public identity
+
+The Master owns the accounts and the [registration policy](docs/public-authentication.md#registration-policy).
+By default, a new user must enroll an authenticator at first login.
+The registration transaction records password-only eligibility for new
+accounts created while enrollment is optional. Changing the policy has no
+effect on existing accounts. Registration and recovery never issue a
+business session.
+
+SQLite holds salted password verifiers, sealed factor seeds and one-use
+recovery verifiers. Redis holds expiring challenges, sessions and delivery
+bindings. The identity authority checks the session's authentication method
+and credential epoch against the account. Voluntary enrollment removes
+password-only eligibility and revokes earlier sessions in the same
+transaction. Keep the matching `auth.key` in the private runtime
+secrets volume. Never serve it as an application asset. The administrator
+and the public user have separate cookies, authorities and lifecycles.
+
+The identity authority stores one music bookmark per immutable user ID.
+Its writer generation changes on takeover. A higher sequence within the
+same generation may move the position backward. Every accepted write
+commits the track, content version, directory context, millisecond offset,
+duration and playback state together. It does not change play counts or
+invalidate the shared catalog. Logout keeps the bookmark. Staging either
+form of account deletion removes it in the account transaction.
+
+Apply the [route policy](docs/public-auth-portal.md) before serving data,
+redirects or conditional results. A paired ingress attests the entry point.
+The Master still verifies the user and object. A browser Direct request
+uses a separate header bound to its ticket. Storage consults the Master on
+each new operation. Access fails closed if the check is unavailable.
 
 ## Nodes and access
 
@@ -53,6 +90,11 @@ data import.
 ## Browser
 
 All frontend work MUST use HTML, CSS and native JavaScript. Use the DOM, CSS, Canvas, SVG and browser Web APIs. No JSX, TSX, frontend frameworks, framework runtimes or third-party rendering engines are shipped. This applies to public pages, players and administration.
+
+The sole exception is optional Rust compiled to WebAssembly for the two
+festival scenes on the public authentication and account portal. Forms,
+navigation and all other pages remain native. The default lightweight
+portal loads no festival code. No third-party scene engine is allowed.
 
 The browser receives standard media responses and uses native media elements
 or Media Source Extensions according to the format. Audio read-ahead respects

@@ -1,6 +1,7 @@
 """Real Chromium media acceptance against a fresh, isolated TLS fixture."""
 import argparse
 import base64
+import hashlib
 import io
 import json
 import os
@@ -11,8 +12,10 @@ import zipfile
 
 from playwright.sync_api import sync_playwright
 
+from browser_public_account import check_sign_out, sign_in
+
 from media_native_browser import exercise_lyrics_and_karaoke
-from media_browser_helpers import choose_files, delete_file, post, stream_path
+from media_browser_helpers import choose_files, delete_file, post, stream_path, wait_for_target
 
 
 def download(admin, guest, paths):
@@ -52,10 +55,62 @@ def upload(admin, args):
                                      'linked_paths': ['music/plain-fixture/01-first.mp3'], 'unlinked_paths': []})
 
 
+def check_portal_assets(admin, browser, base):
+    """Exercise the real Nginx locations, version, MIME, CSP and shutdown."""
+    route = 'site/festival-renderer'
+    endpoint = base + '/api/v1/media/admin/' + route
+    choice = admin.context.request.get(endpoint).json()
+    assert choice['assets_ready'] and not choice['enabled'] and not choice['effective']
+    guest = browser.new_context(reduced_motion='reduce')
+    try:
+        for name in ('/static/media/admin.html', '/static/%6dedia/audio-player.html',
+                     '/static/media/portal.html', '/static/festival/manifest.json'):
+            assert guest.request.get(base + name, max_redirects=0).status == 404
+        for method in ('GET', 'HEAD'):
+            result = guest.request.fetch(base + '/api/v1/media/stream?file_path=music/plain-fixture/01-first.mp3',
+                                         headers={'Range': 'bytes=0-7', 'If-None-Match': '*'},
+                                         method=method, max_redirects=0)
+            assert result.status == 401 and 'no-store' in result.headers['cache-control']
+            assert not {'location', 'etag', 'content-range'}.intersection(result.headers)
+            if method == 'HEAD':
+                assert not result.body()
+        page = guest.new_page()
+        received = []
+        page.on('request', lambda r: received.append(r.url) if '/static/festival/' in r.url else None)
+        page.add_init_script("window.blocked=[]; document.addEventListener('securitypolicyviolation',e=>blocked.push(e.effectiveDirective))")
+        page.goto(base + '/auth', wait_until='networkidle')
+        assert not received and not page.locator('#portal-scene *').count()
+        state = post(admin, route, {'enabled': True, 'revision': choice['revision']})
+        assert state['effective']
+        page.reload(wait_until='networkidle')
+        page.locator('#portal-scene img').evaluate('img => img.decode()')
+        assert page.evaluate('window.blocked') == []
+        manifest_url, = [url for url in received if '/manifest.json?' in url]
+        manifest = guest.request.get(manifest_url)
+        assert manifest.status == 200 and manifest_url.endswith(hashlib.sha256(manifest.body()).hexdigest()[:16])
+        files = manifest.json()['files']
+        assert {'spring.wasm', 'christmas.wasm', 'worker.js'} <= files.keys()
+        for name, digest in files.items():
+            url = base + '/static/festival/' + name + '?v=' + digest[:16]
+            response = guest.request.get(url)
+            assert response.status == 200 and hashlib.sha256(response.body()).hexdigest() == digest
+            if name.endswith('.wasm'):
+                assert response.headers['content-type'].split(';')[0] == 'application/wasm'
+            assert guest.request.get(url + '0').status == 404
+        assert not post(admin, route, {'enabled': False, 'revision': state['revision']})['effective']
+        assert guest.request.get(manifest_url).status == 404
+        received.clear()
+        page.reload(wait_until='networkidle')
+        assert not received and not page.locator('#portal-scene *').count()
+        print('PASS: HTTPS anonymous denials, template aliases, enabled package digests and cold/hot off')
+    finally:
+        guest.close()
+
+
 def check_video(admin, context, base):
     page = context.new_page()
     page.goto(base + '/api/v1/media/video/category?path=vido%2Fplain-video', wait_until='domcontentloaded')
-    page.wait_for_function('() => art && art.video.currentTime > 0.05')
+    page.wait_for_function('() => typeof art !== "undefined" && art && art.video.currentTime > 0.05')
     assert page.evaluate("new URL(art.video.src).pathname === '/api/v1/media/stream' && !art.video.error")
     page.evaluate('art.currentTime=4')
     page.wait_for_function('() => art.currentTime >= 4 && art.currentTime < 6')
@@ -65,7 +120,7 @@ def check_video(admin, context, base):
     result = post(admin, 'directory/rename', {'path': 'vido/plain-video', 'new_name': 'renamed-video'})
     assert result['new_path'] == 'vido/renamed-video'
     page.goto(base + '/api/v1/media/video/category?path=vido%2Frenamed-video', wait_until='domcontentloaded')
-    page.wait_for_function('() => art && art.video.currentTime > 0.05')
+    page.wait_for_function('() => typeof art !== "undefined" && art && art.video.currentTime > 0.05')
     after = page.evaluate('currentMediaList[0]')
     assert after['media_path'] == 'vido/renamed-video/clip.mp4' and stream_path(after)
     assert after['media_id'] == before['media_id'] and after.get('resource_id') == before.get('resource_id')
@@ -82,7 +137,7 @@ def check_audio(context, args, expected):
     player = context.new_page()
     player.goto(args.base_url + '/api/v1/media/music/category?path=music%2Fplain-fixture',
                 wait_until='domcontentloaded')
-    player.wait_for_function('() => art && art.currentTime > 0.05 && window.frontierCloudContinuousAudio?.status().active_segment')
+    player.wait_for_function('() => typeof art !== "undefined" && art && art.currentTime > 0.05 && window.frontierCloudContinuousAudio?.status().active_segment')
     entries = player.evaluate('currentMediaList')
     assert all(stream_path(item) for item in entries)
     first = entries[0]
@@ -117,7 +172,8 @@ def check_lyrics(context, base, first):
     page.wait_for_function("() => document.getElementById('lyricsBoard').textContent.includes('同步歌词第一行')")
     assert page.evaluate('window.cspViolations') == []
     page.goto(base + '/karaoke/?' + urlencode({'media': first['karaoke_id']}), wait_until='domcontentloaded')
-    page.wait_for_function("() => state.ready && state.lyrics.some(entry=>entry.text==='同步歌词第一行')")
+    wait_for_target(page, """() => typeof state !== 'undefined' && state.ready &&
+        state.lyrics.some(entry=>entry.text==='同步歌词第一行')""")
     assert page.evaluate("new URL(state.context.stream_url, location.href).pathname === '/api/v1/karaoke/stream'")
     context.grant_permissions(['microphone'], origin=base)
     page.locator('#record').click()
@@ -125,14 +181,15 @@ def check_lyrics(context, base, first):
     page.wait_for_timeout(1300)
     page.locator('#stop').click()
     page.wait_for_function("() => state.phase === 'preview' && state.recordedBlob?.size > 0")
-    assert page.evaluate("!state.account && elements.upload.disabled")
-    guest = page.evaluate("""async () => {
+    page.wait_for_function('() => state.account && state.account.factor_status === "bound"')
+    assert page.evaluate("elements.upload.disabled === !state.accountStatus.storage_available")
+    recording = page.evaluate("""async () => {
         const bytes = new Uint8Array(await state.recordedBlob.arrayBuffer());
         let value = '';
         for (let i = 0; i < bytes.length; i += 32768) value += String.fromCharCode(...bytes.subarray(i, i + 32768));
         return btoa(value);
     }""")
-    data = base64.b64decode(guest)
+    data = base64.b64decode(recording)
     marker = b'FRONTIERCLOUD-KARAOKE-V1'
     assert data.endswith(marker)
     end = len(data) - len(marker) - 8
@@ -169,15 +226,18 @@ def main():
                   '--use-file-for-fake-audio-capture=' + str(args.fixtures / 'silence.wav')])
         try:
             admin_context = browser.new_context(service_workers='block')
-            context = browser.new_context(service_workers='block')
+            context = browser.new_context()
             errors = []
             for profile in (admin_context, context):
                 profile.add_init_script("window.cspViolations=[];document.addEventListener('securitypolicyviolation',e=>window.cspViolations.push(e.effectiveDirective));")
                 profile.on('page', lambda page: page.on('pageerror', lambda error: errors.append(str(error))))
             assert admin_context.request.post(args.base_url + '/api/v1/media/admin/elevate', form={'token': key}).status == 200
             assert context.request.get(args.base_url + '/api/v1/media/admin/storage-pool', max_redirects=0).status in (401, 403)
+            assert admin_context.request.get(args.base_url + '/api/v1/karaoke/account/profile').status == 401
+            cookies = sign_in(context, args.base_url)
             admin = admin_context.new_page()
             upload(admin, args)
+            check_portal_assets(admin, browser, args.base_url)
             first = 'music/plain-fixture/01-first.mp3'
             assert download(admin, context, [first]) == expected[first]
             archive = download(admin, context, ['music/plain-fixture', 'lyrics/plain-lyrics.lrc', 'vido/plain-video'])
@@ -191,11 +251,12 @@ def main():
             check_lyrics(context, args.base_url, track)
             if args.layouts:
                 record = {'output': str(args.output)}
-                exercise_lyrics_and_karaoke(browser, args.base_url, 'music/plain-fixture', track['karaoke_id'], record)
+                exercise_lyrics_and_karaoke(browser, args.base_url, 'music/plain-fixture', track['karaoke_id'], record, cookies)
                 (args.output / 'lyric-layouts.json').write_text(json.dumps(record, ensure_ascii=False), encoding='utf-8')
+            check_sign_out(browser, context, cookies, stream_path(track))
             assert not errors, errors
             print('PASS: private HTTPS, explicit storage, single and ZIP downloads, video seek and delete, '
-                  'audio Range, MSE transitions, linked lyrics and guest recording metadata')
+                  'audio Range, MSE transitions, linked lyrics, user recording metadata and revocation')
         finally:
             browser.close()
 

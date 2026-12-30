@@ -1,59 +1,78 @@
 package karaoke
 
 import (
-	"fmt"
-	"strings"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+
+	"github.com/dchest/captcha"
 )
 
-// Small outline glyphs avoid shipping answer-bearing text nodes or metadata.
-// This is not a claim of OCR resistance: hard admission limits remain mandatory.
-var captchaGlyphs = map[byte][7]string{
-	'2': {"01110", "10001", "00001", "00010", "00100", "01000", "11111"},
-	'3': {"11110", "00001", "00001", "01110", "00001", "00001", "11110"},
-	'4': {"00010", "00110", "01010", "10010", "11111", "00010", "00010"},
-	'5': {"11111", "10000", "10000", "11110", "00001", "00001", "11110"},
-	'6': {"01110", "10000", "10000", "11110", "10001", "10001", "01110"},
-	'7': {"11111", "00001", "00010", "00100", "01000", "01000", "01000"},
-	'8': {"01110", "10001", "10001", "01110", "10001", "10001", "01110"},
-	'9': {"01110", "10001", "10001", "01111", "00001", "00001", "01110"},
-	'A': {"01110", "10001", "10001", "11111", "10001", "10001", "10001"},
-	'B': {"11110", "10001", "10001", "11110", "10001", "10001", "11110"},
-	'C': {"01111", "10000", "10000", "10000", "10000", "10000", "01111"},
-	'D': {"11110", "10001", "10001", "10001", "10001", "10001", "11110"},
-	'E': {"11111", "10000", "10000", "11110", "10000", "10000", "11111"},
-	'F': {"11111", "10000", "10000", "11110", "10000", "10000", "10000"},
-	'G': {"01111", "10000", "10000", "10111", "10001", "10001", "01111"},
-	'H': {"10001", "10001", "10001", "11111", "10001", "10001", "10001"},
-	'J': {"00111", "00010", "00010", "00010", "00010", "10010", "01100"},
-	'K': {"10001", "10010", "10100", "11000", "10100", "10010", "10001"},
-	'L': {"10000", "10000", "10000", "10000", "10000", "10000", "11111"},
-	'M': {"10001", "11011", "10101", "10101", "10001", "10001", "10001"},
-	'N': {"10001", "11001", "10101", "10011", "10001", "10001", "10001"},
-	'P': {"11110", "10001", "10001", "11110", "10000", "10000", "10000"},
-	'Q': {"01110", "10001", "10001", "10001", "10101", "10010", "01101"},
-	'R': {"11110", "10001", "10001", "11110", "10100", "10010", "10001"},
-	'S': {"01111", "10000", "10000", "01110", "00001", "00001", "11110"},
-	'T': {"11111", "00100", "00100", "00100", "00100", "00100", "00100"},
-	'U': {"10001", "10001", "10001", "10001", "10001", "10001", "01110"},
-	'V': {"10001", "10001", "10001", "10001", "10001", "01010", "00100"},
-	'W': {"10001", "10001", "10001", "10101", "10101", "11011", "10001"},
-	'X': {"10001", "10001", "01010", "00100", "01010", "10001", "10001"},
-	'Y': {"10001", "10001", "01010", "00100", "00100", "00100", "00100"},
-	'Z': {"11111", "00001", "00010", "00100", "01000", "10000", "11111"},
+func (s *Service) Captcha(ctx context.Context, flow *Flow, purpose, ip string) (string, error) {
+	if purpose != "login" && purpose != "register" && purpose != "recover" {
+		return "", invalidChallenge()
+	}
+	if err := s.admit(ctx, "captcha", ip, ""); err != nil {
+		return "", err
+	}
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return "", err
+	}
+	challenge := hex.EncodeToString(id[:])
+	digits := captcha.RandomDigits(6)
+	for i := range digits {
+		digits[i] += '0'
+	}
+	if err := s.cache.Captcha(ctx, flow.key, challenge, hash(purpose+":"+string(digits)), string(digits)); err != nil {
+		return "", unavailable()
+	}
+	return challenge, nil
 }
 
-func captchaSVG(answer string) string {
-	var b strings.Builder
-	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="56" viewBox="0 0 160 56"><rect width="160" height="56" rx="10" fill="#101827"/><g fill="#8be3ff">`)
-	for i := 0; i < len(answer); i++ {
-		for y, row := range captchaGlyphs[answer[i]] {
-			for x, bit := range row {
-				if bit == '1' {
-					fmt.Fprintf(&b, `<path d="M%d %dh3v4h-3z"/>`, 13+i*28+x*3, 12+y*4)
-				}
-			}
-		}
+func challengeMedia(id, answer string, audio bool) ([]byte, string, error) {
+	digits := []byte(answer)
+	if len(digits) != 6 {
+		return nil, "", &Error{Status: 404, Detail: "验证码已过期"}
 	}
-	b.WriteString(`</g><path d="M4 43L156 13M8 16L151 47" stroke="#44617d" stroke-width="2"/></svg>`)
-	return b.String()
+	for i, d := range digits {
+		if d < '0' || d > '9' {
+			return nil, "", unavailable()
+		}
+		digits[i] -= '0'
+	}
+	var b bytes.Buffer
+	if audio {
+		_, err := captcha.NewAudio(id, digits, "zh").WriteTo(&b)
+		return b.Bytes(), "audio/wav", err
+	}
+	_, err := captcha.NewImage(id, digits, captcha.StdWidth, captcha.StdHeight).WriteTo(&b)
+	return b.Bytes(), "image/png", err
+}
+
+func (s *Service) CaptchaImage(ctx context.Context, flow *Flow, id, ip string, audio bool) ([]byte, string, error) {
+	if !challengeID.MatchString(id) {
+		return nil, "", &Error{Status: 404, Detail: "验证码已过期"}
+	}
+	if err := s.admit(ctx, "image", ip, id); err != nil {
+		return nil, "", err
+	}
+	answer, err := s.cache.CaptchaImage(ctx, flow.key, id)
+	if err != nil {
+		return nil, "", unavailable()
+	}
+	return challengeMedia(id, answer, audio)
+}
+
+func (s *Service) consumeCaptcha(ctx context.Context, f *Flow, purpose, id, answer string) (bool, error) {
+	if !challengeID.MatchString(id) {
+		return false, nil
+	}
+	want, err := s.cache.TakeCaptcha(ctx, f.key, id)
+	if err != nil {
+		return false, unavailable()
+	}
+	return want != "" && subtle.ConstantTimeCompare([]byte(want), []byte(hash(purpose+":"+pythonStrip(answer)))) == 1, nil
 }

@@ -1,5 +1,5 @@
 {
-  "generation": 16,
+  "generation": 19,
   "statements": [
     "CREATE TABLE IF NOT EXISTS media_visibility (\n                relative_path VARCHAR(255) COLLATE BINARY NOT NULL PRIMARY KEY,\n                hidden INTEGER NOT NULL DEFAULT 1,\n                updated_at DATETIME NOT NULL\n)",
     "CREATE INDEX IF NOT EXISTS idx_media_visibility_hidden ON media_visibility (hidden)",
@@ -81,6 +81,10 @@
     "CREATE TABLE IF NOT EXISTS frontiercloud_schema (\n                singleton INTEGER NOT NULL PRIMARY KEY,\n                generation INTEGER NOT NULL,\n                created_at INTEGER NOT NULL\n            )",
     "CREATE TABLE IF NOT EXISTS public_ingress_config (\n  singleton INTEGER NOT NULL PRIMARY KEY,\n  node_id CHAR(32) NOT NULL,\n  public_origin VARCHAR(512) NOT NULL,\n  peer_binding CHAR(64) NOT NULL DEFAULT '',\n  generation BIGINT NOT NULL,\n  updated_at BIGINT NOT NULL,\n  CHECK (singleton=1),\n  CHECK (generation>0)\n)",
     "CREATE TABLE IF NOT EXISTS native_transport_policy (\n  member_id CHAR(32) NOT NULL PRIMARY KEY,\n  configured_transport VARCHAR(16) NOT NULL,\n  revision BIGINT NOT NULL,\n  updated_at BIGINT NOT NULL,\n  CHECK (configured_transport IN ('Direct','Relay')),\n  CHECK (revision>0)\n)",
-    "CREATE TABLE IF NOT EXISTS owner_control_fence (\n  singleton INTEGER NOT NULL PRIMARY KEY,\n  fence_tag CHAR(64) NOT NULL,\n  CHECK(singleton=1)\n)"
+    "CREATE TABLE IF NOT EXISTS owner_control_fence (\n  singleton INTEGER NOT NULL PRIMARY KEY,\n  fence_tag CHAR(64) NOT NULL,\n  CHECK(singleton=1)\n)",
+    "CREATE TABLE IF NOT EXISTS public_auth (\n    user_id VARCHAR(32) PRIMARY KEY NOT NULL REFERENCES karaoke_users(user_id) ON DELETE CASCADE,\n    revision INTEGER NOT NULL DEFAULT 1,\n    epoch INTEGER NOT NULL DEFAULT 1,\n    factor TEXT NOT NULL DEFAULT 'unbound' CHECK (factor IN ('unbound','bound','recovering')),\n    seed TEXT NOT NULL DEFAULT '',\n    last_step INTEGER NOT NULL DEFAULT 0,\n    codes TEXT NOT NULL DEFAULT '[]',\n    grant_digest TEXT NOT NULL DEFAULT '',\n    grant_until INTEGER NOT NULL DEFAULT 0,\n    last_login INTEGER NOT NULL DEFAULT 0,\n    password_changed INTEGER NOT NULL DEFAULT 0,\n    failures INTEGER NOT NULL DEFAULT 0,\n    failed_at INTEGER NOT NULL DEFAULT 0,\n    locked_until INTEGER NOT NULL DEFAULT 0\n)",
+    "CREATE TABLE IF NOT EXISTS music_progress (\n    user_id VARCHAR(32) PRIMARY KEY NOT NULL REFERENCES karaoke_users(user_id) ON DELETE CASCADE,\n    resource_id TEXT NOT NULL CHECK (length(resource_id)=64),\n    content_version TEXT NOT NULL CHECK (length(content_version)=64),\n    media_path TEXT NOT NULL,\n    position_ms INTEGER NOT NULL CHECK (position_ms>=0 AND position_ms<=duration_ms),\n    duration_ms INTEGER NOT NULL CHECK (duration_ms BETWEEN 1 AND 604800000),\n    state TEXT NOT NULL CHECK (state IN ('playing','paused','completed')),\n    writer TEXT NOT NULL CHECK (length(writer)=64),\n    generation INTEGER NOT NULL CHECK (generation>0),\n    sequence INTEGER NOT NULL CHECK (sequence>0),\n    revision INTEGER NOT NULL CHECK (revision>=generation),\n    updated_ms INTEGER NOT NULL,\n    CHECK ((state='completed')=(position_ms=duration_ms))\n)",
+    "CREATE TABLE IF NOT EXISTS registration_policy (\n    id INTEGER PRIMARY KEY CHECK (id=1),\n    require_2fa INTEGER NOT NULL CHECK (require_2fa IN (0,1)),\n    revision INTEGER NOT NULL CHECK (revision>=1)\n)",
+    "CREATE TABLE IF NOT EXISTS password_accounts (\n    user_id VARCHAR(32) PRIMARY KEY NOT NULL REFERENCES karaoke_users(user_id) ON DELETE CASCADE\n)"
   ]
 }

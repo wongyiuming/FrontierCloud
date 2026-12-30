@@ -46,6 +46,7 @@ let selectedIndex = null;
 let querySelectorCalls = 0;
 const activatedTracks = [];
 const windowObject = {
+    addEventListener(name, listener) { this[name] = listener; },
     setTimeout() { return 1; },
     clearTimeout() {},
 };
@@ -435,7 +436,16 @@ const stopping = Object.create(windowObject.__ContinuousAudioSession.prototype);
 Object.assign(stopping, {closed: false, fetchController: stopController, objectUrl: 'blob:old'});
 context.activeObjectUrl = 'blob:old';
 windowObject.__setContinuousSessionForTest(stopping);
+// A timeupdate can queue pruning just before a rejected play() tears down
+// the session. Let the queued operation run only after that teardown.
+const retiring = {index: 0, start: 0, end: null};
+Object.assign(stopping, {sourceBuffer: target, activeSegment: retiring, segments: [retiring]});
+stopping.syncTrackFromVideo();
+assert(stopping.sourceBufferOperation, 'timeupdate must have queued a buffer operation');
 stopping.stop();
+await stopping.sourceBufferOperation;
+await new Promise(setImmediate); // Surface any unhandled rejection from the detached prune.
+assert(!stopping.blockedError, 'a retired session must not raise a playback error');
 assert.equal(stopController.signal.aborted, true, 'switching tracks must abort the old Direct download');
 assert.equal(context.activeObjectUrl, null);
 

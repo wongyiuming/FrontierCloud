@@ -52,7 +52,7 @@ func recordingCORS(c *gin.Context, rel store.Relationship, control *node.Service
 	if len(origins) == 1 {
 		c.Header("Access-Control-Allow-Origin", origins[0])
 		c.Header("Access-Control-Allow-Methods", "GET, HEAD, PUT, OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Content-Type, X-Recording-Capability, Range, If-Range")
+		c.Header("Access-Control-Allow-Headers", "Content-Type, X-Recording-Capability, X-Media-Holder, Range, If-Range, If-None-Match, If-Modified-Since")
 		c.Header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified, Content-Disposition")
 	}
 	return true
@@ -163,6 +163,9 @@ func RegisterNodeRecordings(router *gin.Engine, settings config.Config, resolver
 			return
 		}
 		if !recordingCORS(c, rel, control) {
+			return
+		}
+		if !ownerAdmission(c, control, rel, token, value["kind"]) {
 			return
 		}
 		user, _ := value["u"].(string)

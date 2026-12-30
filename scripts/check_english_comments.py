@@ -22,7 +22,7 @@ HASH_COMMENT_SUFFIXES = {
     ".yaml",
     ".yml",
 }
-SLASH_COMMENT_SUFFIXES = {".css", ".html", ".htm", ".go", ".js", ".mjs", ".cjs", ".ts"}
+SLASH_COMMENT_SUFFIXES = {".css", ".html", ".htm", ".go", ".js", ".mjs", ".cjs", ".ts", ".rs", ".vert", ".frag"}
 EXPLANATORY_SUFFIXES = {".md"}
 
 

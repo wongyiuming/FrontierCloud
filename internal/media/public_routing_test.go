@@ -3,6 +3,7 @@ package media
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"path/filepath"
@@ -27,6 +28,58 @@ func (p listTransportMismatch) Resources(ctx context.Context, path string, exact
 		rows[i].Transport = "Relay"
 	}
 	return rows, err
+}
+
+type catalogPolicyReader struct {
+	store.NodeRepository
+	mode  string
+	reads int
+}
+
+func (r *catalogPolicyReader) ExistingNativeTransport(_ context.Context, owner string) (store.NativeTransportPolicy, error) {
+	r.reads++
+	if r.mode == "" {
+		return store.NativeTransportPolicy{}, store.ErrNodeState
+	}
+	return store.NativeTransportPolicy{MemberID: owner, ConfiguredTransport: r.mode, AppliedTransport: r.mode,
+		EffectiveTransport: r.mode, AppliedOrigin: "https://resource.test", Revision: 2, State: "applied"}, nil
+}
+
+func TestCatalogTransportByOwnerDoesNotPolluteCache(t *testing.T) {
+	ctx := t.Context()
+	_, db, svc := masterFixture(t)
+	nodes := &catalogPolicyReader{NodeRepository: db.Nodes(), mode: "Relay"}
+	svc.nodes = nodes
+	svc.ConfigureCatalogCache(time.Minute)
+	owner := strings.Repeat("d", 32)
+	local, err := db.Nodes().ReadIdentity(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	builds := 0
+	for _, mode := range []string{"Relay", "Direct", "", "Relay"} {
+		nodes.mode = mode
+		nodes.reads = 0
+		tracks, err := svc.cachedTracks(ctx, "Master", "video", "vido/director", "session", false, func() ([]Track, error) {
+			builds++
+			return []Track{
+				{MediaPath: "vido/director/1.mp4", ownerID: owner, Transport: "Direct"},
+				{MediaPath: "vido/director/2.mp4", ownerID: owner, Transport: "Direct"},
+				{MediaPath: "vido/director/3.mp4", ownerID: local.ID, Transport: "Local"},
+			}, nil
+		})
+		if err != nil || builds != 1 || tracks[0].Transport != "Direct" || tracks[1].Transport != "Direct" {
+			t.Fatal("placement cache was modified", builds, tracks, err)
+		}
+		tracks, err = svc.catalogTransports(ctx, tracks)
+		if err != nil || nodes.reads != 1 || tracks[0].Transport != mode || tracks[1].Transport != mode || tracks[2].Transport != "Local" {
+			t.Fatal("unexpected owner policy result", nodes.reads, tracks, err)
+		}
+		b, err := json.Marshal(tracks[:2])
+		if err != nil || bytes.Contains(b, []byte(owner)) || mode == "" && bytes.Contains(b, []byte(`"transport"`)) {
+			t.Fatal("unexpected public routing fields", string(b), err)
+		}
+	}
 }
 
 func TestDownloadPlansUseResolvedIngressTransport(t *testing.T) {
@@ -113,7 +166,7 @@ func TestNativeDeliveryFollowsAppliedRelationWithoutFallback(t *testing.T) {
 	if err = db.Nodes().ActivateRelationship(ctx, relation.ID, store.NodeAudit{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Database().Exec("UPDATE node_relationships SET status='online',last_heartbeat=? WHERE relationship_id=?", time.Now().Unix(), relation.ID); err != nil {
+	if _, err = db.Database().Exec(`UPDATE node_relationships SET status='online',summary='{"capabilities":["session-delivery-v1","media-v2","recordings-v2","storage-v2","native-transport-apply-v1"]}',last_heartbeat=? WHERE relationship_id=?`, time.Now().Unix(), relation.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Database().Exec("UPDATE cluster_storage_members SET health='online' WHERE member_id=?", relation.PeerID); err != nil {
@@ -130,6 +183,18 @@ func TestNativeDeliveryFollowsAppliedRelationWithoutFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.ConfigureCluster(db.Nodes(), db.Pool(), node.NewService(db.Nodes(), identity, nil))
+	svc.ConfigureCatalogCache(time.Minute)
+	checkCatalog := func(t *testing.T, ctx context.Context, directory, expected string) {
+		t.Helper()
+		tracks, err := svc.Catalog(ctx, "music", directory, "session", false)
+		if err != nil || len(tracks) != 1 || tracks[0].Transport != expected {
+			t.Fatal("catalog transport", directory, expected, tracks, err)
+		}
+		art, err := svc.DirectoryArtwork(ctx, directory, false)
+		if err != nil || len(art.MetadataTracks) != 1 || art.MetadataTracks[0].Transport != expected {
+			t.Fatal("artwork candidate transport", directory, expected, art, err)
+		}
+	}
 	policy, err := db.Nodes().(store.PublicRoutingRepository).ConfirmNativeTransport(ctx, relation.PeerID, "Direct", 0, store.NodeAudit{})
 	if err != nil || policy.State != "blocked" || policy.ConfiguredTransport != "Direct" || policy.EffectiveTransport != "Relay" {
 		t.Fatal("desired policy was treated as applied", policy, err)
@@ -138,6 +203,7 @@ func TestNativeDeliveryFollowsAppliedRelationWithoutFallback(t *testing.T) {
 	if err != nil || blockedDelivery.Relay == "" || blockedDelivery.Redirect != "" {
 		t.Fatal("blocked policy changed the actual resource path", blockedDelivery, err)
 	}
+	checkCatalog(t, ctx, "music/artist", "Relay")
 	for _, mode := range []string{"Direct", "Relay"} {
 		// Deliberately leave the placement field contradictory. The active
 		// relationship is the current legacy applied route in this stage.
@@ -151,6 +217,7 @@ func TestNativeDeliveryFollowsAppliedRelationWithoutFallback(t *testing.T) {
 		if _, err = db.Database().Exec("UPDATE cluster_storage_members SET transport=? WHERE member_id=?", storageMode, relation.PeerID); err != nil {
 			t.Fatal(err)
 		}
+		checkCatalog(t, ctx, "music/artist", mode)
 		delivery, err := svc.Delivery(ctx, name, resourceID, "", "", true, true)
 		if err != nil || delivery.Stream != nil || delivery.ResourceID != resourceID || delivery.OwnerID != relation.PeerID || delivery.ObjectID != objectID {
 			t.Fatal("delivery identity changed", mode, delivery, err)
@@ -208,12 +275,13 @@ func TestNativeDeliveryFollowsAppliedRelationWithoutFallback(t *testing.T) {
 			RecordNativeDirectApplication(context.Context, string, int64, string) error
 			RecordNativeTransportApplication(context.Context, string, int64, string) error
 		})
-		if _, err := db.Database().Exec("UPDATE node_relationships SET summary=? WHERE relationship_id=?", `{"native_resource_origin":"https://resource.test"}`, relation.ID); err != nil {
+		if _, err := db.Database().Exec("UPDATE node_relationships SET summary=? WHERE relationship_id=?", `{"native_resource_origin":"https://resource.test","capabilities":["media-v2","session-delivery-v1"]}`, relation.ID); err != nil {
 			t.Fatal(err)
 		}
 		if err := applications.RecordNativeDirectApplication(ctx, relation.ID, policy.Revision, "https://resource.test"); err != nil {
 			t.Fatal(err)
 		}
+		checkCatalog(t, ctx, "music/artist", "Direct")
 		if delivery, err := svc.Delivery(ctx, name, resourceID, "", "", true, true); err != nil || !strings.HasPrefix(delivery.Redirect, "https://resource.test/internal/v1/media/"+objectID+"?token=") || delivery.Relay != "" {
 			t.Fatal("applied resource origin ignored", err)
 		}
@@ -223,6 +291,7 @@ func TestNativeDeliveryFollowsAppliedRelationWithoutFallback(t *testing.T) {
 		if _, err := svc.Delivery(ctx, name, resourceID, "", "", true, true); !errors.Is(err, ErrUnavailable) {
 			t.Fatal("offline owner changed transport", err)
 		}
+		checkCatalog(t, ctx, "music/artist", "Direct")
 		if _, err := db.Database().Exec("UPDATE node_relationships SET status='online',mode='Direct' WHERE relationship_id=?", relation.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -233,9 +302,12 @@ func TestNativeDeliveryFollowsAppliedRelationWithoutFallback(t *testing.T) {
 		if _, err := svc.Delivery(ctx, name, resourceID, "", "", true, true); !errors.Is(err, ErrUnavailable) {
 			t.Fatal("unconfirmed change silently applied", err)
 		}
+		checkCatalog(t, ctx, "music/artist", "")
+		checkCatalog(t, ctx, "music/other", "Local")
 		if err := applications.RecordNativeTransportApplication(ctx, relation.ID, changed.Revision, "Relay"); err != nil {
 			t.Fatal(err)
 		}
+		checkCatalog(t, ctx, "music/artist", "Relay")
 		if delivery, err := svc.Delivery(ctx, name, resourceID, "", "", true, true); err != nil || delivery.Redirect != "" || !strings.HasPrefix(delivery.Relay, "/_relay_media/owner.test/8443/"+objectID+"/") {
 			t.Fatal("applied Relay policy ignored", err)
 		}
@@ -274,10 +346,12 @@ func TestNativeDeliveryFollowsAppliedRelationWithoutFallback(t *testing.T) {
 		}
 		peer, admission := network.WithPublicAdmission(peer)
 		defer admission.Abort()
+		checkCatalog(t, peer, "music/artist", "Local")
+		checkCatalog(t, peer, "music/other", "")
 		if _, err := svc.Delivery(peer, name, resourceID, "", "", false, true); !errors.Is(err, node.ErrCapability) {
 			t.Fatal("ingress-only peer received a media capability", err)
 		}
-		if _, err := db.Database().Exec("UPDATE node_relationships SET summary=? WHERE relationship_id=?", `{"public_ingress_candidate_origin":"https://entry.test","capabilities":["public-ingress-proxy-v1","media-v2"]}`, relation.ID); err != nil {
+		if _, err := db.Database().Exec("UPDATE node_relationships SET summary=? WHERE relationship_id=?", `{"public_ingress_candidate_origin":"https://entry.test","capabilities":["public-ingress-proxy-v1","media-v2","session-delivery-v1"]}`, relation.ID); err != nil {
 			t.Fatal(err)
 		}
 		result, err := svc.Delivery(peer, name, resourceID, "", "", false, true)
@@ -321,9 +395,11 @@ func TestNativeDeliveryFollowsAppliedRelationWithoutFallback(t *testing.T) {
 			if _, err := svc.Delivery(peer, local, "", "", "", true, true); !errors.Is(err, ErrUnavailable) {
 				t.Fatal("unprepared policy accepted", mode, err)
 			}
+			checkCatalog(t, peer, "music/other", "")
 			if err := svc.control.PrepareMasterResourcePolicy(ctx); err != nil {
 				t.Fatal(err)
 			}
+			checkCatalog(t, peer, "music/other", mode)
 			delivery, err := svc.Delivery(peer, local, "", "", "", true, true)
 			if err != nil {
 				t.Fatal("master policy", mode, err)

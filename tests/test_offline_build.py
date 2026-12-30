@@ -27,10 +27,12 @@ class OfflineKitTests(unittest.TestCase):
             *("scripts/" + driver for driver in offline.DRIVERS))}
         self.files.update({"cmd/main.go": b"package main\n", "internal/service.go": b"package service\n",
                            "migrations/schema.go": b"package migrations\n", "protocol/contract.json": b"{}",
+                           "festival/src/main.rs": b"fn main() {}",
+                           "festival/Cargo.lock": b"version = 3",
                            "static/index.html": b"current working tree\n"})
         excluded = {name: b"private fixture" for name in (
             ".env", ".git/config", "plain-data/key", "plain-storage-data/session", "scripts/unrelated.py",
-            "static/.env", "static/sound.mp3", "nginx/cert.pem", "internal/server.key",
+            "festival/target/cache.js", "static/festival/portal.js", "static/.env", "static/sound.mp3", "nginx/cert.pem", "internal/server.key",
             "internal/patient.txt", "internal/backup.gz")}
         for name, data in {**self.files, **excluded}.items():
             path = self.repo / name
@@ -113,7 +115,7 @@ class OfflineKitTests(unittest.TestCase):
                 relative = source.relative_to(ROOT)
                 if not any(part.startswith(".") for part in relative.parts):
                     self.assertIn(relative.as_posix(), names)
-        self.assertFalse({"protocol/v2/openapi.json", "migrations/sqlite/0016-schema.json",
+        self.assertFalse({"protocol/v2/openapi.json", "migrations/sqlite/0019-schema.json",
                           "internal/search/data/pinyin.json.gz"} - names)
 
     def test_repeatable_source_archive_tracks_real_changes(self):

@@ -24,7 +24,6 @@
 .admin-navigation nav { display: grid; gap: 5px; }
 .admin-navigation nav button { text-align: left; padding: 10px 12px; min-height: 42px; border-color: transparent; background: transparent; box-shadow: none; font-size: 13px; }
 .admin-navigation nav button[aria-current="true"] { color: var(--cyan); border-color: #294354; background: #142a35; }
-.admin-navigation-note { margin-top: auto; padding: 0 12px; color: var(--muted-2); font-size: 11px; }
 .admin-navigation-toggle { display: none; }
 @media (min-width: 1000px) {
     .admin-console { margin-left: 190px; padding: 14px 22px; gap: 10px; }
@@ -184,3 +183,23 @@
 }
 
 .admin-console > .admin-module[data-admin-module="nodeRouting"] { order: 71; }
+
+#usersPanel .nodes-toolbar { margin-block: 12px; }
+#usersPanel td { vertical-align: top; min-width: 160px; }
+#usersPanel td small { display: block; overflow-wrap: anywhere; color: var(--muted); margin-top: 5px; }
+#usersPanel td input { width: 100%; margin: 8px 0; }
+#usersPanel td button { margin: 2px; }
+#userOperation {
+    background: #101d2d; color: var(--text); border: 1px solid var(--line); border-radius: 14px;
+    margin: auto; padding: 20px; width: min(520px, 92vw); max-height: 86dvh; overflow-y: auto;
+    overflow-wrap: anywhere; line-height: 1.7;
+}
+#userOperation::backdrop { background: #020817bd; }
+#userOperation label, #userOperation p, #userOperation li { display: block; margin: 10px 0; }
+#userOperation label input { margin-right: 8px; }
+#userOperation textarea { display: block; width: 100%; min-height: 90px; margin-top: 6px; }
+#userOperation button { margin-right: 8px; }
+#userOperation [role=alert] { color: #ffc4cf; }
+#userOperation code { display: block; user-select: all; color: var(--cyan); margin-bottom: 12px; }
+.site-festival { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.site-festival .system-toolbar { margin-bottom: 10px; }

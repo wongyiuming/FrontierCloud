@@ -9,6 +9,21 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class BrowserSecurityContractTests(unittest.TestCase):
+    def test_account_base_does_not_redirect_to_a_different_route(self):
+        config = (ROOT / 'nginx/nginx.conf').read_text(encoding='utf-8')
+        for selector in ('= /api/v1/karaoke/account', '^~ /api/v1/karaoke/account/'):
+            rule = 'location ' + selector + ' {'
+            self.assertEqual(config.count(rule), 1, selector)
+            location = config.split(rule, 1)[1].split('}', 1)[0].strip()
+            self.assertEqual(location, 'include /etc/nginx/account-proxy.conf;')
+        policy = (ROOT / 'nginx/account-proxy.conf').read_text(encoding='utf-8')
+        self.assertIn('proxy_pass http://frontiercloud_web;', policy)
+        self.assertIn('proxy_next_upstream off;', policy)
+        self.assertIn('proxy_set_header X-Forwarded-Proto $scheme;', policy)
+        self.assertIn('include /etc/nginx/karaoke-security-headers.conf;', policy)
+        self.assertIn('add_header Cache-Control "private, no-store" always;', policy)
+        self.assertIn('location ^~ /api/v1/karaoke/account/recordings {', config)
+
     def test_retirement_timeout_is_scoped_to_authenticated_admin_routes(self):
         config = (ROOT / 'nginx/nginx.conf').read_text(encoding='utf-8')
         rule = 'location ~ "^/api/v1/media/admin/nodes/[a-f0-9]{32}/retire/(check|apply)$" {'

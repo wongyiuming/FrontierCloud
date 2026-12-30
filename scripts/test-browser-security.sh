@@ -69,6 +69,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 export COMPOSE_PROJECT_NAME="$project" FRONTIERCLOUD_REVISION="$revision"
+export REDIS_URL=redis://redis:6379/0
 export DATA_DIRECTORY="$work/data" DB_TYPE=sqlite TLS_ENABLED=true SERVER_NAME=business.fixture.test
 export FRONTIERCLOUD_TEST_TLS_WORK="$work" FRONTIERCLOUD_TEST_WORK="$work"
 export SECURITY_CONTACT=https://reports.example.test/security
@@ -141,7 +142,15 @@ else
     -v "$PWD:/src:ro" -v "$work:/out" -w /src "golang:$(awk '$1=="go" {print $2}' go.mod)-bookworm" \
     go test -c -p=1 -o /out/certificate.test ./internal/certmanager
 fi
-chmod 755 "$work/certificate.test"
+if [[ -n "${FRONTIERCLOUD_TEST_OTP_BINARY:-}" ]]; then
+  cp -- "$FRONTIERCLOUD_TEST_OTP_BINARY" "$work/browser-otp"
+else
+  docker run --rm --cpus=1 --memory=1g --memory-swap=1g -e GOMAXPROCS=1 -e CGO_ENABLED=0 \
+    -v "$PWD:/src:ro" -v "$work:/out" -w /src "golang:$(awk '$1=="go" {print $2}' go.mod)-bookworm" \
+    go build -p=1 -o /out/browser-otp ./tests/browser-otp
+fi
+chmod 755 "$work/certificate.test" "$work/browser-otp"
+export FC_BROWSER_OTP_CLIENT="$work/browser-otp"
 check_loopback_compose
 compose up -d --pull never --no-build --wait --wait-timeout 180
 assert_web_cpu
@@ -173,6 +182,8 @@ if grep -qi 'server: nginx/' "$work/headers"; then exit 1; fi
 test "$(grep -ci '^content-security-policy:' "$work/headers")" = 1
 for route in /api/v1/media/music /api/v1/media/video /karaoke/; do
   fixture_curl --fail -D "$work/public-headers" -o /dev/null "$base$route"
+  grep -Eq '^HTTP/[^ ]+ 303' "$work/public-headers"
+  grep -Eiq '^location: /auth\?return_to=' "$work/public-headers"
   for header in content-security-policy x-content-type-options x-frame-options referrer-policy permissions-policy strict-transport-security; do
     test "$(grep -ci "^$header:" "$work/public-headers")" = 1
   done
@@ -186,12 +197,46 @@ mkdir -p "$browser_home/.pki/nssdb" "$browser_home/.local/share/pki"
 ln -s "$browser_home/.pki/nssdb" "$browser_home/.local/share/pki/nssdb"
 certutil -N -d "sql:$browser_home/.pki/nssdb" --empty-password
 certutil -A -d "sql:$browser_home/.pki/nssdb" -n fixture -t 'C,,' -i "$work/ca.pem"
+# Only the isolated Compose owner reads the answer to the challenge it
+# requested over verified HTTPS. Never give the browser a Redis or Docker
+# control channel. The application issues the session through its regular UI.
+register_fixture_account() {
+  local account="$base/api/v1/karaoke/account" challenge answer
+  local registration
+  registration=$(mktemp -d "$work/registration-XXXXXXXX")
+  FC_BROWSER_USER="fixture_$(openssl rand -hex 8)"
+  FC_BROWSER_PASSWORD="$(openssl rand -hex 16)Aa9!"
+  fixture_curl --fail --cookie-jar "$registration/cookies" "$account/flow" |
+    python3 -c 'import json,sys; print("X-Karaoke-CSRF: " + json.load(sys.stdin)["csrf"])' > "$registration/header"
+  challenge=$(fixture_curl --fail --cookie "$registration/cookies" "$account/captcha?purpose=register" |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["challenge"])')
+  [[ "$challenge" =~ ^[0-9a-f]{32}$ ]]
+  answer=$(compose exec -T redis redis-cli --raw GET "karaoke:v3:captcha:$challenge:image")
+  [[ "$answer" =~ ^[0-9]{6}$ ]]
+  printf '{"username":"%s","password":"%s","confirm_password":"%s","challenge":"%s","captcha":"%s"}' \
+    "$FC_BROWSER_USER" "$FC_BROWSER_PASSWORD" "$FC_BROWSER_PASSWORD" "$challenge" "$answer" |
+    fixture_curl --fail --cookie "$registration/cookies" --cookie-jar "$registration/cookies" \
+      --header "Origin: $base" --header 'Content-Type: application/json' --header "@$registration/header" \
+      --data-binary @- "$account/register" |
+    python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("step") == "login" else 1)'
+  if grep -q '__Host-karaoke_session' "$registration/cookies"; then
+    echo 'Registration issued an unexpected session' >&2
+    return 1
+  fi
+}
 run_browser() {
+  local -x FC_BROWSER_USER= FC_BROWSER_PASSWORD=
+  # One fresh registration per public scenario, at most three per suite.
+  if [[ "$*" != *--maintenance-only* ]]; then
+    register_fixture_account
+  fi
   if [[ -n "$browser_image" ]]; then
     # The Chromium process only needs the tests,
     # disposable input/output, trust store and CA certificate. No node state.
     docker run --rm --pull never --network "${project}_default" --cpus=0.75 \
       --memory=720m --memory-swap=720m --shm-size=128m --pids-limit=256 --cap-drop ALL \
+      -e FC_BROWSER_USER -e FC_BROWSER_PASSWORD -e FC_BROWSER_OTP_CLIENT \
+      -v "$work/browser-otp:$work/browser-otp:ro" \
       -e ADMIN_KEY -e HOME="$browser_home" -e NODE_EXTRA_CA_CERTS="$work/ca.pem" -e NO_PROXY='*' \
       -e PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium \
       -v "$PWD/tests:/src/tests:ro" \
@@ -220,7 +265,8 @@ for nodes in json.load(open(sys.argv[1])).values():
     for node in nodes:
         print(node['ip'], node['host'])
 PY
-  for i in 1 2 3 4; do
+  # Owner 0 is the Master. Owners 1 through 4 are the paired storage nodes.
+  for i in 0 1 2 3 4; do
     mkdir "$work/plain/owner-$i"
     cp "$work/plain/plain-fixture/02-second.mp3" "$work/plain/owner-$i/track-$i.mp3"
   done

@@ -31,7 +31,7 @@ const state = {
   accountStatus: null,
   recordingUploadBusy: false,
   recordingPreviewID: null,
-  authMode: 'login',
+  uploaded: false,
 };
 
 function errorText(error) {
@@ -172,6 +172,7 @@ function clearPreview() {
   if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
   state.previewUrl = null;
   state.recordedBlob = null;
+  state.uploaded = false;
   state.recordingSnapshot = null;
   elements.previewCard.hidden = true;
 }
@@ -239,6 +240,7 @@ async function finishRecording() {
   state.chunks = [];
   state.recordedBytes = 0;
   state.recordedBlob = blob;
+  state.uploaded = false;
   elements.preview.src = state.previewUrl;
   elements.previewCard.hidden = false;
   state.phase = 'preview';
@@ -403,6 +405,9 @@ function renderEmptyLyrics(container) {
 }
 
 function renderLyricContainer(container, active) {
+  // Only karaoke-ui owns the fullscreen columns. The media response and
+  // animation frame can both arrive before its script has finished loading.
+  if (container === elements.overlayLines) return;
   if (!state.lyrics.length) {
     renderEmptyLyrics(container);
     return;
@@ -432,6 +437,7 @@ function renderLyrics(active) {
 }
 
 function lyricClock() {
+  if (window.FrontierPublicSession?.signal.aborted) return;
   const clock = (!elements.preview.paused && elements.preview.currentSrc) ? elements.preview : elements.media;
   const active = activeLyricIndex(clock.currentTime);
   if (active !== state.activeLyric) {
@@ -460,12 +466,20 @@ async function initialize() {
   capabilityReport();
   const mediaId = new URLSearchParams(location.search).get('media');
   if (!mediaId) throw new Error('缺少当前媒体身份');
-  const response = await fetch(`/api/v1/karaoke/context?media=${encodeURIComponent(mediaId)}`, {cache: 'no-store'});
+  const response = await (window.FrontierPublicSession || globalThis).fetch(`/api/v1/karaoke/context?media=${encodeURIComponent(mediaId)}`, {cache: 'no-store'});
   if (!response.ok) throw new Error(`无法读取当前媒体（HTTP ${response.status}）`);
-  state.context = await response.json();
+  const context = await response.json();
+  window.FrontierPublicSession?.signal.throwIfAborted();
+  state.context = context;
   elements.title.textContent = state.context.title;
   elements.kind.textContent = state.context.type === 'video' ? '视频' : '音乐';
+  if (window.publicMediaReady) await window.publicMediaReady;
+  window.FrontierPublicSession?.signal.throwIfAborted();
   elements.media.src = state.context.stream_url;
+  const resume = window.FrontierPublicSession?.takeResume();
+  if (resume?.karaoke === mediaId && Number.isFinite(resume.time)) {
+    elements.media.addEventListener('loadedmetadata', () => { elements.media.currentTime = resume.time; }, {once: true});
+  }
   if (state.context.type === 'audio') elements.media.style.display = 'none';
   setStatus('浏览器能力检查通过。授权设备后即可开始 卡拉OK。');
 }
@@ -479,14 +493,16 @@ async function loadOptionalLyrics() {
   state.sourceLyricsStatus = 'loading';
   showLyrics(state.sourceLyrics);
   try {
-    const lyricResponse = await fetch(state.context.lyrics_url, {cache: 'no-store'});
+    const lyricResponse = await (window.FrontierPublicSession || globalThis).fetch(state.context.lyrics_url, {cache: 'no-store'});
     if (!lyricResponse.ok) throw new Error(`无法读取歌词（HTTP ${lyricResponse.status}）`);
     const payload = await lyricResponse.json();
+    if (window.FrontierPublicSession?.signal.aborted) return;
     state.sourceLyrics = Array.isArray(payload.entries) ? payload.entries : [];
     state.sourceLyricsStatus = 'ready';
   } catch {
     state.sourceLyricsStatus = 'unavailable';
   }
+  if (window.FrontierPublicSession?.signal.aborted) return;
   if (state.phase === 'idle' && !state.recordingPreviewID) showLyrics(state.sourceLyrics);
 }
 
@@ -527,12 +543,8 @@ navigator.mediaDevices?.addEventListener?.('devicechange', () => {
 });
 
 const accountElements = Object.fromEntries([
-  'accountModal', 'accountClose', 'guestAccount', 'profile', 'showLogin', 'showRegister',
-  'authForm', 'authUsername', 'authPassword', 'authSubmit', 'authMessage', 'captchaRow',
-  'captchaImage', 'captchaValue', 'captchaRefresh', 'profileSummary',
-  'recordingStorageStatus',
-  'uploadFile', 'uploadFileInput', 'logoutAccount', 'passwordForm',
-  'currentPassword', 'newPassword', 'recordingList', 'deleteAccount',
+  'accountModal', 'accountClose', 'profile', 'authMessage', 'profileSummary',
+  'recordingStorageStatus', 'uploadFile', 'uploadFileInput', 'recordingList',
 ].map(id => [id, document.getElementById(id)]));
 
 function cookie(name) {
@@ -543,48 +555,24 @@ function karaokeHeaders(json = true) {
   const headers = {};
   if (json) headers['Content-Type'] = 'application/json';
   const name = location.protocol === 'https:' ? '__Host-karaoke_csrf' : 'karaoke_csrf';
-  const token = decodeURIComponent(cookie(name));
+  const token = window.FrontierPublicSession ? window.FrontierPublicSession.csrf() : decodeURIComponent(cookie(name));
   if (token) headers['X-Karaoke-CSRF'] = token;
   return headers;
 }
 
 async function accountApi(path, options = {}) {
-  const response = await fetch(`/api/v1/karaoke/account${path}`, {cache: 'no-store', credentials: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer', ...options});
+  const response = await (window.FrontierPublicSession || globalThis).fetch(`/api/v1/karaoke/account${path}`, {cache: 'no-store', credentials: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer', ...options});
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(payload.detail || `请求失败（HTTP ${response.status}）`);
     error.status = response.status;
-    error.captchaRequired = response.headers.get('X-Captcha-Required') === '1';
     throw error;
   }
   return payload;
 }
 
-async function loadCaptcha() {
-  const data = await accountApi('/captcha');
-  accountElements.captchaImage.dataset.challenge = data.challenge;
-  accountElements.captchaImage.src = `${data.image_url}?v=${Date.now()}`;
-  accountElements.captchaValue.value = '';
-}
-
-function showCaptcha(show) {
-  accountElements.captchaRow.hidden = !show;
-  accountElements.captchaValue.required = show;
-  if (show) loadCaptcha().catch(error => { accountElements.authMessage.textContent = errorText(error); });
-}
-
-function setAuthMode(mode) {
-  state.authMode = mode;
-  accountElements.showLogin.classList.toggle('selected', mode === 'login');
-  accountElements.showRegister.classList.toggle('selected', mode === 'register');
-  accountElements.authSubmit.textContent = mode === 'login' ? '登录' : '注册';
-  accountElements.authPassword.autocomplete = mode === 'login' ? 'current-password' : 'new-password';
-  accountElements.authMessage.textContent = mode === 'register' ? '密码需包含大小写字母、数字和特殊字符，至少 10 位。' : '';
-  showCaptcha(mode === 'register');
-}
-
 function updateRecordingUploadControls() {
-  const available = state.accountStatus?.storage_available === true;
+  const available = state.accountStatus?.storage_available !== false;
   accountElements.recordingStorageStatus.textContent = available ? '系统会自动选择可用的录音存储节点。' : '录音存储暂不可用。';
   const canUpload = Boolean(state.account) && available && !state.recordingUploadBusy;
   elements.upload.disabled = !canUpload || !state.recordedBlob;
@@ -594,9 +582,8 @@ function updateRecordingUploadControls() {
 function renderAccount() {
   const authenticated = Boolean(state.account);
   elements.accountName.textContent = authenticated ? state.account.username : '游客';
-  elements.account.textContent = authenticated ? '个人主页' : '登录 / 注册';
+  elements.account.textContent = '我的录音';
   updateRecordingUploadControls();
-  accountElements.guestAccount.hidden = authenticated;
   accountElements.profile.hidden = !authenticated;
   if (authenticated) {
     accountElements.profileSummary.textContent = `${state.account.username} · 已用 ${(state.account.used_bytes / 1048576).toFixed(1)} / ${(state.account.quota_bytes / 1048576).toFixed(1)} MiB`;
@@ -608,9 +595,8 @@ let accountRequest = 0;
 function clearAccountPanel() {
   accountElements.recordingList.replaceChildren();
   accountElements.profileSummary.textContent = '';
-  accountElements.authPassword.value = '';
-  accountElements.currentPassword.value = '';
-  accountElements.newPassword.value = '';
+  accountElements.uploadFileInput.value = '';
+  accountElements.authMessage.textContent = '';
 }
 
 function clearPrivateRecordings() {
@@ -627,16 +613,14 @@ function applyAccount(status) {
 
 async function refreshAccount() {
   const request = ++accountRequest;
-  const status = await accountApi('/status');
+  const status = await accountApi('/profile');
   if (request !== accountRequest) return;
+  if (window.FrontierPublicSession && status.scope !== window.FrontierPublicSession.scope) {
+    window.dispatchEvent(new Event('public-session-recheck'));
+    return;
+  }
   applyAccount(status);
   if (state.account) await loadRecordings();
-}
-
-async function signedOut() {
-  applyAccount({});
-  try { await refreshAccount(); }
-  catch (error) { accountElements.authMessage.textContent = errorText(error); }
 }
 
 function recordingButton(label, handler) {
@@ -683,6 +667,8 @@ async function loadRecordings() {
     actions.append(
       recordingButton('试听', async () => {
         requireOwner();
+        if (window.publicMediaReady) await window.publicMediaReady;
+        requireOwner();
         state.recordingPreviewID = item.recording_id;
         showLyrics(Array.isArray(item.lyrics) ? item.lyrics : []);
         elements.preview.src = `/api/v1/karaoke/account${path}/stream`;
@@ -691,13 +677,23 @@ async function loadRecordings() {
         await elements.preview.play();
         accountElements.accountModal.hidden = true;
       }),
-      recordingButton('下载', () => {
+      recordingButton('下载', async () => {
+        requireOwner();
+        if (window.publicMediaReady) await window.publicMediaReady;
+        const response = await window.FrontierPublicSession.fetch(`/api/v1/karaoke/account${path}/download`, {
+          cache: 'no-store', credentials: 'same-origin', referrerPolicy: 'no-referrer',
+        });
+        if (!response.ok) throw new Error(`下载失败（HTTP ${response.status}）`);
+        const file = await response.blob();
         requireOwner();
         const anchor = document.createElement('a');
-        anchor.href = `/api/v1/karaoke/account${path}/download`;
+        const source = URL.createObjectURL(file);
+        const release = () => URL.revokeObjectURL(source);
+        anchor.href = source;
         anchor.download = item.filename;
-        anchor.referrerPolicy = 'no-referrer';
         anchor.click();
+        setTimeout(release, 30000);
+        window.FrontierPublicSession.signal.addEventListener('abort', release, {once: true});
       }),
       recordingButton('删除', async () => {
         requireOwner();
@@ -732,14 +728,15 @@ async function uploadBlob(blob, title, media = null) {
       if (ticket.direct) {
         const target = new URL(ticket.upload_url);
         if (target.protocol !== 'https:' || ticket.upload_url !== `${target.origin}/internal/v1/recordings/${id}`
-            || !ticket.capability) throw new Error('直传录音授权无效');
+            || !ticket.capability || !ticket.holder) throw new Error('直传录音授权无效');
         headers['X-Recording-Capability'] = ticket.capability;
+        headers['X-Media-Holder'] = ticket.holder;
       } else {
         if (ticket.upload_url !== `/api/v1/karaoke/account${path}/content`) throw new Error('录音上传地址无效');
         Object.assign(headers, karaokeHeaders(false));
       }
       setStatus('正在上传录音…');
-      const uploaded = await fetch(ticket.upload_url, {method: 'PUT', headers, body: blob,
+      const uploaded = await (window.FrontierPublicSession || globalThis).fetch(ticket.upload_url, {method: 'PUT', headers, body: blob,
         credentials: ticket.direct ? 'omit' : 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store'});
       if (!uploaded.ok) throw new Error(`录音上传失败（HTTP ${uploaded.status}）`);
       if (state.account?.user_id !== userID) throw new Error('录音账号已变化');
@@ -750,6 +747,7 @@ async function uploadBlob(blob, title, media = null) {
       throw error;
     }
     if (state.account?.user_id !== userID) return;
+    if (state.recordedBlob === blob) state.uploaded = true;
     elements.previewHint.textContent = `已上传：${ticket.filename}`;
     setStatus('录音已上传到个人空间。');
     await refreshAccount();
@@ -766,28 +764,11 @@ elements.upload.addEventListener('click', () => {
 });
 elements.account.addEventListener('click', async () => {
   accountElements.accountModal.hidden = false;
-  if (state.account) await loadRecordings();
+  accountElements.authMessage.textContent = '';
+  try { await refreshAccount(); }
+  catch (error) { accountElements.authMessage.textContent = errorText(error); }
 });
 accountElements.accountClose.onclick = () => { accountElements.accountModal.hidden = true; };
-accountElements.showLogin.onclick = () => setAuthMode('login');
-accountElements.showRegister.onclick = () => setAuthMode('register');
-accountElements.captchaRefresh.onclick = loadCaptcha;
-accountElements.authForm.onsubmit = async event => {
-  event.preventDefault(); accountElements.authMessage.textContent = '处理中…';
-  const payload = {
-    username: accountElements.authUsername.value, password: accountElements.authPassword.value,
-    challenge: accountElements.captchaImage.dataset.challenge || null,
-    captcha: accountElements.captchaValue.value || null,
-  };
-  try {
-    await accountApi(`/${state.authMode}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
-    accountElements.authPassword.value = '';
-    await refreshAccount(); accountElements.authMessage.textContent = ''; setStatus('卡拉OK账号已登录。');
-  } catch (error) {
-    accountElements.authMessage.textContent = errorText(error);
-    if (state.authMode === 'register' || error.captchaRequired) showCaptcha(true);
-  }
-};
 accountElements.uploadFile.onclick = () => accountElements.uploadFileInput.click();
 accountElements.uploadFileInput.onchange = async event => {
   const file = event.target.files[0]; if (!file) return;
@@ -795,37 +776,28 @@ accountElements.uploadFileInput.onchange = async event => {
   catch (error) { setStatus(errorText(error), true); }
   finally { event.target.value = ''; }
 };
-accountElements.logoutAccount.onclick = async () => {
-  try {
-    await accountApi('/logout', {method: 'POST', headers: karaokeHeaders(false)});
-    await signedOut();
-  } catch (error) { setStatus(errorText(error), true); }
-};
-accountElements.passwordForm.onsubmit = async event => {
-  event.preventDefault();
-  try {
-    await accountApi('/password', {method: 'POST', headers: karaokeHeaders(), body: JSON.stringify({current_password: accountElements.currentPassword.value, new_password: accountElements.newPassword.value})});
-    accountElements.accountModal.hidden = true;
-    await signedOut();
-    setStatus('密码已修改，请重新登录。');
-  } catch (error) { setStatus(errorText(error), true); }
-};
-accountElements.deleteAccount.onclick = async () => {
-  const message = '注销账号会永久删除全部录音，确定继续？';
-  if (!confirm(message)) return;
-  accountElements.deleteAccount.disabled = true;
-  try {
-    const result = await accountApi('', {method: 'DELETE', headers: karaokeHeaders(false)});
-    accountElements.accountModal.hidden = true;
-    await signedOut();
-    setStatus(result.status === 'deleted' ? '账号已注销。' : '账号正在注销。');
-  } catch (error) {
-    accountElements.recordingStorageStatus.textContent = errorText(error);
-    setStatus(errorText(error), true);
-  } finally {
-    accountElements.deleteAccount.disabled = false;
+document.getElementById('personal-entry')?.addEventListener('click', () => {
+  window.FrontierPublicSession?.saveResume({
+    karaoke: new URLSearchParams(location.search).get('media'),
+    time: elements.media.currentTime,
+  });
+});
+window.addEventListener('beforeunload', event => {
+  if (state.phase === 'recording' || state.phase === 'initializing' || state.recordingUploadBusy
+      || (state.recordedBlob && !state.uploaded)) {
+    event.preventDefault();
+    event.returnValue = true;
   }
-};
+});
+window.addEventListener('public-session-ended', () => {
+  accountRequest++;
+  state.ready = false;
+  state.recordingUploadBusy = false;
+  releaseCapture();
+  clearPreview();
+  clearPrivateRecordings();
+  applyAccount({});
+});
 
 window.addEventListener('pagehide', event => {
   releaseCapture();
@@ -851,10 +823,12 @@ window.addEventListener('pageshow', event => {
 
 requestAnimationFrame(lyricClock);
 initialize().then(() => {
+  if (window.FrontierPublicSession?.signal.aborted) return;
   state.ready = true;
   elements.record.disabled = false;
   void loadOptionalLyrics();
 }).catch(error => {
+  if (window.FrontierPublicSession?.signal.aborted) return;
   state.ready = false;
   setStatus(`卡拉OK页面初始化失败：${errorText(error)}`, true);
   elements.record.disabled = true;
@@ -863,4 +837,3 @@ refreshAccount().catch(error => {
   renderAccount();
   accountElements.authMessage.textContent = errorText(error);
 });
-setAuthMode('login');

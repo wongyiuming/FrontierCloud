@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
@@ -26,18 +27,39 @@ import (
 type recordingTestCache struct {
 	karaoke.Cache
 	sessions map[string]map[string]string
+	flows    map[string]string
 }
 
-func (c *recordingTestCache) SaveSession(_ context.Context, key, user, csrf, fp string) error {
-	c.sessions[key] = map[string]string{"user_id": user, "csrf": csrf, "password_fp": fp, "generation": "0"}
+func (c *recordingTestCache) ReserveRequest(context.Context, string, string, string) (bool, error) {
+	return true, nil
+}
+func (c *recordingTestCache) Read(_ context.Context, key string) (string, error) {
+	return c.flows[key], nil
+}
+func (c *recordingTestCache) Replace(_ context.Context, key, prev, next string, _ int) (bool, error) {
+	if c.flows == nil {
+		c.flows = make(map[string]string)
+	}
+	if c.flows[key] != prev {
+		return false, nil
+	}
+	c.flows[key] = next
+	return true, nil
+}
+func (c *recordingTestCache) Counter(context.Context, string) (int64, error) { return 0, nil }
+func (c *recordingTestCache) ReserveLogin(context.Context, string, bool) (int64, error) {
+	return 1, nil
+}
+func (c *recordingTestCache) SaveSession(_ context.Context, key, user, csrf, fp, proof string) error {
+	c.sessions[key] = map[string]string{"user_id": user, "csrf": csrf, "password_fp": fp, "generation": "0", "mfa": proof}
 	return nil
 }
 func (c *recordingTestCache) Session(_ context.Context, key string) (map[string]string, error) {
 	return c.sessions[key], nil
 }
-func (c *recordingTestCache) UseSession(_ context.Context, key, user, csrf, fp string) (bool, error) {
+func (c *recordingTestCache) UseSession(_ context.Context, key, user, csrf, fp, proof string) (bool, error) {
 	v := c.sessions[key]
-	return v != nil && v["user_id"] == user && v["csrf"] == csrf && v["password_fp"] == fp, nil
+	return v != nil && v["user_id"] == user && v["csrf"] == csrf && v["password_fp"] == fp && v["mfa"] == proof, nil
 }
 func (c *recordingTestCache) Delete(_ context.Context, key string) error {
 	delete(c.sessions, key)
@@ -87,15 +109,14 @@ func testRecordingPlainLyricsHTTP(t *testing.T, cache karaoke.Cache, peer bool) 
 	manager := recording.NewManager(master.db.Recordings(), master.db.Karaoke(), master.db.Nodes(), master.db.Pool(), master.control, master.volume)
 	RegisterKaraokeRecordings(master.router, accounts, manager, master.volume)
 	users := []store.KaraokeUser{{ID: strings.Repeat("d", 32), Username: "plain-record-owner", NameKey: "plain-record-owner", PasswordHash: "fixture", Quota: 4 * store.GiB}, {ID: strings.Repeat("e", 32), Username: "plain-record-other", NameKey: "plain-record-other", PasswordHash: "fixture", Quota: 4 * store.GiB}}
-	tokens, csrf := []string{strings.Repeat("a", 43), strings.Repeat("b", 43)}, strings.Repeat("f", 32)
+	tokens := []string{strings.Repeat("a", 43), strings.Repeat("b", 43)}
+	csrf := []string{strings.Repeat("f", 32), strings.Repeat("g", 32)}
 	for i, u := range users {
 		if err := master.db.Karaoke().RegisterUser(ctx, u, "192.0.2.182", "20261010", store.KaraokeAudit{}); err != nil {
 			t.Fatal(err)
 		}
-		key := "karaoke:session:" + karaokeSessionHash(tokens[i])
-		if err := cache.SaveSession(ctx, key, u.ID, csrf, karaokeSessionHash(u.PasswordHash)); err != nil {
-			t.Fatal(err)
-		}
+		key := karaoke.SessionPrefix + karaokeSessionHash(tokens[i])
+		seedPublicSession(t, master.db.Karaoke(), cache, u, tokens[i], csrf[i])
 		t.Cleanup(func() {
 			if err := cache.Delete(ctx, key); err != nil {
 				t.Error(err)
@@ -107,16 +128,16 @@ func testRecordingPlainLyricsHTTP(t *testing.T, cache karaoke.Cache, peer bool) 
 	if peer {
 		proxy = karaokeIngressProxy(t, master.router, &relayFixtureCurrent{value: ingress}, ingress)
 	}
-	perform := func(method, target string, payload []byte, account int, withCSRF bool) *httptest.ResponseRecorder {
+	send := func(method, target string, payload []byte, account, cookie, header int) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, origin+target, bytes.NewReader(payload))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", origin)
 		if account >= 0 {
 			r.AddCookie(&http.Cookie{Name: "__Host-karaoke_session", Value: tokens[account]})
-			r.AddCookie(&http.Cookie{Name: "__Host-karaoke_csrf", Value: csrf})
+			r.AddCookie(&http.Cookie{Name: "__Host-karaoke_csrf", Value: csrf[cookie]})
 		}
-		if withCSRF {
-			r.Header.Set("X-Karaoke-CSRF", csrf)
+		if header >= 0 {
+			r.Header.Set("X-Karaoke-CSRF", csrf[header])
 		}
 		w := httptest.NewRecorder()
 		if peer {
@@ -128,6 +149,13 @@ func testRecordingPlainLyricsHTTP(t *testing.T, cache karaoke.Cache, peer bool) 
 			master.router.ServeHTTP(w, r)
 		}
 		return w
+	}
+	perform := func(method, target string, payload []byte, account int, withCSRF bool) *httptest.ResponseRecorder {
+		header := -1
+		if withCSRF {
+			header = account
+		}
+		return send(method, target, payload, account, account, header)
 	}
 	jsonRequest := func(target string, payload any, account int, withCSRF bool) *httptest.ResponseRecorder {
 		raw, err := json.Marshal(payload)
@@ -154,6 +182,25 @@ func testRecordingPlainLyricsHTTP(t *testing.T, cache karaoke.Cache, peer bool) 
 	}
 	if w := jsonRequest(base+"/ticket", claim, -1, false); w.Code != http.StatusUnauthorized {
 		t.Fatal("anonymous ticket", w.Code)
+	}
+	// A matching double-submit pair from another user must fail even if
+	// the holder has a valid session and could legitimately perform the write.
+	body, err := json.Marshal(claim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for owner := range users {
+		other := 1 - owner
+		for _, pair := range [][2]int{{owner, other}, {other, owner}, {other, other}} {
+			w := send("POST", base+"/ticket", body, owner, pair[0], pair[1])
+			if w.Code != http.StatusForbidden {
+				t.Fatal("cross-account CSRF ticket", owner, pair, w.Code)
+			}
+		}
+	}
+	var pending, usage int64
+	if err := master.db.Database().QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM karaoke_recordings), COALESCE(SUM(used_bytes),0) FROM karaoke_users").Scan(&pending, &usage); err != nil || pending != 0 || usage != 0 {
+		t.Fatal("denied request reserved a recording or quota", pending, usage, err)
 	}
 	w := jsonRequest(base+"/ticket", claim, 0, true)
 	var ticket recording.Ticket
@@ -209,6 +256,9 @@ func testRecordingPlainLyricsHTTP(t *testing.T, cache karaoke.Cache, peer bool) 
 			}
 		}
 	}
+	if w := send("DELETE", path, nil, 0, 1, 1); w.Code != http.StatusForbidden {
+		t.Fatal("cross-account CSRF deletion", w.Code)
+	}
 	if w := perform("DELETE", path, nil, 1, true); w.Code != 404 {
 		t.Fatal("cross-account deletion", w.Code)
 	}
@@ -220,5 +270,37 @@ func testRecordingPlainLyricsHTTP(t *testing.T, cache karaoke.Cache, peer bool) 
 	}
 	if w := perform("GET", path+"/stream", nil, 0, false); w.Code != 404 {
 		t.Fatal("stream after deletion", w.Code)
+	}
+}
+
+func seedPublicSession(t *testing.T, repo store.KaraokeRepository, cache karaoke.Cache, user store.KaraokeUser, token, csrf string, secretDir ...string) {
+	t.Helper()
+	if len(secretDir) > 0 {
+		name := filepath.Join(secretDir[0], "auth.key")
+		if _, err := os.Lstat(name); os.IsNotExist(err) {
+			secret := make([]byte, 32)
+			rand.Read(secret)
+			if err = os.WriteFile(name, secret, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	ctx := t.Context()
+	saved, err := repo.UserByID(ctx, user.ID)
+	if err != nil || saved == nil {
+		t.Fatal("account fixture not registered", err)
+	}
+	v, err := repo.AuthState(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Factor == "unbound" {
+		v.Factor, v.Seed, v.LastLogin = "bound", "fixture-sealed-seed", 1
+		if err = repo.UpdateAuth(ctx, *saved, v, "", store.KaraokeAudit{Action: "test", Result: "success"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := cache.SaveSession(ctx, karaoke.SessionPrefix+karaokeSessionHash(token), user.ID, csrf, karaoke.CredentialFingerprint(saved.PasswordHash, v.Epoch), "totp"); err != nil {
+		t.Fatal(err)
 	}
 }

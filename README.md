@@ -8,11 +8,25 @@ distribution, browser-side media decryption, or decryption service worker.
 Administrator login, user sessions, resource permissions, node authentication,
 and HTTPS remain in place.
 
-**Fresh installations only.** Use a dedicated host or start with a new
-directory, database, and Docker volumes. Never mount data, keys, or databases
-from another version. Plain cannot read or convert legacy ciphertext and does
-not support downgrades or in-place upgrades. Build the Master and all storage
-nodes from the same Plain commit.
+**Deployment scope.** The installation commands below assume a fresh data
+directory, database and volumes. Plain cannot read legacy ciphertext or
+upgrade a live volume. Use the [offline copy procedure](migrations/README.md)
+only for the same Plain generation 16, 17 or 18 installation. Keep the source
+intact. Generation 19 adds the registration policy and preserves existing
+accounts, authenticator bindings and music bookmarks. Rehearse
+the conversion on every node and retain the matching authentication key.
+Build every node from the same reviewed commit. The online installer
+defaults to the stable branch. To evaluate these changes before release,
+use the source build below from the review branch in isolation.
+
+The home page remains public. Music, video, karaoke, recordings and the
+personal center require a public account. Register at `/auth/register`,
+then sign in at `/auth`. By default, the first login requires authenticator
+enrollment. Save the one-time recovery codes privately when you enroll.
+Keep a protected backup of the matching runtime `auth.key`
+separate from the database and media.
+An administrator login grants no public session. The optional festival
+scenes start disabled. See [access and settings](docs/public-auth-portal.md).
 
 Anyone with access to the disk or a backup can read the files. Restrict access
 to the host, snapshots, and backups. Never serve the data directory as a
@@ -23,8 +37,8 @@ static website.
 Use a dedicated Linux host with Bash, Git, Docker Engine, and Docker Compose
 v2. We recommend Compose 2.40.3 or later. Check that Git can read this private
 repository and that the host can reach the Go module sources, container image
-registries, and OS package repositories. Allow enough memory, disk space, and
-time to compile and test the Go code during the initial build.
+registries, Rust toolchain downloads for `wasm32-unknown-unknown`, and OS package
+repositories. Allow enough memory, disk space, and time for the initial build.
 
 **No version number is required.** The installer checks out the current tip
 of `main` and records its commit ID in the local `.env` file. It builds the
@@ -79,8 +93,9 @@ when prompted.
     fi
   } >.env
   docker compose config -q
+  docker compose config --services | grep -Fx host-port-monitor
   docker compose build
-  docker compose up -d --no-build
+  docker compose up -d --no-build --wait
   docker compose ps -a
 )
 ```
@@ -105,6 +120,13 @@ admin interface to manage directories and select a writable node for each
 upload. Test playback, seeking, and track changes in a browser without an
 administrator session.
 
+To configure two-factor authentication (2FA), open `公共用户认证管理` in
+the Master's AdminGUI. Set `新用户注册后强制绑定两步验证（2FA）` and choose
+`保存注册策略`. Clearing the checkbox allows new users to sign in with a
+password and enable 2FA later in `个人中心`. The [registration policy](docs/public-authentication.md#registration-policy)
+applies only to accounts created after the change. Existing accounts keep
+their login requirements.
+
 Run the following commands on each unpaired storage host. For Relay, replace
 the first command with `cd frontiercloud-plain-relay`. Storage nodes do not
 serve the admin interface.
@@ -120,8 +142,34 @@ Send the single-use pairing package to the Master administrator over a private
 channel. The administrator completes pairing, enables the storage node, and
 allocates capacity. Upload a file to each configured destination (local,
 Direct, or Relay), play it from the user page, and check the Range requests.
-Direct clients must be able to reach the storage hostname. The Master proxies
-Relay requests. A network failure does not change the selected transport.
+Direct clients must be able to reach the storage hostname. The selected public
+ingress proxies Relay reads. A network failure does not change the policy.
+
+### Changing the public ingress or read transport
+
+Keep the Master admin URL available throughout the change. Record the current
+public URL and each owner's non-ingress policy. These are separate settings.
+The selected ingress always reads its own media locally.
+
+1. On a paired HTTPS storage node, set `FOLLOWER_INGRESS_ORIGIN` in `.env` to
+   its verified public origin, for example `https://storage.example.org` on
+   port 443. Recreate the affected services at the installed version. Wait for
+   the heartbeat and check the ingress candidate in the Master's AdminGUI. Advertising a
+   candidate leaves the active site unchanged.
+2. Before moving the public site, save a non-ingress policy for the Master.
+   For Direct, set `MASTER_RESOURCE_ORIGIN` on the Master to its verified
+   client-facing HTTPS origin, for example `https://site.example.org`.
+   Recreate the affected services and verify the policy is applied. A saved
+   choice alone does not establish a working media route.
+3. Select the public ingress. Use the new URL and sign in there. Cookies
+   belong to the host that issued them. Check the account, listening position
+   and playback from each owner. A fresh directory request should report
+   the effective transport. Verify the actual destination and Range response.
+4. To change only the media path, save the owner's non-ingress policy and
+   wait for its acknowledgement. Pairing and recording placement are separate.
+   If a change fails, use the Master admin URL to reselect the original ingress
+   and restore the previous policies. Confirm playback before removing any
+   candidate configuration.
 
 ## Offline build
 
@@ -149,9 +197,12 @@ cd "$HOME/plain-install"
   `STORAGE_ENDPOINT`, and the transport settings. Add
   `COMPOSE_FILE=docker-compose.storage.yaml` to `.env`.
 
-Start the services with `docker compose up -d --pull never --no-build`.
+Verify that `docker compose config --services` includes `host-port-monitor`.
+Start the services with `docker compose up -d --pull never --no-build --wait`.
 
-The kit supplies the build dependencies. Public certificate issuance and
+The kit includes the Rust toolchain and WASM target for both optional
+scenes. Preparing it needs a connection. The actual compilation uses
+isolated build networks. Public certificate issuance and
 renewal still require network access, as does communication between nodes.
 On a fully disconnected host, only limited Standalone mode is available.
 Use the Master configuration with `TLS_ENABLED=false` and
@@ -161,6 +212,32 @@ HTTPS administration or node pairing.
 ## Operations
 
 ### IP policy
+
+Check the Master and each paired storage node after installation, a restart
+or a rollout. Use the same project directory, Compose files and profiles
+used to start the services.
+
+```bash
+docker compose ps -a host-port-monitor web
+docker compose exec -T host-port-monitor /app/frontiercloud-host-security healthcheck
+```
+
+Expect a healthy monitor and exit code 0 on **each** host. The check reads
+the running watcher's report. It requires recent host addresses, working
+packet capture, a connected Web receiver and successful local firewall
+synchronization. A storage container checks capture and its Web receiver
+at startup because it has no Master policy until pairing. Run the full
+check above after pairing. It does not generate traffic, create a ban or
+verify downstream storage delivery to the Master. The Master panel reports
+its own monitor only. The active ban count includes
+permanent bans and is independent of monitor health and traffic volume.
+
+If the monitor is missing, inspect the effective Compose service list and
+remove overrides that hide it or clear Web's `HOST_SECURITY_STATUS_FILE`.
+Both containers must share the status volume. Check the host networking
+and Netfilter prerequisites before starting the monitor. If a required
+check fails, stop the rollout and preserve the prior deployment and data.
+A disabled monitor cannot reconstruct events it missed.
 
 The Master logs HTTPS 404 and 405 responses without counting them as IP
 strikes. A `threshold` of 0 in the admin API means this counter is disabled.
@@ -210,10 +287,17 @@ not need to allowlist the user or the entire port.
   version and original project name. Verify node identities, directories,
   original files, and permissions before reopening traffic. Never use an
   older binary to open a database from another version.
+- The [generation 16 rollback](migrations/README.md) requires the original
+  stopped database, matching protected secrets and a fresh isolated Redis.
+  Keep all public traffic blocked. Generation 16 permits anonymous media reads
+  and cannot enforce this portal's authentication policy.
 
 ## Further reading
 
 - [Architecture](ARCHITECTURE.md)
+- [Public accounts and recovery](docs/public-authentication.md)
+- [Portal verification and coverage limits](docs/portal-acceptance.md)
+- [Optional festival scenes](docs/festival-renderer.md)
 - [Development and testing](CONTRIBUTING.md)
 - [Log export](docs/log-export.md)
 - [Storage node retirement](docs/node-safe-retirement.md)

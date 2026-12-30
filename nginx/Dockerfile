@@ -1,3 +1,8 @@
+FROM rust:1.85.1-bookworm AS festival-builder
+RUN rustup target add wasm32-unknown-unknown
+COPY festival /scene
+RUN sh /scene/build.sh /out
+
 FROM golang:1.26.12-bookworm AS tls-edge-builder
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -29,7 +34,7 @@ FROM nginx:1.30.4-alpine
 ARG REVISION
 ARG FRONTIERCLOUD_RUNTIME=go
 LABEL frontiercloud.revision=$REVISION frontiercloud.component="nginx" \
-      frontiercloud.runtime=$FRONTIERCLOUD_RUNTIME frontiercloud.schema-generation="16" frontiercloud.automatic-tls="1"
+      frontiercloud.runtime=$FRONTIERCLOUD_RUNTIME frontiercloud.schema-generation="19" frontiercloud.automatic-tls="1"
 
 # Remove the bundled default server.
 RUN rm /etc/nginx/conf.d/default.conf
@@ -54,10 +59,12 @@ COPY nginx/render-security.awk /etc/nginx/render-security.awk
 COPY nginx/security-headers.conf /etc/nginx/security-headers.conf
 COPY nginx/proxy-response-headers.conf /etc/nginx/proxy-response-headers.conf
 COPY nginx/karaoke-security-headers.conf /etc/nginx/karaoke-security-headers.conf
+COPY nginx/account-proxy.conf /etc/nginx/account-proxy.conf
 COPY nginx/maintenance-gate.conf /etc/nginx/maintenance-gate.conf
 COPY nginx/maintenance.html /usr/share/nginx/html/maintenance.html
 COPY nginx/transport /etc/nginx/transport
 COPY static /app/static
+COPY --from=festival-builder /out/ /app/static/festival/
 RUN chmod 0755 \
         /docker-entrypoint.d/15-select-tls.sh \
         /docker-entrypoint.d/19-maintenance-gate.sh \

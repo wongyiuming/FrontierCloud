@@ -88,7 +88,7 @@ func hostPortsStatus(path string) gin.HandlerFunc {
 
 func RegisterSecurityAdmin(router *gin.Engine, a *Admin, service *security.Service) {
 	group := router.Group("/api/v1/media/admin/security", a.transport, a.authenticate)
-	group.GET("/host-ports", hostPortsStatus("/run/frontiercloud-host-security/status.json"))
+	group.GET("/host-ports", hostPortsStatus(os.Getenv("HOST_SECURITY_STATUS_FILE")))
 	group.GET("/blocks", func(c *gin.Context) {
 		f := store.SecurityFilter{IP: c.Query("ip"), MatchMode: c.DefaultQuery("match_mode", "exact"), Status: c.Query("status"), IPOrder: c.DefaultQuery("ip_order", "asc"), SortOrder: c.Query("sort_order"), Page: 1, PageSize: 100}
 		if f.IPOrder != "asc" && f.IPOrder != "desc" {

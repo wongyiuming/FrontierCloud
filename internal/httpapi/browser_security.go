@@ -62,6 +62,10 @@ func serveTrustedHTML(c *gin.Context, content string, documentation bool) {
 }
 
 func serveHTML(c *gin.Context, content string, documentation bool) {
+	serveHTMLStatus(c, content, documentation, http.StatusOK)
+}
+
+func serveHTMLStatus(c *gin.Context, content string, documentation bool, status int) {
 	nonce, err := htmlNonce(c)
 	if err != nil {
 		internalError(c, err)
@@ -70,14 +74,21 @@ func serveHTML(c *gin.Context, content string, documentation bool) {
 	// CSS attributes and JS-driven sizing are required by the player. Do not
 	// extend this compatibility exception to scripts, event handlers or eval.
 	styles := "style-src 'self' 'unsafe-inline'"
+	if c.GetBool("portal_shell") {
+		styles = "style-src 'self' 'nonce-" + nonce + "'"
+	}
 	if documentation {
 		styles += " https://cdn.jsdelivr.net"
 	}
 	policy := "default-src 'self'; script-src 'self' 'nonce-" + nonce + "'; script-src-attr 'none'; " + styles +
 		"; connect-src 'self' https:; media-src 'self' blob: https:; img-src 'self' data: blob: https:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'self'"
+	if c.GetBool("portal_shell") {
+		// Only the five portal routes can transition to WASM in place.
+		policy = strings.Replace(policy, "; script-src-attr", " 'wasm-unsafe-eval'; script-src-attr", 1)
+	}
 	c.Header("Content-Security-Policy", policy)
 	noStore(c)
 	// Nonces are already present in trusted source before user substitution.
 	// Do not replace a predictable placeholder in the final rendered content.
-	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(content))
+	c.Data(status, "text/html; charset=utf-8", []byte(content))
 }

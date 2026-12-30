@@ -20,7 +20,9 @@ body{min-height:100vh;min-height:100dvh;color:#fff;background:#000}
 #refreshHotspot{left:0}
 #elevateHotspot{right:0}
 @media(max-width:560px){.container{gap:12px;padding:14px}.card-grid{gap:10px}.card{border-radius:16px}.brand-main{width:min(76vw,360px);height:clamp(58px,18vw,108px)}.card-logo{width:86%;max-height:42%}}
+#account-result{position:fixed;inset:auto 1rem 1rem;z-index:5;max-width:36rem;margin:auto;padding:1rem 1.25rem;background:#17242b;color:white;border:1px solid #8dbab4;border-radius:1rem;text-align:center;box-shadow:0 6px 20px #0006}
 </style>
+    <link rel="stylesheet" href="/static/css/music-resume.css">
 </head>
 <body>
 <main class="container">
@@ -30,17 +32,16 @@ body{min-height:100vh;min-height:100dvh;color:#fff;background:#000}
         <span id="elevateHotspot" class="brand-hotspot" aria-hidden="true"></span>
     </div>
     <nav class="card-grid" aria-label="媒体类型">
-        <a href="/api/v1/media/music" class="card" aria-label="前沿音乐" data-catalog-prefetch="/api/v1/media/catalog/categories?media_type=music" data-catalog-cache-key="categories:music">
+        <a href="/api/v1/media/music" class="card" aria-label="前沿音乐">
             <img class="card-logo" src="/api/v1/media/brand/logo/music" alt="前沿音乐">
         </a>
-        <a href="/api/v1/media/video" class="card" aria-label="前沿媒体" data-catalog-prefetch="/api/v1/media/catalog/categories?media_type=video" data-catalog-cache-key="categories:video">
+        <a href="/api/v1/media/video" class="card" aria-label="前沿媒体">
             <img class="card-logo" src="/api/v1/media/brand/logo/media" alt="前沿媒体">
         </a>
     </nav>
 </main>
 <script>
 window.frontierCloudStunUrls={{STUN_URLS_JSON}};window.frontierCloudWebrtcIntervalMs={{WEBRTC_INTERVAL_MS}};
-window.frontierCloudPrefetchAssets={{MEDIA_PREFETCH_ASSETS_JSON}};
 const adminOrigin={{ADMIN_ORIGIN_JSON}};
 function fiveRapidClicks(element,action){let count=0,started=0;element.addEventListener('click',event=>{event.preventDefault();const now=Date.now();if(!started||now-started>1800){count=1;started=now}else count+=1;if(count===5){count=0;started=0;action()}})}
 fiveRapidClicks(document.getElementById('refreshHotspot'),()=>location.assign('/api/v1/media/refresh'));
@@ -72,6 +73,60 @@ fiveRapidClicks(document.getElementById('elevateHotspot'),async()=>{
     window.addEventListener('message',onMessage);
     timer=setTimeout(()=>{cleanup();key='';popup.close();alert('管理身份验证已过期')},60000);
 });
-</script><script src="{{MEDIA_BROWSER_JS_URL}}"></script><script src="{{NETWORK_OBSERVATION_JS_URL}}"></script>
+</script>
+<script>
+(() => {
+    let pending, destination;
+    // Consume only a non-identifying receipt from this tab's successful DELETE.
+    try {
+        const receipt = sessionStorage.getItem('fc:account:receipt');
+        sessionStorage.removeItem('fc:account:receipt');
+        if (receipt === 'deleted' || receipt === 'deleting') {
+            const message = document.createElement('p');
+            message.id = 'account-result';
+            message.setAttribute('role', 'status');
+            document.body.append(message);
+            message.textContent = receipt === 'deleted' ? '账号已注销，录音和配额已清理。'
+                : '注销申请已受理，账号已停止使用。录音和配额正在清理。';
+            setTimeout(() => message.remove(), 12000);
+            window.addEventListener('pagehide', () => message.remove(), {once: true});
+        }
+    } catch { /* The portal also supports tabs without storage. */ }
+    const reset = () => {
+        pending?.abort();
+        pending = destination = null;
+    };
+    window.addEventListener('pagehide', reset);
+    window.addEventListener('pageshow', event => { if (event.persisted) reset(); });
+    for (const link of document.querySelectorAll('.card-grid .card')) {
+        link.addEventListener('click', async event => {
+            if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            destination = link.getAttribute('href');
+            if (pending) return;
+            const check = pending = new AbortController();
+            const timeout = setTimeout(() => check.abort(), 12000);
+            try {
+                const result = await fetch('/api/v1/karaoke/account/status', {
+                    credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: check.signal,
+                });
+                const data = await result.json();
+                if (!result.ok || data.available === false || typeof data.authenticated !== 'boolean') throw new Error();
+                if (pending !== check) return;
+                location.assign(data.authenticated ? destination : '/auth?return_to=' + encodeURIComponent(destination));
+            } catch {
+                if (pending !== check) return;
+                reset();
+                alert('暂时无法确认登录状态，请检查网络后重试。');
+            } finally {
+                clearTimeout(timeout);
+            }
+        });
+    }
+})();
+</script>
+<script src="/static/js/music-progress.js"></script>
+<script src="/static/js/music-resume.js"></script>
+<script async src="{{NETWORK_OBSERVATION_JS_URL}}"></script>
 </body>
 </html>

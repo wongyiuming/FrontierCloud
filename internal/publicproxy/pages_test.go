@@ -14,11 +14,61 @@ import (
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
 )
 
+func TestFestivalIngressRejectsLegacyPortal(t *testing.T) {
+	var wrapped atomic.Value
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		wrapped.Load().(http.Handler).ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	v, _, _ := fixtureVerifier(t, server.URL)
+	var version atomic.Int32
+	wrapped.Store(v.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") != "" {
+			t.Error("anonymous setting or login page forwarded credentials")
+		}
+		if version.Load() == 2 {
+			w.Header().Set("X-Fc-Portal", "2")
+		}
+		if r.URL.Path == "/api/v1/media/festival-renderer" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"trusted":false,"enabled":null,"revision":null,"preparing":false,"assets_ready":false,"version":""}`)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", "style-src 'self' 'nonce-current'")
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<html data-mode="unknown"><style nonce="current"></style></html>`)
+	})))
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
+	h, err := New(Config{MasterOrigin: server.URL, PublicOrigin: "https://entry.example", RootCAs: roots, Peer: &PeerConfig{NodeID: testPeerID, Generation: 9, Signer: fixtureSigner{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.CloseIdleConnections()
+	for _, n := range []int32{1, 2} {
+		version.Store(n)
+		for _, path := range []string{"/auth", "/auth/register", "/auth/2fa", "/auth/recover", "/api/v1/media/festival-renderer"} {
+			r := incoming("GET", path, nil)
+			r.TLS = &tls.ConnectionState{}
+			r.RemoteAddr = "192.0.2.10:1234"
+			r.Header.Set("Cookie", "__Host-karaoke_session=browser")
+			w := newRecorder()
+			h.ServeHTTP(w, r)
+			if n == 1 && w.Code != http.StatusBadGateway {
+				t.Errorf("legacy portal served on %s: %d", path, w.Code)
+			}
+			if n == 2 && (w.Code != 200 || w.Header().Get("X-Fc-Portal") != "2" || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") || len(w.Result().Cookies()) != 0) {
+				t.Errorf("unsafe forwarded state on %s: %d", path, w.Code)
+			}
+		}
+	}
+}
+
 func TestPageProxyPreservesCSPAndRejectsStaleIngress(t *testing.T) {
 	var wrapped atomic.Value
 	server := httptest.NewTLSServer(http.StripPrefix(EdgePrefix, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if site := r.Header.Get("Sec-Fetch-Site"); site == "same-site" || site == "cross-site" {
-			if r.Header.Get(fetchModeHeader) != "navigate" || r.Header.Get(fetchDestHeader) != "document" || r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
+			if r.Header.Get(fetchModeHeader) != "navigate" || r.Header.Get(fetchDestHeader) != "document" || r.Header.Get("Cookie") != expectedPageCookie(r.URL.Path) || r.Header.Get("Authorization") != "" {
 				t.Error("cross-origin document metadata or credentials changed at the edge")
 			}
 		} else if r.Header.Get(fetchModeHeader) != "" || r.Header.Get(fetchDestHeader) != "" {
@@ -116,7 +166,9 @@ func TestPageProxyPreservesCSPAndRejectsStaleIngress(t *testing.T) {
 		}
 	}
 	current.set(store.PublicIngress{NodeID: testPeerID, PublicOrigin: "https://entry.example", Generation: 10}, nil)
-	if stale := request(http.MethodGet, category, document("same-site")); stale.Code != http.StatusForbidden || calls.Load() != 5 {
+	headers := document("same-site")
+	headers.Set("Cookie", "__Host-karaoke_session=browser")
+	if stale := request(http.MethodGet, category, headers); stale.Code != http.StatusForbidden || calls.Load() != 5 {
 		t.Fatalf("stale ingress served a page: %d, calls %d", stale.Code, calls.Load())
 	}
 }
@@ -286,4 +338,11 @@ func TestRetiredWorkerNotForwarded(t *testing.T) {
 	if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "incomplete") {
 		t.Fatalf("partial worker exposed: %d %q", w.Code, w.Body.String())
 	}
+}
+
+func expectedPageCookie(path string) string {
+	if path == "/api/v1/media/music/category" {
+		return "__Host-karaoke_session=browser"
+	}
+	return ""
 }

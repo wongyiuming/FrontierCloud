@@ -4,6 +4,24 @@ import vm from 'node:vm';
 
 const source = fs.readFileSync('static/js/player.js', 'utf8');
 const flush = () => new Promise(setImmediate);
+
+{
+    const p = playerContext(async () => new Response('unused'));
+    const lifetime = new AbortController();
+    let connect;
+    const w = p.context.window;
+    w.FrontierPublicSession = {signal:lifetime.signal};
+    w.publicMediaReady = new Promise(resolve => {connect = resolve;});
+    w.frontierCloudPlayerCatalogConfig = {url:'/test', cacheKey:'a'};
+    w.FrontierCatalogCache = {read:() => null, fetch:async () => ({entries:[]})};
+    p.run('applyMediaCatalog = showCatalogUnavailable = () => {window.rendered = true;}');
+    const pending = p.run('loadPlayerCatalog()');
+    await flush();
+    lifetime.abort();
+    connect(true);
+    await pending;
+    assert.equal(w.rendered, undefined, 'the retired player must ignore late worker activation');
+}
 function playerContext(fetchImpl) {
     let clock = 10000;
     const requests = [], revoked = [], objects = [];
@@ -60,6 +78,25 @@ function playerContext(fetchImpl) {
     p.run('playNext()');
     assert.equal(p.run('art.url'), '/c');
     assert.deepEqual(p.revoked, ['blob:track-1']);
+}
+
+for (const fresh of [true, false]) {
+    const p = playerContext(async () => new Response('track', {headers: {'Cache-Control':'no-store', 'X-Media-Read-Ahead':'30'}}));
+    const ttl = (grant, age = '0') => p.run('audioPreloadLifetime(new Map(' + JSON.stringify([
+        ['Cache-Control', 'private, no-store'], ['X-Media-Read-Ahead', grant], ['Age', age],
+    ]) + '))');
+    assert.equal(ttl('300'), 0, 'no session');
+    p.context.window.FrontierPublicSession = {fetch:p.context.fetch, canReuse:() => true};
+    for (const grant of ['', '0', '-1', '1.5', '301', '1, 3', '005', '1s']) assert.equal(ttl(grant), 0);
+    assert.equal(ttl('300', '3'), 297000);
+    assert.equal(ttl('1', '3'), 0);
+    p.run('checkAndPreloadNext(5)');
+    await flush();
+    assert.equal(p.run('nextPreload.status'), 'ready');
+    p.context.window.FrontierPublicSession.canReuse = () => fresh;
+    p.run('playNext()');
+    assert.equal(p.run('art.url'), fresh ? 'blob:track-1' : '/b');
+    assert.equal(p.revoked.length, fresh ? 0 : 1);
 }
 
 for (const reason of ['no-store', 'expired', 'replaced']) {

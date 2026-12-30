@@ -63,6 +63,10 @@ type queryer interface {
 // connection is retained until commit/rollback so pooled connections never see
 // a transaction created on another connection.
 func (r *Repository) write(ctx context.Context, fn func(queryer) error) error {
+	return r.writeTx(ctx, true, fn)
+}
+
+func (r *Repository) writeTx(ctx context.Context, invalidateCatalog bool, fn func(queryer) error) error {
 	if r.backend != "sqlite" {
 		return store.ErrNodeState
 	}
@@ -84,7 +88,7 @@ func (r *Repository) write(ctx context.Context, fn func(queryer) error) error {
 		return err
 	}
 	_, err = conn.ExecContext(ctx, "COMMIT")
-	if err == nil && writes.changed {
+	if err == nil && invalidateCatalog && writes.changed {
 		r.generation.Add(1)
 	}
 	return err

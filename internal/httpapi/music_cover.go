@@ -65,7 +65,7 @@ func (p *Public) musicCover(c *gin.Context) {
 		return
 	}
 	c.Header("Content-Type", tags.MIME)
-	c.Header("Cache-Control", "private, max-age=300")
+	noStore(c)
 	c.Header("ETag", fmt.Sprintf(`"cover-%x"`, sha256.Sum256(tags.Picture)))
 	http.ServeContent(c.Writer, c.Request, "cover", time.Time{}, bytes.NewReader(tags.Picture))
 }

@@ -35,9 +35,19 @@ func (d *PortDetector) RunCapture(ctx context.Context, rules *CaptureRules, inte
 	// Avoid processing queued observations against an earlier run's snapshot.
 	d.monitor.Update(d.now(), Exposure{}, ErrExposureUnknown)
 	done := make(chan error, 2)
-	go func() { done <- d.monitor.Run(ctx, interval, read) }()
+	// Only a bound NFLOG consumer and a fully reconciled snapshot can make
+	// capture healthy. A failed bind must leave the monitor unavailable.
+	bound := make(chan struct{})
 	go func() {
-		done <- ConsumeNFLog(ctx, rules.group, func(packet NFLogPacket) error {
+		select {
+		case <-bound:
+			done <- d.monitor.Run(ctx, interval, read)
+		case <-ctx.Done():
+			done <- ctx.Err()
+		}
+	}()
+	go func() {
+		done <- consumeNFLog(ctx, rules.group, func() { close(bound) }, func(packet NFLogPacket) error {
 			err := d.Observe(ctx, packet)
 			if errors.Is(err, ErrExposureUnknown) || errors.Is(err, ErrDetectorBusy) {
 				return nil
@@ -47,6 +57,7 @@ func (d *PortDetector) RunCapture(ctx context.Context, rules *CaptureRules, inte
 	}()
 	first := <-done
 	stop()
+	d.monitor.Update(d.now(), Exposure{}, context.Canceled)
 	second := <-done
 	return errors.Join(first, second)
 }
@@ -56,7 +67,7 @@ func (d *PortDetector) RunCapture(ctx context.Context, rules *CaptureRules, inte
 func (c *CaptureRules) disable(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.ready = false
+	c.initialized = false
 	var errs error
 	for _, family := range []string{"iptables", "ip6tables"} {
 		if _, err := captureListing(ctx, family); err != nil {

@@ -14,6 +14,7 @@ import (
 // enforcement. The previous observation is retained only for diagnostics.
 type ExposureMonitor struct {
 	discovery chan struct{}
+	changes   chan struct{}
 	mu        sync.RWMutex
 	maxAge    time.Duration
 	last      Exposure
@@ -54,8 +55,12 @@ func NewExposureMonitor(maxAge time.Duration) *ExposureMonitor {
 	if maxAge <= 0 {
 		return nil
 	}
-	return &ExposureMonitor{maxAge: maxAge, discovery: make(chan struct{}, 1)}
+	return &ExposureMonitor{maxAge: maxAge, discovery: make(chan struct{}, 1), changes: make(chan struct{}, 1)}
 }
+
+// Changes wakes the status publisher on health transitions. The publisher
+// reads the latest state, so transitions can coalesce without blocking capture.
+func (m *ExposureMonitor) Changes() <-chan struct{} { return m.changes }
 
 // Update receives a complete host-and-Docker snapshot. An incomplete read
 // must be supplied as err and immediately disables port enforcement.
@@ -66,10 +71,17 @@ func (m *ExposureMonitor) Update(now time.Time, exposure Exposure, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.attempt = now
+	wasHealthy := m.healthy
 	m.healthy = err == nil && !now.IsZero()
 	if m.healthy {
 		m.last = Exposure{listeners: append([]Listener(nil), exposure.listeners...)}
 		m.checked = now
+	}
+	if m.healthy != wasHealthy {
+		select {
+		case m.changes <- struct{}{}:
+		default:
+		}
 	}
 }
 

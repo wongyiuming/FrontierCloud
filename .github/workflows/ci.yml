@@ -39,6 +39,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.12'
+      - name: Compile the pinned, dependency-free WebAssembly scenes
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          sh festival/build.sh "$PWD/static/festival"
       - run: |
           mkdir -p "$RUNNER_TEMP/compose"
           docker compose config --format json > "$RUNNER_TEMP/compose/sqlite.json"

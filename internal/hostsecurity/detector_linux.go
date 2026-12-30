@@ -46,6 +46,15 @@ func (d *PortDetector) DroppedUDPSamples() uint64 {
 	return d.udpDropped.Load()
 }
 
+// A packet can queue behind a failed periodic reconciliation. Recheck health
+// inside the serialized refresh so a listener read alone cannot re-enable it.
+func (d *PortDetector) recheck(ctx context.Context) (Exposure, error) {
+	if d.monitor.Status(d.now()).State != "healthy" {
+		return Exposure{}, ErrExposureUnknown
+	}
+	return d.refresh(ctx)
+}
+
 // Observe processes an inbound kernel observation. A fresh complete exposure
 // read is required immediately before recording an illegal-port attempt, so a
 // newly opened port is not banned using an outdated snapshot. At most one such
@@ -86,7 +95,7 @@ func (d *PortDetector) Observe(ctx context.Context, packet NFLogPacket) error {
 		return ctx.Err()
 	}
 	defer func() { <-d.serial }()
-	if err := d.monitor.refresh(ctx, d.now, d.refresh); err != nil {
+	if err := d.monitor.refresh(ctx, d.now, d.recheck); err != nil {
 		return ErrExposureUnknown
 	}
 	if published, known := d.monitor.Published(d.now(), "tcp", attempt.Destination.Addr(), attempt.Destination.Port()); !known {
@@ -139,7 +148,7 @@ func (d *PortDetector) observeUnverifiedUDP(ctx context.Context, payload []byte)
 		return ctx.Err()
 	}
 	defer func() { <-d.serial }()
-	if err := d.monitor.refresh(ctx, d.now, d.refresh); err != nil {
+	if err := d.monitor.refresh(ctx, d.now, d.recheck); err != nil {
 		return ErrExposureUnknown
 	}
 	if published, known := d.monitor.Published(d.now(), "udp", probe.Destination.Addr(), probe.Destination.Port()); !known {

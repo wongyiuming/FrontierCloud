@@ -900,20 +900,31 @@ function securityButton(label, className, handler) {
 }
 
 function renderSecurityList(data) {
-    $('legalApiCount').textContent = String(data.legal_api_count ?? 0);
-    $('activeBanCount').textContent = String(data.active_ban_count ?? 0);
-    $('whitelistCount').textContent = String(data.whitelist_count ?? 0);
-    $('securitySummary').textContent = `首次超过阈值封禁 24 小时；第二次触犯永久封禁`;
+    const validCount = (value, minimum = 0) => Number.isSafeInteger(value) && value >= minimum;
+    const validEntry = entry => typeof entry?.ip === 'string' && entry.ip && validCount(entry.attack_count);
+    const page = data?.pagination;
+    if (!validCount(data?.active_ban_count) || !validCount(data.whitelist_count) || !validCount(data.legal_api_count) ||
+        !validCount(data.threshold) || !validCount(page?.total) || !validCount(page.page, 1) || !validCount(page.pages, 1) ||
+        !Array.isArray(data.events) || !data.events.every(event => validEntry(event) && validCount(event.ban_count)) ||
+        !Array.isArray(data.whitelist) || !data.whitelist.every(validEntry) || !Array.isArray(data.port_whitelist)) {
+        throw new Error('IP 安全统计数据无效');
+    }
+    $('legalApiCount').textContent = String(data.legal_api_count);
+    $('activeBanCount').textContent = String(data.active_ban_count);
+    $('whitelistCount').textContent = String(data.whitelist_count);
+    $('securitySummary').textContent = data.threshold === 0
+        ? 'HTTPS 404/405 和 TCP 443 连接不计入自动封禁'
+        : `HTTP 路由错误阈值 ${data.threshold} 次，TCP 443 连接不计入自动封禁`;
 
     const banList = $('banList');
     banList.innerHTML = '';
-    if (!data.events?.length) {
+    if (!data.events.length) {
         const empty = document.createElement('div');
         empty.className = 'security-empty';
         empty.textContent = '当前页没有非白名单 IP';
         banList.appendChild(empty);
     }
-    for (const event of data.events || []) {
+    for (const event of data.events) {
         const row = document.createElement('div');
         row.className = `security-row ${event.status || ''}${event.active ? ' active' : ''}${event.whitelisted ? ' whitelisted' : ''}`;
         const main = document.createElement('div');
@@ -924,13 +935,13 @@ function renderSecurityList(data) {
         const meta = document.createElement('div');
         meta.className = 'security-meta';
         const statuses = {
-            active: '当前封禁',
+            active: '临时封禁',
             observed: '攻击观察中（未封禁）',
             history: '历史封禁过',
             permanent: '已永久封禁',
         };
         const lastAttack = event.last_attack_at || '无攻击时间';
-        meta.textContent = `${statuses[event.status] || event.status} · 攻击 ${event.attack_count || 0} 次 · 最近攻击 ${lastAttack} · 累计封禁 ${event.ban_count || 0} 次`;
+        meta.textContent = `${statuses[event.status] || event.status} · 攻击 ${event.attack_count} 次 · 最近攻击 ${lastAttack} · 累计封禁 ${event.ban_count} 次`;
         const path = document.createElement('div');
         path.className = 'security-path';
         if (event.banned_at) meta.textContent += ` · 最近封禁 ${event.banned_at}`;
@@ -975,16 +986,16 @@ function renderSecurityList(data) {
         banList.appendChild(row);
     }
 
-    renderPortRules(data.port_whitelist || []);
+    renderPortRules(data.port_whitelist);
     const whitelistList = $('whitelistList');
     whitelistList.innerHTML = '';
-    if (!data.whitelist?.length) {
+    if (!data.whitelist.length) {
         const empty = document.createElement('div');
         empty.className = 'security-empty';
         empty.textContent = '当前页没有白名单 IP';
         whitelistList.appendChild(empty);
     }
-    for (const entry of data.whitelist || []) {
+    for (const entry of data.whitelist) {
         const row = document.createElement('div');
         row.className = 'security-row whitelisted';
         const main = document.createElement('div');
@@ -995,7 +1006,7 @@ function renderSecurityList(data) {
         const meta = document.createElement('div');
         meta.className = 'security-meta';
         const lastAttack = entry.last_attack_at || '无攻击时间';
-        meta.textContent = `白名单 · 攻击 ${entry.attack_count || 0} 次 · 最近攻击 ${lastAttack} · ${entry.note || '无备注'}`;
+        meta.textContent = `白名单 · 攻击 ${entry.attack_count} 次 · 最近攻击 ${lastAttack} · ${entry.note || '无备注'}`;
         main.append(ip, meta);
         if (entry.protected_by) {
             meta.textContent = '系统保护 · 已配对存储节点';
@@ -1017,36 +1028,67 @@ function renderSecurityList(data) {
         whitelistList.appendChild(row);
     }
 
-    securityPage = data.pagination?.page || 1;
-    securityPages = data.pagination?.pages || 1;
-    $('securityPageInfo').textContent = `第 ${securityPage} / ${securityPages} 页，共 ${data.pagination?.total || 0} 个 IP（含白名单）`;
+    securityPage = page.page;
+    securityPages = page.pages;
+    $('securityPageInfo').textContent = `第 ${securityPage} / ${securityPages} 页，共 ${page.total} 个 IP（含白名单）`;
     $('securityPrev').disabled = securityPage <= 1;
     $('securityNext').disabled = securityPage >= securityPages;
 }
 
-let hostPortsLoading = false;
-async function loadHostPorts() {
-    if (hostPortsLoading || !$('hostPorts').open) return;
-    hostPortsLoading = true;
+function showHostPolicy(state) {
+    let result = '未确认';
+    if (state === 'healthy') result = '正常';
+    if (state === 'unavailable') result = '不可用';
+    if (state === 'stale') result = '状态已过期';
+    $('hostPolicyStatus').textContent = '主站本机防火墙同步' + result;
+}
+
+async function loadHostPorts(force) {
+    const status = $('hostMonitorStatus');
     const result = $('hostPortsResult');
     try {
-        const report = await api('/api/v1/media/admin/security/host-ports');
-        const when = report.checked_at ? new Date(report.checked_at).toLocaleString() : '';
-        if (report.state !== 'healthy') {
-            result.textContent = [report.state === 'stale' ? '检测结果已过期' : '检测不可用', when].filter(Boolean).join(' · ');
+        const report = await readHostPorts('/api/v1/media/admin/security/host-ports', force);
+        if (report === undefined) return;
+        // The Master determines freshness against its own clock.
+        const checked = typeof report?.checked_at === 'string' ? Date.parse(report.checked_at) : NaN;
+        const when = Number.isFinite(checked) ? new Date(checked).toLocaleString() : '';
+        if (report?.state !== 'healthy' || !when) {
+            showHostPolicy();
+            const reason = report?.state === 'stale' ? '报告已过期' : '报告不可用';
+            status.textContent = `主站端口监测未确认（${reason}）`;
+            result.textContent = [reason, when].filter(Boolean).join(' · ');
             return;
         }
-        const rows = ['ipv4', 'ipv6'].flatMap(family => (report[family] || []).map(
-            entry => [family.toUpperCase(), entry.Protocol.toUpperCase(), entry.Destination, entry.Port].join('  ')
-        ));
-        result.textContent = ['最近检测 ' + when, '宿主机自身地址（系统保护）', ...(report.self_ips || []), ...(rows.length ? rows : ['未检测到监听或映射端口'])].join('\n');
+        const rows = [];
+        for (const family of ['ipv4', 'ipv6']) {
+            const ports = report[family] === undefined ? [] : report[family];
+            if (!Array.isArray(ports)) throw new Error('端口报告格式无效');
+            for (const port of ports) {
+                if (!['tcp', 'udp'].includes(port?.Protocol) || typeof port.Destination !== 'string' || !port.Destination ||
+                    !Number.isInteger(port.Port) || port.Port < 1 || port.Port > 65535) throw new Error('端口报告格式无效');
+                rows.push([family.toUpperCase(), port.Protocol.toUpperCase(), port.Destination, port.Port].join('  '));
+            }
+        }
+        const {self_ips: addresses = []} = report;
+        if (!Array.isArray(addresses) || !addresses.every(ip => typeof ip === 'string' && ip.trim())) {
+            throw new Error('主站地址格式无效');
+        }
+        showHostPolicy(report.policy_state);
+        if (report.capture_state === 'healthy' && addresses.length) {
+            status.textContent = '主站端口监测正常（不含其他节点）';
+        } else {
+            const reason = report.capture_state === 'stale' ? '采集已过期' : '采集状态不可用';
+            status.textContent = `主站端口监测未确认（${reason}）`;
+        }
+        result.textContent = ['最近检测 ' + when,
+            ...(addresses.length ? ['宿主机自身地址（系统保护）', ...addresses] : ['主站地址不可用']),
+            ...(rows.length ? rows : ['未检测到监听或映射端口'])].join('\n');
     } catch (error) {
+        showHostPolicy();
+        status.textContent = '主站端口监测未确认（读取失败）';
         result.textContent = '读取端口状态失败：' + error.message;
-    } finally {
-        hostPortsLoading = false;
     }
 }
-$('hostPorts').addEventListener('toggle', loadHostPorts);
 
 // Each list owns its current request. Polls yield to operator actions,
 // and a response already being decoded cannot undo a newer selection.
@@ -1069,11 +1111,12 @@ function createListReader() {
 }
 
 const readSecurity = createListReader();
+const readHostPorts = createListReader();
 const readNetwork = createListReader();
 
 async function loadSecurityStatus(force = false) {
     if (document.hidden && !force) return;
-    void loadHostPorts();
+    void loadHostPorts(force);
     try {
         const params = new URLSearchParams({
             sort_order: $('securityIpOrder').value,
@@ -1086,8 +1129,12 @@ async function loadSecurityStatus(force = false) {
         if (ip) params.set('ip', ip);
         if (status) params.set('status', status);
         const data = await readSecurity(`/api/v1/media/admin/security/blocks?${params}`, force);
-        if (data) renderSecurityList(data);
+        if (data !== undefined) renderSecurityList(data);
     } catch (error) {
+        for (const id of ['legalApiCount', 'activeBanCount', 'whitelistCount', 'portRuleCount']) $(id).textContent = '未知';
+        for (const id of ['banList', 'whitelistList', 'portRuleList']) $(id).replaceChildren();
+        $('securityPrev').disabled = $('securityNext').disabled = true;
+        $('securityPageInfo').textContent = 'IP 列表不可用';
         $('securitySummary').textContent = `加载失败：${error.message}`;
     }
 }
@@ -1713,6 +1760,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
         if (status.node_role === 'Master') {
+            installRegistrationPolicy();
             refreshStoragePool().catch(() => {});
             storagePoolTimer = setInterval(() => refreshStoragePool().catch(() => {}), 10000);
         }
@@ -1729,56 +1777,273 @@ document.addEventListener('DOMContentLoaded', async () => {
         showMediaTreeError(error);
     }
 }, {once: true});
-// Karaoke user controls reuse the existing Admin session and CSRF boundary.
+
+function installRegistrationPolicy() {
+    const panel = $('usersPanel');
+    if (!panel) return;
+    const endpoint = '/api/v1/media/admin/site/registration-policy';
+    const checkbox = $('registrationRequire2FA');
+    const save = $('registrationPolicySave');
+    const refresh = $('registrationPolicyRefresh');
+    const status = $('registrationPolicyStatus');
+    let policy;
+    $('registrationPolicy').hidden = false;
+    checkbox.indeterminate = true;
+
+    function updateSave() {
+        save.disabled = checkbox.disabled || policy.require_2fa === checkbox.checked;
+    }
+    async function sync(write) {
+        if (refresh.disabled || write && save.disabled) return;
+        const requested = checkbox.checked;
+        save.disabled = checkbox.disabled = refresh.disabled = true;
+        status.textContent = write ? '正在保存注册策略…' : '正在读取注册策略…';
+        let message = '';
+        if (write) {
+            try {
+                const result = await api(endpoint, {
+                    method: 'POST', headers: requestHeaders(), signal: AbortSignal.timeout(12000),
+                    body: JSON.stringify({require_2fa: requested, revision: policy.revision}),
+                });
+                if (result?.require_2fa !== requested || result.revision !== policy.revision + 1) throw new Error();
+                message = '注册策略已保存。';
+            } catch (error) {
+                message = error.status === 409 ? '其他管理员已修改策略，请核对后重新操作。' : '未确认保存结果，请核对当前策略。';
+            }
+        }
+        // Reconcile conflicts and uncertain writes without replaying the POST.
+        try {
+            const current = await api(endpoint, {cache: 'no-store', signal: AbortSignal.timeout(12000)});
+            if (typeof current.require_2fa !== 'boolean' || !Number.isSafeInteger(current.revision) || current.revision < 0) {
+                throw new Error('注册策略数据无效。');
+            }
+            policy = current;
+            checkbox.indeterminate = false;
+            checkbox.checked = current.require_2fa;
+            checkbox.disabled = false;
+            const mode = current.require_2fa ? '新用户必须绑定验证器' : '新用户可选择是否绑定验证器';
+            status.textContent = message + mode + ' · 修订 ' + current.revision;
+        } catch {
+            checkbox.indeterminate = true;
+            status.textContent = message + '无法读取当前策略，请刷新重试。';
+        } finally {
+            refresh.disabled = false;
+            updateSave();
+        }
+    }
+    checkbox.onchange = updateSave;
+    refresh.onclick = () => sync(false);
+    save.onclick = () => sync(true);
+    const onOpen = () => { if (panel.classList.contains('expanded')) void sync(false); };
+    panel.querySelector('.module-heading').addEventListener('click', onOpen);
+    onOpen();
+}
+
+// Keep public identity management on the existing administrator session.
 (() => {
     const panel = document.getElementById('usersPanel');
     if (!panel) return;
     const $u = id => document.getElementById(id);
-    let page = 1, pages = 1;
+    const endpoint = '/api/v1/media/admin/users';
+    const dialog = $u('userOperation');
+    const factors = {bound: '已绑定', unbound: '未绑定', password: '尚未绑定（可选）', recovering: '恢复中'};
+    const states = {active: '正常', banned: '已封禁', deleting: '注销中'};
+    const impact = {
+        revoke: '立即撤销所有设备的登录状态及未完成的验证。',
+        rebind: '强制所有设备退出，撤销未完成的验证。仅在核验账号归属和本人交付渠道后签发一次性重绑授权。',
+        ban: '封禁后，该用户将无法访问音乐、视频和卡拉 OK，并退出全部设备。',
+        unban: '解除公共业务封禁。用户需重新登录。',
+        unlock: '解除登录失败产生的临时锁定。已有封禁仍然有效。',
+        delete: '停止所有公共访问并删除用户的录音，无法撤销。',
+    };
+    const labels = {revoke: '强制下线', rebind: '协助重绑', ban: '封禁', unban: '解封', unlock: '解除临时锁定', delete: '注销账号'};
+    const date = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('zh-CN', {hour12: false}) : '未知';
+    const human = value => (Number(value || 0) / 1048576).toFixed(1) + ' MiB';
     const readUsers = createListReader();
-    const human = value => `${(Number(value || 0) / 1048576).toFixed(1)} MiB`;
-    async function mutate(userId, action, quotaMib = null) {
-        await api(`/api/v1/media/admin/users/${userId}`, {
-            method: 'POST', headers: requestHeaders(), body: JSON.stringify({action, quota_mib: quotaMib}),
-        });
-        await load();
+    let page = 1, pages = 1, expiry, writing = false;
+
+    function element(tag, title) {
+        const el = document.createElement(tag);
+        el.textContent = title;
+        return el;
     }
     function action(label, callback) {
-        const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
-        button.onclick = () => callback().catch(error => alert(error.message)); return button;
+        const button = element('button', label);
+        button.type = 'button';
+        button.onclick = async () => {
+            button.disabled = true;
+            try { await callback(); }
+            catch (error) { alert(error.message); }
+            finally { button.disabled = false; }
+        };
+        return button;
     }
-    async function load() {
-        const params = new URLSearchParams({page: String(page), page_size: '50'});
-        const query = $u('usersQuery').value.trim(); if (query) params.set('q', query);
-        const data = await readUsers(`/api/v1/media/admin/users?${params}`);
-        if (!data) return;
-        page = data.pagination.page; pages = data.pagination.pages;
-        $u('usersSummary').textContent = `共 ${data.pagination.total} 个用户`;
-        $u('usersPageInfo').textContent = `第 ${page} / ${pages} 页`;
-        $u('usersPrev').disabled = page <= 1; $u('usersNext').disabled = page >= pages;
-        const body = $u('usersList'); body.replaceChildren();
-        for (const user of data.items) {
-            const row = document.createElement('tr');
-            for (const text of [user.username, user.status, `${human(user.used_bytes)} / ${human(user.quota_bytes)}`]) {
-                const cell = document.createElement('td'); cell.textContent = text; row.append(cell);
-            }
-            const operations = document.createElement('td');
-            const quota = document.createElement('input'); quota.type = 'number'; quota.min = '1'; quota.value = String(Math.ceil(user.quota_bytes / 1048576)); quota.setAttribute('aria-label', `${user.username} 配额 MiB`);
-            operations.append(quota, action('保存配额', () => mutate(user.user_id, 'quota', Number(quota.value))),
-                action(user.status === 'banned' ? '解封' : '封禁', () => mutate(user.user_id, user.status === 'banned' ? 'unban' : 'ban')),
-                action('删除', async () => {
-                    const message = data.recordings_cleanup_required
-                        ? `删除 ${user.username}？用户需先在个人主页清理录音和待确认上传。`
-                        : `删除 ${user.username} 及全部录音？`;
-                    if (confirm(message)) await mutate(user.user_id, 'delete');
-                }));
-            row.append(operations); body.append(row);
+    function close() {
+        clearTimeout(expiry);
+        if (dialog.open) dialog.close();
+        dialog.replaceChildren();
+    }
+    dialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        if (!writing) close();
+    });
+    window.addEventListener('pagehide', close);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden && dialog.open) close();
+    });
+
+    function operation(user, title) {
+        close();
+        const heading = element('h3', title + ' · ' + user.username);
+        heading.id = 'userOperationTitle';
+        dialog.append(heading, element('small', user.user_id));
+        dialog.showModal();
+    }
+    async function audit(user) {
+        const data = await api(endpoint + '/' + user.user_id + '/audit', {cache: 'no-store'});
+        operation(user, '脱敏审计');
+        const list = element('ol', '');
+        for (const record of data.items) {
+            const row = element('li', date(record.created_at) + ' · ' + record.action + ' · ' + record.result);
+            if (record.reason) row.append(element('p', record.reason));
+            if (record.actor) row.append(element('small', '操作会话标识 ' + record.actor));
+            if (record.request_id) row.append(element('small', '请求 ID ' + record.request_id));
+            list.append(row);
         }
+        dialog.append(data.items.length ? list : element('p', '暂无审计记录。'), action('关闭', close));
     }
+    async function mutate(user, data) {
+        return api(endpoint + '/' + user.user_id, {
+            method: 'POST', headers: requestHeaders(), body: JSON.stringify(data),
+        });
+    }
+    function review(user, key) {
+        operation(user, labels[key]);
+        dialog.append(element('p', impact[key]));
+        const input = element('form', '');
+        const reason = element('textarea', '');
+        reason.required = true;
+        reason.maxLength = 200;
+        reason.autocomplete = 'off';
+        reason.placeholder = '请填写原因，请勿包含账号凭证。';
+        const prompt = element('label', '操作原因');
+        prompt.append(reason);
+        input.append(prompt);
+        const verified = document.createElement('input');
+        if (key === 'rebind') {
+            verified.type = 'checkbox';
+            verified.required = true;
+            const check = element('label', '已核验归属，可当面将授权码交给本人');
+            check.prepend(verified);
+            input.append(check);
+        }
+        const cancel = action('取消', close);
+        const send = element('button', '确认' + labels[key]);
+        send.type = 'submit';
+        const error = element('p', '');
+        error.setAttribute('role', 'alert');
+        input.append(error, cancel, send);
+        dialog.append(input);
+        input.onsubmit = async event => {
+            event.preventDefault();
+            if (writing) return;
+            if (!reason.value.trim()) {
+                error.textContent = '请填写操作原因。';
+                reason.focus();
+                return;
+            }
+            if (!confirm('确定对 ' + user.username + ' 执行「' + labels[key] + '」？\n' + impact[key])) return;
+            send.disabled = cancel.disabled = writing = true;
+            try {
+                const result = await mutate(user, {action: key, reason: reason.value.trim(), verified: verified.checked, confirmed: true});
+                // A different operation may already own the dialog after a
+                // tab switch. Never deliver a grant to its successor.
+                if (!input.isConnected || !dialog.open || document.hidden) {
+                    $u('usersSummary').textContent = key === 'rebind'
+                        ? '授权未显示。请查看审计记录，重新核验归属后再签发。'
+                        : '操作已提交，请刷新列表确认。';
+                    return;
+                }
+                if (key === 'rebind') {
+                    if (!result.grant || !(result.expires_in > 0)) throw new Error('未获得有效授权，请检查审计记录。');
+                    operation(user, '请当面交给已核实的本人');
+                    const grant = element('code', result.grant);
+                    dialog.append(element('p', '一次性重绑授权仅显示一次。有效期 ' + result.expires_in + ' 秒，切换窗口时将隐藏。'),
+                        grant, action('已交付并关闭', close));
+                    expiry = setTimeout(close, result.expires_in * 1000);
+                } else close();
+                const receipt = key !== 'delete' ? '' : result.status === 'deleted'
+                    ? '账号已注销，录音和配额已清理。' : result.status === 'deleting'
+                        ? '注销申请已受理，账号已停止使用。录音和配额正在清理。'
+                        : '注销结果待确认，请查看审计记录。';
+                await load(receipt).catch(err => {
+                    $u('usersSummary').textContent = (receipt || '操作已提交。') + '刷新失败。' + err.message;
+                });
+            } catch (err) {
+                if (input.isConnected) error.textContent = err.message;
+                else $u('usersSummary').textContent = '操作结果未确认，请查看审计记录。';
+            } finally {
+                send.disabled = cancel.disabled = writing = false;
+            }
+        };
+    }
+
+    function userRow(user) {
+        const row = element('tr', '');
+        const id = element('td', user.username);
+        id.append(element('small', user.user_id), element('small', '注册 ' + date(user.created_at)),
+            element('small', '上次完整登录 ' + date(user.last_login_at)));
+        const locked = Date.parse(user.locked_until) > Date.now();
+        const state = element('td', states[user.status] || '未知');
+        state.append(element('small', '两步验证 ' + (factors[user.factor_status] || '未知')),
+            element('small', '密码 ' + (user.password_set ? '已设置' : '未设置')),
+            element('small', '上次改密 ' + date(user.password_changed_at)),
+            element('small', '近期失败 ' + user.recent_failures + ' 次'),
+            element('small', locked ? '锁定至 ' + date(user.locked_until) : '未临时锁定'));
+        const usage = element('td', human(user.used_bytes) + ' / ' + human(user.quota_bytes));
+        const quota = element('input', '');
+        quota.type = 'number';
+        quota.min = '1';
+        quota.max = '10485760';
+        quota.required = true;
+        quota.value = String(Math.ceil(user.quota_bytes / 1048576));
+        quota.setAttribute('aria-label', user.username + ' 配额 MiB');
+        usage.append(quota, action('保存配额', async () => {
+            if (!quota.reportValidity()) return;
+            await mutate(user, {action: 'quota', quota_mib: Number(quota.value)});
+            await load();
+        }));
+        const operations = element('td', '');
+        operations.append(action('脱敏审计', () => audit(user)));
+        const keys = user.status === 'deleting' ? ['delete'] : [
+            user.status === 'banned' ? 'unban' : 'ban', ...(locked ? ['unlock'] : []), 'revoke',
+            ...(user.status === 'active' && ['bound', 'recovering'].includes(user.factor_status) ? ['rebind'] : []), 'delete',
+        ];
+        for (const key of keys) operations.append(action(labels[key], () => review(user, key)));
+        row.append(id, state, usage, operations);
+        return row;
+    }
+    async function load(receipt = '') {
+        const params = new URLSearchParams({page: String(page), page_size: '50'});
+        const query = $u('usersQuery').value.trim();
+        if (query) params.set('q', query);
+        if ($u('usersStatus').value) params.set('status', $u('usersStatus').value);
+        const data = await readUsers(endpoint + '?' + params);
+        if (!data) return;
+        page = data.pagination.page;
+        pages = data.pagination.pages;
+        $u('usersSummary').textContent = receipt + '共 ' + data.pagination.total + ' 个用户';
+        $u('usersPageInfo').textContent = '第 ' + page + ' / ' + pages + ' 页';
+        $u('usersPrev').disabled = page <= 1;
+        $u('usersNext').disabled = page >= pages;
+        $u('usersList').replaceChildren(...data.items.map(userRow));
+    }
+    const refresh = () => load().catch(error => { $u('usersSummary').textContent = error.message; });
     const heading = panel.querySelector?.('.module-heading');
-    if (heading) heading.addEventListener('click', () => { if (panel.classList.contains('expanded')) load().catch(error => alert(error.message)); });
-    $u('usersFilterForm').onsubmit = event => { event.preventDefault(); page = 1; load().catch(error => alert(error.message)); };
-    $u('usersRefresh').onclick = () => load().catch(error => alert(error.message));
-    $u('usersPrev').onclick = () => { if (page > 1) { page -= 1; load().catch(error => alert(error.message)); } };
-    $u('usersNext').onclick = () => { if (page < pages) { page += 1; load().catch(error => alert(error.message)); } };
+    if (heading) heading.addEventListener('click', () => { if (panel.classList.contains('expanded')) refresh(); });
+    $u('usersFilterForm').onsubmit = event => { event.preventDefault(); page = 1; refresh(); };
+    $u('usersStatus').onchange = () => { page = 1; refresh(); };
+    $u('usersRefresh').onclick = refresh;
+    $u('usersPrev').onclick = () => { if (page > 1) { page -= 1; refresh(); } };
+    $u('usersNext').onclick = () => { if (page < pages) { page += 1; refresh(); } };
 })();

@@ -41,7 +41,26 @@ func (s *Service) MediaCapability(ctx context.Context, id, owner, objectID, reso
 	if err != nil {
 		return "", ErrCapability
 	}
-	return protocol.MediaToken(credential, relation.ID, node.ID, owner, objectID, resourceID, time.Now().Unix(), requestID, traceID, publicPlayback)
+	kind, err := deliveryKind(ctx, relation)
+	if err != nil {
+		return "", err
+	}
+	return protocol.DeliveryMediaToken(credential, relation.ID, node.ID, owner, objectID, resourceID, time.Now().Unix(), requestID, traceID, publicPlayback, kind)
+}
+
+type browserDeliveryKey struct{}
+
+func BrowserDelivery(ctx context.Context) context.Context {
+	return context.WithValue(ctx, browserDeliveryKey{}, true)
+}
+func deliveryKind(ctx context.Context, rel store.Relationship) (string, error) {
+	if ctx.Value(browserDeliveryKey{}) != true {
+		return protocol.ServiceDelivery, nil
+	}
+	if _, err := protocol.NegotiateCapabilities(rel.Summary, protocol.SessionDeliveryCapability); err != nil {
+		return "", ErrCapability
+	}
+	return protocol.BrowserDelivery, nil
 }
 
 func capabilityHint(token string) (string, error) {
@@ -91,7 +110,10 @@ func (s *Service) VerifyOwnedMedia(ctx context.Context, token, objectID string) 
 	}
 	value, err := protocol.VerifyMediaToken(credential, token, time.Now().Unix())
 	if err == nil {
-		for _, name := range []string{"kind", "origin", "ingress", "generation", "descriptor", "session", "content_sha256"} {
+		if value["kind"] != protocol.BrowserDelivery && value["kind"] != protocol.ServiceDelivery {
+			return store.Relationship{}, nil, ErrCapability
+		}
+		for _, name := range []string{"origin", "ingress", "generation", "descriptor", "session", "content_sha256"} {
 			if _, present := value[name]; present {
 				return store.Relationship{}, nil, ErrCapability
 			}

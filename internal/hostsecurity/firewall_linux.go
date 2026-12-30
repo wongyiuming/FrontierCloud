@@ -16,26 +16,48 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const firewallChain = "FRONTIERCLOUD_BANS"
 const firewallMarker = "frontiercloud-host-bans-v1"
 
+var errSelfIPsUnavailable = errors.New("host self-address snapshot unavailable")
+
+type addressProtection func(netip.Addr) bool
+
 // Firewall projects authoritative IP bans onto a dedicated host chain. It
 // never flushes or changes unrelated rules. A caller must authenticate policy
 // updates, protect node/whitelist addresses and reconcile durable state.
 type Firewall struct {
-	mu        sync.Mutex
-	protected func(netip.Addr) bool
-	ready     bool
+	mu            sync.Mutex
+	protection    func() addressProtection
+	ready         bool
+	needsSync     bool
+	policyApplied atomic.Pointer[time.Time]
 }
 
 func NewFirewall(protected func(netip.Addr) bool) *Firewall {
 	if protected == nil {
 		return nil
 	}
-	return &Firewall{protected: protected}
+	return &Firewall{protection: func() addressProtection { return protected }}
+}
+
+// NewFirewallWithSelfIPs uses one immutable set of local addresses for both
+// families. No policy, including a fallback, may replace rules without it.
+func NewFirewallWithSelfIPs(snapshot func() map[netip.Addr]bool) *Firewall {
+	if snapshot == nil {
+		return nil
+	}
+	return &Firewall{protection: func() addressProtection {
+		ips := snapshot()
+		if len(ips) == 0 {
+			return nil
+		}
+		return func(ip netip.Addr) bool { return ips[ip.Unmap()] }
+	}}
 }
 
 func firewallCommand(ctx context.Context, family string, args ...string) (bool, error) {
@@ -96,6 +118,7 @@ func (f *Firewall) Ensure(ctx context.Context) error {
 		}
 	}
 	f.ready = true
+	f.needsSync = false
 	return nil
 }
 
@@ -109,10 +132,14 @@ func (f *Firewall) change(ctx context.Context, address netip.Addr, block bool) e
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if !f.ready {
+	if !f.ready || f.needsSync {
 		return errors.New("host firewall is not ready")
 	}
-	if block && f.protected(address) {
+	protected := f.protection()
+	if protected == nil {
+		return errSelfIPsUnavailable
+	}
+	if block && protected(address) {
 		return errors.New("host firewall address is protected")
 	}
 	family := "ip6tables"
@@ -289,6 +316,10 @@ func (f *Firewall) reconcile(ctx context.Context, addresses []netip.Addr, ports 
 	if !f.ready {
 		return errors.New("host firewall is not ready")
 	}
+	protected := f.protection()
+	if protected == nil {
+		return errSelfIPsUnavailable
+	}
 	var ipv4, ipv6 []netip.Addr
 	seen := make(map[netip.Addr]bool, len(addresses))
 	for _, address := range addresses {
@@ -299,7 +330,7 @@ func (f *Firewall) reconcile(ctx context.Context, addresses []netip.Addr, ports 
 		if address.IsUnspecified() || address.IsMulticast() || address.IsLoopback() {
 			return errors.New("invalid host firewall snapshot address")
 		}
-		if seen[address] || f.protected(address) {
+		if seen[address] || protected(address) {
 			continue
 		}
 		seen[address] = true
@@ -319,10 +350,13 @@ func (f *Firewall) reconcile(ctx context.Context, addresses []netip.Addr, ports 
 	if err != nil {
 		return err
 	}
+	// A failed restore blocks incremental edits. The next full refresh can
+	// still recover after verifying ownership of both chains again.
+	f.needsSync = false
 	changeIPv4 := !slices.Equal(previousIPv4, ipv4) || !slices.Equal(prev4, rules4)
 	if changeIPv4 {
 		if err := restoreFirewallFamily(ctx, "iptables-restore", ipv4, rules4); err != nil {
-			f.ready = false
+			f.needsSync = true
 			return err
 		}
 	}
@@ -330,7 +364,7 @@ func (f *Firewall) reconcile(ctx context.Context, addresses []netip.Addr, ports 
 		return nil
 	}
 	if err := restoreFirewallFamily(ctx, "ip6tables-restore", ipv6, rules6); err != nil {
-		f.ready = false
+		f.needsSync = true
 		if !changeIPv4 {
 			return err
 		}

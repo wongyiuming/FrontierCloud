@@ -1,0 +1,4 @@
+/* Only transition the optional compositor. Never fade the core scene or form. */
+@media (prefers-reduced-motion: no-preference) {
+    :root[data-mode="on"] #portal-scene canvas.painted { transition: opacity .38s ease-in; }
+}

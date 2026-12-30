@@ -10,7 +10,9 @@ import (
 	"net/netip"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
@@ -27,10 +29,11 @@ var challengeID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var sessionToken = regexp.MustCompile(`^[a-zA-Z0-9_-]{43}$`)
 
 type Error struct {
-	Status     int
-	Detail     string
-	Captcha    bool
-	RetryAfter int
+	FlowExpired bool
+	Status      int
+	Detail      string
+	Captcha     bool
+	RetryAfter  int
 }
 
 func (e *Error) Error() string { return e.Detail }
@@ -40,8 +43,11 @@ func unavailable() error {
 
 type Service struct {
 	repo              store.KaraokeRepository
+	secrets           string
+	keyMu             sync.Mutex
 	nodes             store.NodeRepository
 	cache             Cache
+	sessionWrites     [256]sync.Mutex
 	recoverRecordings func(context.Context, string) error
 }
 
@@ -51,8 +57,9 @@ func (s *Service) ConfigureRecordings(recover func(context.Context, string) erro
 
 type Session struct{ Token, CSRF string }
 type RequestInfo struct {
-	IP, RequestID, TraceID string
-	Addresses              []string
+	IP, RequestID, TraceID, Reason, SessionScope string
+	OwnershipVerified                            bool
+	Addresses                                    []string
 }
 
 func New(repo store.KaraokeRepository, nodes store.NodeRepository, cache Cache) *Service {
@@ -68,13 +75,23 @@ func (s *Service) RequireMaster(ctx context.Context) error {
 	}
 	return nil
 }
+func (s *Service) RequireIdentityAuthority(ctx context.Context) error {
+	n, err := s.nodes.ReadIdentity(ctx)
+	if err != nil {
+		return unavailable()
+	}
+	if n.Role != "Master" && n.Role != "Standalone" {
+		return &Error{Status: 403, Detail: "请在公共入口使用账号服务"}
+	}
+	return nil
+}
 func randomToken(size int) (string, error) {
 	value := make([]byte, size)
 	_, err := rand.Read(value)
 	return protocol.Encode(value), err
 }
 func hash(value string) string { h := sha256.Sum256([]byte(value)); return hex.EncodeToString(h[:]) }
-func (s *Service) createSession(ctx context.Context, user store.KaraokeUser) (Session, error) {
+func (s *Service) createSession(ctx context.Context, user store.KaraokeUser, epoch int64, proof string) (Session, error) {
 	if s.cache == nil {
 		return Session{}, unavailable()
 	}
@@ -86,7 +103,7 @@ func (s *Service) createSession(ctx context.Context, user store.KaraokeUser) (Se
 	if err != nil {
 		return Session{}, err
 	}
-	if err := s.cache.SaveSession(ctx, sessionPrefix+hash(token), user.ID, csrf, hash(user.PasswordHash)); err != nil {
+	if err := s.cache.SaveSession(ctx, SessionPrefix+hash(token), user.ID, csrf, CredentialFingerprint(user.PasswordHash, epoch), proof); err != nil {
 		return Session{}, unavailable()
 	}
 	return Session{token, csrf}, nil
@@ -151,95 +168,38 @@ func (s *Service) admit(ctx context.Context, action, ip, account string) error {
 	return nil
 }
 
-func (s *Service) Captcha(ctx context.Context, ip string) (string, error) {
-	if s.cache == nil {
-		return "", unavailable()
-	}
-	if err := s.admit(ctx, "captcha", ip, ""); err != nil {
-		return "", err
-	}
-	value := make([]byte, 16)
-	if _, err := rand.Read(value); err != nil {
-		return "", err
-	}
-	id := hex.EncodeToString(value)
-	const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
-	answer := make([]byte, 0, 5)
-	for len(answer) < 5 {
-		b := make([]byte, 1)
-		if _, err := rand.Read(b); err != nil {
-			return "", err
-		}
-		if int(b[0]) < 256-256%len(alphabet) {
-			answer = append(answer, alphabet[int(b[0])%len(alphabet)])
-		}
-	}
-	if err := s.cache.Captcha(ctx, id, hash(string(answer)), string(answer)); err != nil {
-		return "", unavailable()
-	}
-	return id, nil
-}
-func (s *Service) CaptchaSVG(ctx context.Context, id string) (string, error) {
-	if !challengeID.MatchString(id) {
-		return "", &Error{Status: 404, Detail: "验证码已过期"}
-	}
-	if s.cache == nil {
-		return "", unavailable()
-	}
-	answer, err := s.cache.CaptchaImage(ctx, id)
-	if err != nil {
-		return "", unavailable()
-	}
-	if len(answer) != 5 || strings.ContainsAny(answer, "<>&\"'") {
-		return "", &Error{Status: 404, Detail: "验证码已过期"}
-	}
-	return captchaSVG(answer), nil
-}
-func (s *Service) consumeCaptcha(ctx context.Context, id, answer string) (bool, error) {
-	if !challengeID.MatchString(id) || answer == "" {
-		return false, nil
-	}
-	if s.cache == nil {
-		return false, unavailable()
-	}
-	want, err := s.cache.TakeCaptcha(ctx, id)
-	if err != nil {
-		return false, unavailable()
-	}
-	return want != "" && subtle.ConstantTimeCompare([]byte(want), []byte(hash(strings.ToUpper(pythonStrip(answer))))) == 1, nil
-}
-func (s *Service) Register(ctx context.Context, username, password, challenge, captcha string, info RequestInfo) (store.KaraokeUser, Session, error) {
-	if err := s.RequireMaster(ctx); err != nil {
-		return store.KaraokeUser{}, Session{}, err
+func (s *Service) Register(ctx context.Context, flow *Flow, username, password, confirm, challenge, captcha string, info RequestInfo) error {
+	if err := s.RequireIdentityAuthority(ctx); err != nil {
+		return err
 	}
 	account := cases.Fold().String(norm.NFKC.String(pythonStrip(username)))
 	if err := s.admit(ctx, "register", info.IP, account); err != nil {
-		return store.KaraokeUser{}, Session{}, err
+		return err
 	}
 	addresses, err := normalizeAddresses(info.Addresses)
 	if err != nil {
-		return store.KaraokeUser{}, Session{}, err
+		return err
 	}
 	info.Addresses = addresses
 	day := registrationDay()
 	counts, err := s.repo.RegistrationCounts(ctx, info.IP, day)
 	if err != nil {
-		return store.KaraokeUser{}, Session{}, err
+		return err
 	}
 	if counts.Failures >= 20 || counts.Successes >= 3 {
-		return store.KaraokeUser{}, Session{}, publicError(store.ErrRegistrationLimit)
+		return publicError(store.ErrRegistrationLimit)
 	}
-	failure := func(err error) (store.KaraokeUser, Session, error) {
+	failure := func(err error) error {
 		a := audit(info, "register", "failure")
 		a.Detail = map[string]any{"reason": "validation-or-duplicate"}
 		if auditErr := s.repo.RegistrationFailure(ctx, info.IP, day, a); auditErr != nil {
-			return store.KaraokeUser{}, Session{}, auditErr
+			return auditErr
 		}
-		return store.KaraokeUser{}, Session{}, err
+		return err
 	}
-	valid, err := s.consumeCaptcha(ctx, challenge, captcha)
+	valid, err := s.consumeCaptcha(ctx, flow, "register", challenge, captcha)
 	if err != nil {
-		return store.KaraokeUser{}, Session{}, err
+		return err
 	}
 	if !valid {
 		return failure(&Error{Status: 400, Detail: "验证码无效或已过期"})
@@ -248,76 +208,74 @@ func (s *Service) Register(ctx context.Context, username, password, challenge, c
 	if err != nil {
 		return failure(&Error{Status: 400, Detail: err.Error()})
 	}
+	if password != confirm {
+		return failure(&Error{Status: 400, Detail: "两次输入的密码不一致"})
+	}
 	if err := ValidatePassword(password); err != nil {
 		return failure(&Error{Status: 400, Detail: err.Error()})
 	}
 	encoded, err := HashPassword(ctx, password)
 	if err != nil {
-		return store.KaraokeUser{}, Session{}, err
+		return err
 	}
 	idBytes := make([]byte, 16)
 	if _, err := rand.Read(idBytes); err != nil {
-		return store.KaraokeUser{}, Session{}, err
+		return err
 	}
 	user := store.KaraokeUser{ID: hex.EncodeToString(idBytes), Username: name, NameKey: key, PasswordHash: encoded, Status: "active", Quota: DefaultQuota, CreatedAt: time.Now().Unix()}
 	if err := s.repo.RegisterUser(ctx, user, info.IP, day, audit(info, "register", "success")); err != nil {
 		if errors.Is(err, store.ErrUserExists) {
-			return failure(publicError(err))
+			return failure(&Error{Status: 400, Detail: "无法完成注册，请检查用户名和提交信息"})
 		}
-		return store.KaraokeUser{}, Session{}, publicError(err)
+		return publicError(err)
 	}
-	session, err := s.createSession(ctx, user)
-	return user, session, err
+	return nil
 }
-func (s *Service) Login(ctx context.Context, username, password, challenge, captcha string, info RequestInfo) (store.KaraokeUser, Session, error) {
-	if err := s.RequireMaster(ctx); err != nil {
-		return store.KaraokeUser{}, Session{}, err
+func (s *Service) Login(ctx context.Context, flow *Flow, username, password, challenge, captcha string, info RequestInfo) (Session, error) {
+	if err := s.RequireIdentityAuthority(ctx); err != nil {
+		return Session{}, err
 	}
 	if s.cache == nil {
-		return store.KaraokeUser{}, Session{}, unavailable()
+		return Session{}, unavailable()
 	}
 	addresses, err := normalizeAddresses(info.Addresses)
 	if err != nil {
-		return store.KaraokeUser{}, Session{}, err
+		return Session{}, err
 	}
 	info.Addresses = addresses
 	_, key, err := NormalizeUsername(username)
 	if err != nil {
-		key = cases.Fold().String(norm.NFKC.String(username))
-		runes := []rune(key)
-		if len(runes) > 128 {
-			key = string(runes[:128])
-		}
+		key = ""
 	}
 	failureKey := "karaoke:login-fail:" + hash(info.IP+":"+key)
 	if err := s.admit(ctx, "login", info.IP, key); err != nil {
-		return store.KaraokeUser{}, Session{}, err
+		return Session{}, err
 	}
 	count, err := s.cache.Counter(ctx, failureKey)
 	if err != nil {
-		return store.KaraokeUser{}, Session{}, unavailable()
+		return Session{}, unavailable()
 	}
 	captchaVerified := false
 	if count >= 3 {
-		valid, err := s.consumeCaptcha(ctx, challenge, captcha)
+		valid, err := s.consumeCaptcha(ctx, flow, "login", challenge, captcha)
 		if err != nil {
-			return store.KaraokeUser{}, Session{}, err
+			return Session{}, err
 		}
 		if !valid {
-			return store.KaraokeUser{}, Session{}, &Error{Status: 400, Detail: "第 4 次登录起必须完成验证码", Captcha: true}
+			return Session{}, &Error{Status: 400, Detail: "第 4 次登录起必须完成验证码", Captcha: true}
 		}
 		captchaVerified = true
 	}
 	count, err = s.cache.ReserveLogin(ctx, failureKey, captchaVerified)
 	if err != nil {
-		return store.KaraokeUser{}, Session{}, unavailable()
+		return Session{}, unavailable()
 	}
 	if count < 0 {
-		return store.KaraokeUser{}, Session{}, &Error{Status: 400, Detail: "第 4 次登录起必须完成验证码", Captcha: true}
+		return Session{}, &Error{Status: 400, Detail: "第 4 次登录起必须完成验证码", Captcha: true}
 	}
 	user, err := s.repo.UserByName(ctx, key)
 	if err != nil {
-		return store.KaraokeUser{}, Session{}, err
+		return Session{}, err
 	}
 	encoded := dummyHash
 	if user != nil {
@@ -325,37 +283,75 @@ func (s *Service) Login(ctx context.Context, username, password, challenge, capt
 	}
 	verified, err := VerifyPassword(ctx, password, encoded)
 	if err != nil {
-		return store.KaraokeUser{}, Session{}, err
+		return Session{}, err
 	}
-	if !verified || user == nil {
-		a := audit(info, "login", "failure")
-		if user != nil {
-			a.UserID = user.ID
-		}
-		a.Detail = map[string]any{"failures": count}
-		if err := s.repo.AccountAudit(ctx, a); err != nil {
-			return store.KaraokeUser{}, Session{}, err
-		}
-		return store.KaraokeUser{}, Session{}, &Error{Status: 401, Detail: "用户名或密码错误", Captcha: count >= 3}
-	}
-	if err := s.repo.ConfirmLogin(ctx, user.ID, user.PasswordHash, audit(info, "login", "success")); err != nil {
-		if errors.Is(err, store.ErrUserBlocked) {
-			a := audit(info, "login", "blocked")
-			a.UserID = user.ID
-			if auditErr := s.repo.AccountAudit(ctx, a); auditErr != nil {
-				return store.KaraokeUser{}, Session{}, auditErr
+	if !verified || user == nil || user.Status != "active" {
+		if user != nil && user.Status == "active" {
+			if err = s.failedProof(ctx, *user, info, "login"); err != nil {
+				return Session{}, err
+			}
+		} else {
+			a := audit(info, "login", "failure")
+			if user != nil {
+				a.UserID = user.ID
+			}
+			if err = s.repo.AccountAudit(ctx, a); err != nil {
+				return Session{}, err
 			}
 		}
-		return store.KaraokeUser{}, Session{}, publicError(err)
+		return Session{}, &Error{Status: 401, Detail: "用户名或密码错误", Captcha: count >= 3}
 	}
-	if err := s.cache.Delete(ctx, failureKey); err != nil {
-		return store.KaraokeUser{}, Session{}, unavailable()
+	state, err := s.repo.AuthState(ctx, user.ID)
+	if err != nil {
+		return Session{}, unavailable()
 	}
-	session, err := s.createSession(ctx, *user)
-	return *user, session, err
+	if err := admitState(state); err != nil {
+		return Session{}, err
+	}
+	if state.Factor == "password" {
+		return s.completePasswordLogin(ctx, flow, *user, state, failureKey, info)
+	}
+	stage := "verify"
+	if state.Factor == "unbound" {
+		stage = "bind"
+	} else if state.Factor != "bound" {
+		return Session{}, &Error{Status: 409, Detail: "账号需要完成受控恢复"}
+	}
+	return Session{}, s.begin(ctx, flow, *user, state, stage, failureKey)
 }
+func CredentialFingerprint(passwordHash string, epoch int64) string {
+	return hash("public-v3:" + strconv.FormatInt(epoch, 10) + ":" + passwordHash)
+}
+
+func SessionScope(token string) string {
+	if !sessionToken.MatchString(token) {
+		return ""
+	}
+	return hash("public-scope:" + token)[:32]
+}
+
+func (s *Service) ActiveSessionDigest(ctx context.Context, digest string) (bool, error) {
+	if len(digest) != 64 || strings.ToLower(digest) != digest {
+		return false, nil
+	}
+	if _, err := hex.DecodeString(digest); err != nil {
+		return false, nil
+	}
+	user, err := s.resolveSession(ctx, digest, "", "", false, true)
+	return user != nil, err
+}
+
 func (s *Service) CurrentUser(ctx context.Context, token, cookieCSRF, supplied string, mutation, optional bool) (*store.KaraokeUser, error) {
-	if err := s.RequireMaster(ctx); err != nil {
+	if !sessionToken.MatchString(token) {
+		if optional {
+			return nil, nil
+		}
+		return nil, &Error{Status: 401, Detail: "请先登录"}
+	}
+	return s.resolveSession(ctx, hash(token), cookieCSRF, supplied, mutation, optional)
+}
+func (s *Service) resolveSession(ctx context.Context, digest, cookieCSRF, supplied string, mutation, optional bool) (*store.KaraokeUser, error) {
+	if err := s.RequireIdentityAuthority(ctx); err != nil {
 		return nil, err
 	}
 	unauth := func(detail string) (*store.KaraokeUser, error) {
@@ -364,22 +360,21 @@ func (s *Service) CurrentUser(ctx context.Context, token, cookieCSRF, supplied s
 		}
 		return nil, &Error{Status: 401, Detail: detail}
 	}
-	if !sessionToken.MatchString(token) {
-		return unauth("请先登录 卡拉OK账号")
-	}
+
 	if s.cache == nil {
 		return nil, unavailable()
 	}
-	key := sessionPrefix + hash(token)
+	key := SessionPrefix + digest
 	value, err := s.cache.Session(ctx, key)
 	if err != nil {
 		return nil, unavailable()
 	}
-	if value["user_id"] == "" || value["password_fp"] == "" || value["generation"] == "" {
-		return unauth("卡拉OK登录已失效")
+	proof := value["mfa"]
+	if len(value["csrf"]) != 32 || proof == "" || value["user_id"] == "" || value["password_fp"] == "" || value["generation"] == "" {
+		return unauth("登录已失效")
 	}
 	if mutation && (cookieCSRF == "" || supplied == "" || subtle.ConstantTimeCompare([]byte(cookieCSRF), []byte(supplied)) != 1 || subtle.ConstantTimeCompare([]byte(cookieCSRF), []byte(value["csrf"])) != 1) {
-		return nil, &Error{Status: 403, Detail: "卡拉OK请求校验失败"}
+		return nil, &Error{Status: 403, Detail: "请求校验失败"}
 	}
 	user, err := s.repo.UserByID(ctx, value["user_id"])
 	if err != nil {
@@ -392,70 +387,44 @@ func (s *Service) CurrentUser(ctx context.Context, token, cookieCSRF, supplied s
 		if optional {
 			return nil, nil
 		}
-		return nil, publicError(store.ErrUserBlocked)
+		return unauth("登录已失效")
 	}
-	valid, err := s.cache.UseSession(ctx, key, user.ID, value["csrf"], hash(user.PasswordHash))
+	state, err := s.repo.AuthState(ctx, user.ID)
+	if err != nil {
+		return nil, unavailable()
+	}
+	if state.SessionProof() != proof {
+		return unauth("登录已失效")
+	}
+	valid, err := s.cache.UseSession(ctx, key, user.ID, value["csrf"], CredentialFingerprint(user.PasswordHash, state.Epoch), proof)
 	if err != nil {
 		return nil, unavailable()
 	}
 	if !valid {
-		return unauth("卡拉OK登录已失效")
+		return unauth("登录已失效")
 	}
+	user.SessionEpoch, user.SessionProof = state.Epoch, proof
 	return user, nil
 }
 func (s *Service) Logout(ctx context.Context, user store.KaraokeUser, token string, info RequestInfo) error {
 	if s.cache == nil {
 		return unavailable()
 	}
-	if err := s.cache.Delete(ctx, sessionPrefix+hash(token)); err != nil {
+	lock := s.sessionWriteLock(token)
+	lock.Lock()
+	defer lock.Unlock()
+	if err := s.cache.Delete(ctx, SessionPrefix+hash(token)); err != nil {
 		return unavailable()
 	}
 	a := audit(info, "logout", "success")
 	a.UserID = user.ID
 	return s.repo.AccountAudit(ctx, a)
 }
-func (s *Service) Password(ctx context.Context, user store.KaraokeUser, current, next string, info RequestInfo) error {
-	if err := s.admit(ctx, "password", info.IP, user.ID); err != nil {
-		return err
-	}
-	valid, err := VerifyPassword(ctx, current, user.PasswordHash)
-	if err != nil {
-		return err
-	}
-	if !valid {
-		a := audit(info, "password-change", "failure")
-		a.UserID = user.ID
-		if err := s.repo.AccountAudit(ctx, a); err != nil {
-			return err
-		}
-		return &Error{Status: 400, Detail: "当前密码错误"}
-	}
-	if err := ValidatePassword(next); err != nil {
-		a := audit(info, "password-change", "failure")
-		a.UserID = user.ID
-		a.Detail = map[string]any{"reason": "password-policy"}
-		if auditErr := s.repo.AccountAudit(ctx, a); auditErr != nil {
-			return auditErr
-		}
-		return &Error{Status: 400, Detail: err.Error()}
-	}
-	encoded, err := HashPassword(ctx, next)
-	if err != nil {
-		return err
-	}
-	if s.cache == nil {
-		return unavailable()
-	}
-	if err := s.cache.RevokeUser(ctx, user.ID); err != nil {
-		return unavailable()
-	}
-	return publicError(s.repo.ChangePassword(ctx, user.ID, user.PasswordHash, encoded, audit(info, "password-change", "success")))
-}
-func (s *Service) ListUsers(ctx context.Context, q string, page, size int) (store.UserPage, error) {
+func (s *Service) ListUsers(ctx context.Context, q, status string, page, size int) (store.UserPage, error) {
 	if err := s.RequireMaster(ctx); err != nil {
 		return store.UserPage{}, err
 	}
-	return s.repo.ListUsers(ctx, q, page, size)
+	return s.repo.FilterUsers(ctx, q, status, page, size)
 }
 func (s *Service) MutateUser(ctx context.Context, id, action string, quota int64, info RequestInfo, actor string) error {
 	if err := s.RequireMaster(ctx); err != nil {
@@ -473,12 +442,17 @@ func (s *Service) MutateUser(ctx context.Context, id, action string, quota int64
 		}
 	}
 	a := audit(info, "admin-user-"+action, "success")
-	a.Detail = map[string]any{"actor": actor}
+	a.Detail = map[string]any{"actor": hash(actor)[:16], "reason": info.Reason}
 	return publicError(s.repo.MutateUser(ctx, id, action, quota, a))
 }
 
 func (s *Service) DeleteUser(ctx context.Context, id string, info RequestInfo, actor string, expected *store.KaraokeUser) (bool, bool, error) {
-	if err := s.RequireMaster(ctx); err != nil {
+	if actor != "" {
+		if err := s.RequireMaster(ctx); err != nil {
+			return false, false, err
+		}
+	}
+	if err := s.RequireIdentityAuthority(ctx); err != nil {
 		return false, false, err
 	}
 	if !challengeID.MatchString(id) {
@@ -490,17 +464,19 @@ func (s *Service) DeleteUser(ctx context.Context, id string, info RequestInfo, a
 	a := audit(info, "account-delete", "pending")
 	if actor != "" {
 		a.Action = "admin-user-delete"
-		a.Detail = map[string]any{"actor": actor}
+		a.Detail = map[string]any{"actor": hash(actor)[:16], "reason": info.Reason}
 	}
 	if actor == "" && (expected == nil || expected.ID != id || expected.Status != "active") {
 		return false, false, publicError(store.ErrAccountConflict)
 	}
-	if err := s.cache.RevokeUser(ctx, id); err != nil {
-		return false, false, unavailable()
-	}
 	found, err := s.repo.StageUserDeletion(ctx, id, expected, a)
 	if err != nil || !found {
 		return found, !found, publicError(err)
+	}
+	// Only a committed deletion may revoke sessions. The durable status and
+	// epoch already deny access if Redis fails during this cleanup.
+	if err := s.cache.RevokeUser(ctx, id); err != nil {
+		return true, false, nil
 	}
 	if s.recoverRecordings != nil {
 		if err := s.recoverRecordings(ctx, id); err != nil {

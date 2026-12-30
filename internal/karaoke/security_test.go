@@ -1,60 +1,41 @@
 package karaoke
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/xml"
 	"errors"
-	"io"
+	"image/png"
 	"os"
-	"strings"
+
 	"sync"
 	"testing"
 
 	"github.com/redis/go-redis/v9"
 )
 
-func TestCaptchaHasCompleteGlyphsAndNoAnswerText(t *testing.T) {
-	const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
-	for i := range alphabet {
-		glyph, ok := captchaGlyphs[alphabet[i]]
-		if !ok {
-			t.Fatal("missing glyph", alphabet[i])
-		}
-		for _, row := range glyph {
-			if len(row) != 5 {
-				t.Fatal("invalid glyph width")
-			}
-		}
+func TestCaptchaHasDistinctRenderedDigitsAndNoAnswerText(t *testing.T) {
+	const answer = "239640"
+	pngA, mime, err := challengeMedia("one", answer, false)
+	if err != nil || mime != "image/png" || bytes.Contains(pngA, []byte(answer)) {
+		t.Fatal("unexpected challenge response", err)
 	}
-	image := captchaSVG("A2Z9Q")
-	if strings.Contains(image, "A2Z9Q") || len(image) > 16000 {
-		t.Fatal("answer disclosure or oversized image")
+	img, err := png.Decode(bytes.NewReader(pngA))
+	if err != nil || img.Bounds().Dx() < 200 || img.Bounds().Dy() < 60 {
+		t.Fatal("invalid human challenge", err)
 	}
-	d := xml.NewDecoder(strings.NewReader(image))
-	paths := 0
-	for {
-		token, err := d.Token()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := token.(xml.CharData); ok {
-			t.Fatal("answer-bearing SVG text")
-		}
-		if start, ok := token.(xml.StartElement); ok {
-			if start.Name.Local == "text" || start.Name.Local == "metadata" || start.Name.Local == "title" {
-				t.Fatal("answer-bearing SVG element")
-			}
-			if start.Name.Local == "path" {
-				paths++
-			}
-		}
+	pngB, _, err := challengeMedia("two", answer, false)
+	if err != nil || bytes.Equal(pngA, pngB) {
+		t.Fatal("fixed glyph rendering", err)
 	}
-	if paths < 50 {
-		t.Fatal("missing visible glyph outlines")
+	audio, mime, err := challengeMedia("one", answer, true)
+	if err != nil || mime != "audio/wav" || !bytes.HasPrefix(audio, []byte("RIFF")) || len(audio) > 256<<10 {
+		t.Fatal("audio challenge", len(audio), err)
+	}
+	for _, bad := range []string{"", "123", "aaaaaa", "0123456"} {
+		if _, _, err := challengeMedia("x", bad, false); err == nil {
+			t.Fatal("invalid challenge", bad)
+		}
 	}
 }
 

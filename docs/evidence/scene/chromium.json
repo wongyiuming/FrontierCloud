@@ -1,0 +1,333 @@
+[
+  {
+    "test": "environment",
+    "engine": "chromium",
+    "browser": "151.0.7922.34",
+    "inputs": "synthetic",
+    "manifest": "ad887e55962df620"
+  },
+  {
+    "test": "disabled-cold",
+    "requests": [
+      "/static/css/portal.css",
+      "/static/js/portal.js",
+      "/api/v1/media/brand/logo/entertainment",
+      "/api/v1/karaoke/account/status",
+      "/favicon.ico",
+      "/api/v1/karaoke/account/flow"
+    ],
+    "probes": {
+      "workers": 0,
+      "webgl": 0,
+      "keys": 0
+    }
+  },
+  {
+    "test": "christmas-loading-and-retry",
+    "loginRecovered": true
+  },
+  {
+    "test": "christmas-login",
+    "engine": "worker",
+    "frames": "1",
+    "triangles": "123731",
+    "resolution": "1920x1080",
+    "average": "0.0",
+    "heap": "22544384"
+  },
+  {
+    "test": "christmas-register",
+    "engine": "worker",
+    "frames": "1",
+    "triangles": "123731",
+    "resolution": "1920x1080",
+    "average": "0.0",
+    "heap": "22544384"
+  },
+  {
+    "test": "christmas-verify",
+    "engine": "worker",
+    "frames": "1",
+    "triangles": "123731",
+    "resolution": "1920x1080",
+    "average": "0.0",
+    "heap": "22544384"
+  },
+  {
+    "test": "christmas-account",
+    "engine": "worker",
+    "frames": "1",
+    "triangles": "123731",
+    "resolution": "1920x1080",
+    "average": "0.0",
+    "heap": "22544384"
+  },
+  {
+    "test": "christmas-recover",
+    "engine": "worker",
+    "frames": "1",
+    "triangles": "123731",
+    "resolution": "1920x1080",
+    "average": "0.0",
+    "heap": "22544384"
+  },
+  {
+    "test": "christmas-stacked",
+    "engine": "worker",
+    "frames": "97",
+    "triangles": "123731",
+    "resolution": "700x700",
+    "average": "123.9",
+    "heap": "22544384"
+  },
+  {
+    "test": "christmas-portrait-resolution",
+    "engine": "worker",
+    "frames": "34",
+    "triangles": "123731",
+    "resolution": "390x844",
+    "average": "0.0",
+    "heap": "22544384"
+  },
+  {
+    "test": "christmas-wide-resolution",
+    "engine": "worker",
+    "frames": "64",
+    "triangles": "123731",
+    "resolution": "2560x1080",
+    "average": "0.0",
+    "heap": "22544384"
+  },
+  {
+    "test": "christmas-portrait-uhd-resolution",
+    "engine": "worker",
+    "frames": "74",
+    "triangles": "123731",
+    "resolution": "2160x3840",
+    "average": "0.0",
+    "heap": "22544384"
+  },
+  {
+    "test": "christmas-screen-resolution",
+    "engine": "worker",
+    "frames": "77",
+    "triangles": "123731",
+    "resolution": "3840x2160",
+    "average": "0.0",
+    "heap": "22544384"
+  },
+  {
+    "test": "christmas-screen",
+    "width": 3840,
+    "height": 2160,
+    "visibleTools": "0",
+    "resolution": "3840x2160"
+  },
+  {
+    "test": "spring-loading-and-retry",
+    "loginRecovered": true
+  },
+  {
+    "test": "spring-login",
+    "engine": "worker",
+    "frames": "1",
+    "triangles": "456656",
+    "resolution": "1920x1080",
+    "average": "0.0",
+    "heap": "42139648"
+  },
+  {
+    "test": "spring-register",
+    "engine": "worker",
+    "frames": "1",
+    "triangles": "456656",
+    "resolution": "1920x1080",
+    "average": "0.0",
+    "heap": "42139648"
+  },
+  {
+    "test": "spring-verify",
+    "engine": "worker",
+    "frames": "1",
+    "triangles": "456656",
+    "resolution": "1920x1080",
+    "average": "0.0",
+    "heap": "42139648"
+  },
+  {
+    "test": "spring-account",
+    "engine": "worker",
+    "frames": "1",
+    "triangles": "456656",
+    "resolution": "1920x1080",
+    "average": "0.0",
+    "heap": "42139648"
+  },
+  {
+    "test": "spring-recover",
+    "engine": "worker",
+    "frames": "1",
+    "triangles": "456656",
+    "resolution": "1920x1080",
+    "average": "0.0",
+    "heap": "42139648"
+  },
+  {
+    "test": "spring-stacked",
+    "engine": "worker",
+    "frames": "99",
+    "triangles": "456656",
+    "resolution": "700x700",
+    "average": "122.6",
+    "heap": "42139648"
+  },
+  {
+    "test": "spring-portrait-resolution",
+    "engine": "worker",
+    "frames": "43",
+    "triangles": "456656",
+    "resolution": "390x844",
+    "average": "0.0",
+    "heap": "42139648"
+  },
+  {
+    "test": "spring-wide-resolution",
+    "engine": "worker",
+    "frames": "100",
+    "triangles": "456656",
+    "resolution": "2560x1080",
+    "average": "0.0",
+    "heap": "42139648"
+  },
+  {
+    "test": "spring-portrait-uhd-resolution",
+    "engine": "worker",
+    "frames": "114",
+    "triangles": "456656",
+    "resolution": "2160x3840",
+    "average": "0.0",
+    "heap": "42139648"
+  },
+  {
+    "test": "spring-screen-resolution",
+    "engine": "worker",
+    "frames": "121",
+    "triangles": "456656",
+    "resolution": "3840x2160",
+    "average": "0.0",
+    "heap": "42139648"
+  },
+  {
+    "test": "spring-screen",
+    "width": 3840,
+    "height": 2160,
+    "visibleTools": "0",
+    "resolution": "3840x2160"
+  },
+  {
+    "test": "persisted-page-events",
+    "canvas": false
+  },
+  {
+    "test": "disabled-hot",
+    "requests": [
+      "/static/css/portal.css",
+      "/static/js/portal.js",
+      "/api/v1/media/brand/logo/entertainment",
+      "/api/v1/karaoke/account/status",
+      "/api/v1/karaoke/account/flow"
+    ],
+    "probes": {
+      "workers": 0,
+      "webgl": 0,
+      "keys": 0
+    }
+  },
+  {
+    "test": "switch-preserves-focus",
+    "shutdownMs": 5916
+  },
+  {
+    "test": "reduced-motion",
+    "requests": [
+      "/static/festival/portal.js",
+      "/api/v1/media/festival-renderer",
+      "/static/festival/manifest.json",
+      "/static/festival/festival.css",
+      "/static/festival/spring.webp"
+    ]
+  },
+  {
+    "test": "bridge-retry",
+    "engine": "main",
+    "frames": "1",
+    "triangles": "456656",
+    "resolution": "1920x1080",
+    "average": "0.0",
+    "heap": "42139648"
+  },
+  {
+    "test": "worker-unavailable-and-context-loss",
+    "engine": "still",
+    "frames": "1",
+    "triangles": "456656",
+    "resolution": "1920x1080",
+    "average": "0.0",
+    "heap": "42139648"
+  },
+  {
+    "test": "context-restored",
+    "engine": "main",
+    "frames": "1",
+    "triangles": "456656",
+    "resolution": "1920x1080",
+    "average": "0.0",
+    "heap": "42139648"
+  },
+  {
+    "test": "no-gpu",
+    "engine": "still"
+  },
+  {
+    "test": "no-assets",
+    "requests": [
+      "/static/css/portal.css",
+      "/static/js/portal.js",
+      "/api/v1/media/brand/logo/entertainment",
+      "/api/v1/karaoke/account/status",
+      "/api/v1/karaoke/account/flow"
+    ],
+    "probes": {
+      "workers": 0,
+      "webgl": 0,
+      "keys": 0
+    }
+  },
+  {
+    "test": "wasm-failure",
+    "requests": [
+      "/static/festival/spring.wasm",
+      "/static/festival/spring.wasm"
+    ]
+  },
+  {
+    "test": "wasm-and-still-failure",
+    "light": true
+  },
+  {
+    "test": "idle-keys-preserve-privacy",
+    "passed": true
+  },
+  {
+    "test": "fullscreen-denied-authority-failure",
+    "shutdownMs": 44529
+  },
+  {
+    "test": "wasm-download-cancellation",
+    "shutdownMs": 15726
+  },
+  {
+    "test": "complete",
+    "passed": true
+  }
+]

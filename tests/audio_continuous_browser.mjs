@@ -30,6 +30,7 @@ const disconnect = direct || process.argv.includes('--disconnect');
 let interrupted = false;
 let outageUntil = 0;
 const expiry = process.argv.includes('--expiry');
+const visibility = process.argv.includes('--visibility');
 const tracks = (manual ? ['08','07'] : ['07','08']).map(id => ({type:'audio',title:id,media_id:id,resource_id:id,media_path:`music/test/${id}.mp3`,url:`/api/v1/media/stream?file_path=music%2Ftest%2F${id}.mp3&resource_id=${id}`,cover:'',has_lyrics:false}));
 const warmSwitch = process.argv.includes('--warm-switch');
 const seekEnd = process.argv.includes('--seek-end');
@@ -68,9 +69,9 @@ if (native) {
         'Use --silent and one native playback scenario');
     silence['07'] = silentFrames(10089);
 }
-if (warmSwitch || expiry || soak || denied || long) {
+if (warmSwitch || expiry || soak || denied || long || visibility) {
     assert(silent && !(native || rapid || manual || disconnect || stall || lookaheadFailure || noPrune)
-        && [warmSwitch, expiry, soak, denied, long].filter(Boolean).length === 1, 'Use --silent and one playback scenario');
+        && [warmSwitch, expiry, soak, denied, long, visibility].filter(Boolean).length === 1, 'Use --silent and one playback scenario');
 }
 if (long) {
     silence['07'] = silentFrames(90000);
@@ -78,7 +79,10 @@ if (long) {
 }
 if (silent) for (const track of tracks) track.size_bytes = silence[track.media_id].length;
 let html = fs.readFileSync(root+'/static/media/audio-player.html','utf8');
-const values = {MEDIA_JSON:JSON.stringify(tracks),PLAYBACK_SESSION_ID:'"isolated-audio-probe"',PLAYER_CATALOG_CONFIG_JSON:'null',STUN_URLS_JSON:'[]',WEBRTC_INTERVAL_MS:'60000',PAGE_TITLE:'Isolated audio probe',PLAYER_JS_URL:'/static/js/player.js',PLAYER_CSS_URL:'/static/css/player.css',MEDIA_BROWSER_JS_URL:'/static/js/media-browser.js',NETWORK_OBSERVATION_JS_URL:'/static/js/network-observation.js'};
+// This media fixture deliberately blocks service workers. The signed-in
+// browser test exercises worker registration through the HTTPS test stack.
+const values = {PUBLIC_SESSION_SCOPE:'audio-fixture', PUBLIC_SESSION_JS_URL:'/static/js/public-session.js',
+    DIRECT_JS_URL:'/static/js/direct.js', MEDIA_JSON:JSON.stringify(tracks),PLAYBACK_SESSION_ID:'"isolated-audio-probe"',PLAYER_CATALOG_CONFIG_JSON:'null',STUN_URLS_JSON:'[]',WEBRTC_INTERVAL_MS:'60000',PAGE_TITLE:'Isolated audio probe',PLAYER_JS_URL:'/static/js/player.js',PLAYER_CSS_URL:'/static/css/player.css',MEDIA_BROWSER_JS_URL:'/static/js/media-browser.js',NETWORK_OBSERVATION_JS_URL:'/static/js/network-observation.js'};
 for (const [key,value] of Object.entries(values)) html = html.replaceAll('{{'+key+'}}',value);
 html = html.replace('</body>','<script src="/static/js/player-directory-label.js"></script></body>');
 const requests = [];
@@ -109,7 +113,8 @@ function serveTrack(req, res, id) {
     if (disconnect && id === '08' && interrupted && Date.now() < outageUntil) {
         res.writeHead(503); res.end('temporary outage'); return;
     }
-    res.writeHead(start ? 206 : 200,{'Cache-Control':expiry ? 'private, max-age=3' : (warmSwitch || soak || long) ? 'private, max-age=300' : 'no-store','Content-Type':'audio/mpeg','ETag':`"fixture-${id}"`,'Content-Length':size-start,...(start ? {'Content-Range':`bytes ${start}-${size-1}/${size}`} : {})});
+    const grant = (warmSwitch || soak || long || expiry) && !start ? {'X-Media-Read-Ahead': expiry ? '3' : '300'} : {};
+    res.writeHead(start ? 206 : 200,{...grant, 'Cache-Control':'private, no-store','Content-Type':'audio/mpeg','ETag':`"fixture-${id}"`,'Content-Length':size-start,...(start ? {'Content-Range':`bytes ${start}-${size-1}/${size}`} : {})});
     if ((disconnect || stall) && id === '08' && !interrupted) {
         interrupted = true;
         outageUntil = Date.now() + (stall ? 30000 : 8000);
@@ -183,8 +188,14 @@ server.on('request', (req,res) => {
         }
         res.end(content);return;
     }
+    if (url.pathname === '/api/v1/karaoke/account/status') {
+        res.writeHead(200, {'Content-Type':'application/json', 'Cache-Control':'no-store'});
+        res.end(JSON.stringify({available:true, authenticated:true, scope:'audio-fixture'}));
+        return;
+    }
     if (url.pathname.startsWith('/api/')) {res.writeHead(200,{'Content-Type':'application/json'});res.end('{"entries":[]}');return;}
     if (direct) res.setHeader('Set-Cookie', 'fixture=master; Path=/; HttpOnly; SameSite=Strict');
+    else res.setHeader('Set-Cookie', 'karaoke_csrf=fixture; Path=/; SameSite=Strict');
     res.setHeader('Content-Type','text/html');res.end(html);
 });
 await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
@@ -199,6 +210,7 @@ try {
     // Capture text writes before startup. A later 'playing' event can clear a
     // notice in the same turn, before polling the visible DOM would see it.
     await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'serviceWorker', {value:undefined});
         window.playbackNotices = [];
         new MutationObserver(records => {
             for (const record of records) {
@@ -252,7 +264,27 @@ try {
         }, entries);
         await page.waitForFunction(() => previousList !== currentMediaList);
     }
-    if (seekEnd) {
+    if (visibility) {
+        let capture;
+        const hold = new Promise(resolve => { capture = resolve; });
+        await page.route('**/api/v1/karaoke/account/status', capture, {times:1});
+        const before = await page.evaluate(() => {
+            for (const value of [true, false]) {
+                Object.defineProperty(document, 'hidden', {value, configurable:true});
+                document.dispatchEvent(new Event('visibilitychange'));
+            }
+            return art.video.currentTime;
+        });
+        const check = await hold;
+        await page.waitForFunction(time => art.video.currentTime > time + 0.3, before, {timeout:3000});
+        assert(await page.evaluate(() => document.documentElement.hidden && !art.video.paused
+            && art.video.currentSrc === initialSource && !window.FrontierPublicSession.canReuse()));
+        await check.continue();
+        await page.waitForFunction(() => !document.documentElement.hidden && window.FrontierPublicSession.canReuse());
+        assert(await page.evaluate(() => !art.video.paused && art.video === initialVideo));
+        assert.deepEqual(errors, []);
+        console.log(JSON.stringify({visibility, requests, notices:await checkNotices()}));
+    } else if (seekEnd) {
         await page.evaluate(() => {
             art.pause();
             art.currentTime = 130;

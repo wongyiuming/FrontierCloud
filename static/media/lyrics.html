@@ -2,9 +2,11 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
+    <meta name="public-session-scope" content="{{PUBLIC_SESSION_SCOPE}}">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>歌词</title>
     <link rel="stylesheet" href="{{LYRICS_CSS_URL}}">
+    <link rel="stylesheet" href="/static/css/music-resume.css">
 </head>
 <body>
     <main id="lyricsBoard" class="lyrics-board" data-line-count="{{LINE_COUNT}}">
@@ -12,6 +14,10 @@
         <section id="lyricsColumn1" class="lyrics-column"></section>
         <section id="lyricsColumn2" class="lyrics-column"></section>
     </main>
+    <script src="{{DIRECT_JS_URL}}"></script>
+    <script src="{{PUBLIC_SESSION_JS_URL}}"></script>
+    <script src="/static/js/music-progress.js"></script>
+    <script src="/static/js/music-resume.js"></script>
     <script>const lyricLines = {{LYRICS_JSON}};</script>
     <script src="{{LYRICS_JS_URL}}"></script>
 </body>

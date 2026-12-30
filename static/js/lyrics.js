@@ -2,6 +2,7 @@ const lyricPalette = ['#aebfca', '#b9c4a6', '#c5b49f', '#b8adc4', '#9fbeb9', '#c
 
 function renderLyrics() {
     const board = document.getElementById('lyricsBoard');
+    if (!board) return;
     board.dataset.lineCount = String(lyricLines.length);
     const columns = [0, 1, 2].map(index => document.getElementById(`lyricsColumn${index}`));
     columns.forEach(column => { column.innerHTML = ''; });

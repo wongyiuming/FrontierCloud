@@ -1,8 +1,7 @@
 (() => {
     'use strict';
 
-    const CACHE_PREFIX = 'frontier:plain:catalog:v1:';
-    const MAX_CACHE_BYTES = 256 * 1024;
+    const catalog = new Map();
     const HIDDEN_REVEAL_CLICK_LIMIT = 15;
     const HIDDEN_REVEAL_WINDOW_MS = 60 * 1000;
     const artworkJobs = new WeakMap();
@@ -20,7 +19,7 @@
         entry.promise = (async () => {
             for (let attempt = 0; attempt < 2; attempt++) {
                 controller.signal.throwIfAborted();
-                const response = await fetch(url, {credentials: 'same-origin', cache: 'no-store', signal: controller.signal});
+                const response = await (window.FrontierPublicSession || globalThis).fetch(url, {credentials: 'same-origin', cache: 'no-store', signal: controller.signal});
                 if (response.ok) return response.json();
                 if (response.status === 401 || response.status === 403) artworkCache.clear();
                 const retry = response.status === 503 ? response.headers?.get('Retry-After') : null;
@@ -99,34 +98,27 @@
     window.addEventListener('scroll', hydrateVisibleArtwork, {passive: true});
     window.addEventListener('pagehide', event => { if (!event.persisted) artworkCache.clear(); });
 
+    // A scoped document owns all metadata and preloaded objects. Never
+    // restore business results from an earlier session or navigation.
     function cacheRead(key) {
-        if (!key) return null;
-        try {
-            const raw = sessionStorage.getItem(CACHE_PREFIX + key);
-            if (!raw || raw.length > MAX_CACHE_BYTES) return null;
-            const value = JSON.parse(raw);
-            return Array.isArray(value?.entries) ? value : null;
-        } catch (_) {
-            return null;
-        }
+        return catalog.get(key) || null;
     }
 
     function cacheWrite(key, value) {
-        if (!key || !Array.isArray(value?.entries)) return;
-        try {
-            const raw = JSON.stringify(value);
-            if (raw.length <= MAX_CACHE_BYTES) sessionStorage.setItem(CACHE_PREFIX + key, raw);
-        } catch (_) {
-            // Storage can be unavailable in privacy modes; network rendering still works.
-        }
+        if (key && Array.isArray(value?.entries)) catalog.set(key, value);
     }
+
+    window.addEventListener('public-session-ended', () => {
+        catalog.clear();
+        artworkCache.clear();
+    });
 
     async function fetchCatalog(url, key, render) {
         if (!url) return;
-        const response = await fetch(url, {
+        const response = await (window.FrontierPublicSession || globalThis).fetch(url, {
             credentials: 'same-origin',
             headers: {'Accept': 'application/json'},
-            cache: 'no-cache',
+            cache: 'no-store',
         });
         if (!response.ok) throw new Error(`目录数据加载失败：${response.status}`);
         const value = await response.json();
@@ -204,19 +196,6 @@
         window.FrontierDirectoryGlobe?.refresh();
     }
 
-    function idle(callback) {
-        if ('requestIdleCallback' in window) {
-            window.requestIdleCallback(callback, {timeout: 1200});
-        } else {
-            setTimeout(callback, 250);
-        }
-    }
-
-    function prefetchUrl(url, key = '') {
-        if (!url) return;
-        void fetchCatalog(url, key, null).catch(() => {});
-    }
-
     window.FrontierCatalogCache = {
         read: cacheRead,
         write: cacheWrite,
@@ -224,7 +203,7 @@
     };
 
     function hiddenRevealStorageKey(mediaType) {
-        return `frontier:hidden-reveal:${mediaType}`;
+        return `frontier:hidden-reveal:${mediaType}:${window.FrontierPublicSession.scope}`;
     }
 
     function includeHiddenRequested(url = new URL(window.location.href)) {
@@ -278,27 +257,6 @@
         });
     }
 
-    function bindPrefetch() {
-        const links = Array.from(document.querySelectorAll('[data-catalog-prefetch]'));
-        for (const link of links) {
-            let started = false;
-            const run = () => {
-                if (started) return;
-                started = true;
-                prefetchUrl(link.dataset.catalogPrefetch, link.dataset.catalogCacheKey || '');
-            };
-            link.addEventListener('pointerenter', run, {once: true, passive: true});
-            link.addEventListener('touchstart', run, {once: true, passive: true});
-            link.addEventListener('focus', run, {once: true, passive: true});
-            idle(run);
-        }
-        idle(() => {
-            for (const url of window.frontierCloudPrefetchAssets || []) {
-                fetch(url, {credentials: 'same-origin', cache: 'force-cache'}).catch(() => {});
-            }
-        });
-    }
-
     function startCatalogPage() {
         const config = window.frontierCloudCatalogConfig;
         if (!config) return;
@@ -338,13 +296,14 @@
         if (!syncHiddenRevealState()) return;
         startCatalogPage();
         bindHiddenRevealGesture();
-        bindPrefetch();
     }
 
     // Category templates load this script after their complete catalog DOM.
     // Render immediately: an unrelated later script must not hold the directory
     // behind DOMContentLoaded while its download is stalled on a weak network.
-    if (document.readyState !== 'loading' || document.getElementById('categoryGrid')) {
+    if (window.FrontierMusicResume && document.getElementById('categoryGrid')) {
+        window.FrontierMusicResume.target.then(allowed => { if (allowed) startBrowserPage(); });
+    } else if (document.readyState !== 'loading' || document.getElementById('categoryGrid')) {
         startBrowserPage();
     } else {
         window.addEventListener('DOMContentLoaded', startBrowserPage, {once: true});

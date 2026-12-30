@@ -7,11 +7,12 @@ function fixture(parent, current = 'https://media.test/api/v1/media/music/catego
     const body = {parentElement: null}, root = {clientWidth: 400};
     const target = {parentElement: body, closest: () => null};
     const location = {href: current, origin: new URL(current).origin, assign: href => assigned.push(href)};
+    const link = parent ? {href:new URL(parent, current).href, isConnected:true} : null;
     const scope = {URL, location, innerWidth: 400, Date,
         history: {back() { throw Error('browser history must not be used'); }},
         sessionStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
         getComputedStyle: node => ({overflowX: node.overflowX || 'visible'}),
-        document: {body, documentElement: root, querySelector: () => parent ? {href: new URL(parent, current).href} : null,
+        document: {body, documentElement: root, querySelector: () => link,
             addEventListener: (name, callback) => handlers.set(name, callback)},
         window: {addEventListener: (name, callback) => handlers.set(name, callback)}};
     vm.runInNewContext(fs.readFileSync('static/js/business-navigation.js', 'utf8'), scope);
@@ -26,13 +27,26 @@ function fixture(parent, current = 'https://media.test/api/v1/media/music/catego
         fire('touchmove', {touches: [{identifier: 1, clientX: end, clientY: 100 + dy}], timeStamp: 1100});
         return fire('touchend', {changedTouches: [{identifier: 1, clientX: end, clientY: 100 + dy}], timeStamp: 1200});
     };
-    return {assigned, fire, swipe, target, body, storage};
+    return {assigned, fire, swipe, target, body, storage, link};
 }
 for (const parent of ['/api/v1/media', '/api/v1/media/music', '/api/v1/media/music/category?path=music%2Fa&include_hidden=true']) {
     const test = fixture(parent);
     assert.equal(test.swipe().defaultPrevented, true);
     assert.deepEqual(test.assigned, ['https://media.test' + parent]);
 }
+const detached = fixture('/api/v1/media/video');
+detached.link.isConnected = false;
+assert.equal(detached.swipe().defaultPrevented, undefined, 'detached listeners cannot consume new player gestures');
+assert.equal(detached.fire('wheel', {deltaX:150, deltaY:0}).defaultPrevented, undefined);
+assert.deepEqual(detached.assigned, []);
+const reused = fixture('/api/v1/media/music/category?path=music%2Fold');
+reused.link.href = 'https://media.test/api/v1/media/music/category?path=music%2Fnew';
+reused.swipe();
+assert.deepEqual(reused.assigned, [reused.link.href], 'same-document resume follows the current queue parent');
+const replaced = fixture('/api/v1/media/music');
+replaced.link.href = 'https://other.test/api/v1/media/music';
+assert.equal(replaced.swipe().defaultPrevented, undefined);
+assert.deepEqual(replaced.assigned, []);
 for (const [x, end, dy] of [[200, 80, 0], [390, 375, 0], [390, 280, 130], [390, 399, 0]]) {
     const test = fixture('/api/v1/media/music'); test.swipe(x, end, dy);
     assert.equal(test.assigned.length, 0, 'interior paging, vertical scroll and short/reverse gestures are retained');

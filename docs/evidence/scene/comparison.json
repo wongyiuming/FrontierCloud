@@ -1,0 +1,50 @@
+{
+  "christmas": {
+    "theme": "christmas",
+    "type": "frame",
+    "width": 3840,
+    "height": 2160,
+    "triangles": 123731,
+    "memory": 22544384,
+    "frames": 1,
+    "average": 0,
+    "sha256": "baeeb38d3c4e4ace6b2da1c7ccab9e8a5eea5dbb1516b8721ddb7635908ac7d0",
+    "recording": {
+      "width": 1280,
+      "height": 720,
+      "durationMs": 180123.39999961853,
+      "frames": 5374,
+      "wrapped": true,
+      "bytes": 37327383,
+      "format": "video/webm;codecs=vp8",
+      "sha256": "c377e1e40edfab4b733e7520f8e51eeba5acb91f43c3f23564ea52b07f0c2257"
+    },
+    "packaged_sha256": "4aef069c9bbda3371e3130fd30642f86a24f598096edb1aec4611ebff622633c",
+    "mean_channel_error": 0.424,
+    "p95_channel_error": 2
+  },
+  "spring": {
+    "theme": "spring",
+    "type": "frame",
+    "width": 3840,
+    "height": 2160,
+    "triangles": 456656,
+    "memory": 42139648,
+    "frames": 1,
+    "average": 0,
+    "sha256": "91eeaca5404195885d859961594e6f461fde7938d4917d26ee127a8ba0aca847",
+    "recording": {
+      "width": 1280,
+      "height": 720,
+      "durationMs": 180320.69999980927,
+      "frames": 5430,
+      "wrapped": true,
+      "bytes": 37370755,
+      "format": "video/webm;codecs=vp8",
+      "sha256": "f2c32fa86b3782757197ce2d5f6474ab950ee661d85486b7ed29d298c4ac5829"
+    },
+    "packaged_sha256": "0c3dd659ff113c2863c31f0736f0fe75892e93ee448673e51335b3641c7645b0",
+    "mean_channel_error": 0.6348,
+    "p95_channel_error": 3
+  }
+}

@@ -2,14 +2,16 @@
 package migrations
 
 import (
+	"crypto/sha256"
 	"embed"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
-const Generation = 16
+const Generation = 19
 
-//go:embed sqlite/0016-schema.json
+//go:embed sqlite/0019-schema.json
 var assets embed.FS
 
 func Statements(backend string) ([]string, error) {
@@ -31,4 +33,30 @@ func Statements(backend string) ([]string, error) {
 		return nil, fmt.Errorf("shared schema generation mismatch")
 	}
 	return document.Statements, nil
+}
+
+// SQLiteSnapshot verifies stopped copies of the append-only schema.
+// Pin the LF-joined historical statements independently
+// so a future change to the current snapshot cannot redefine an older layout.
+func SQLiteSnapshot(generation int) ([]string, error) {
+	statements, err := Statements("sqlite")
+	if err != nil || generation == Generation {
+		return statements, err
+	}
+	var size int
+	var digest string
+	switch generation {
+	case 16:
+		size, digest = 81, "1c9d93e070b0751568a5c884723fc53f353fced98cf1454231b40b69c9da7afc"
+	case 17:
+		size, digest = 82, "94433af37ea131127afc15ad5b53fd0a9fdb0c70c3cb1fa73a9ee103cd017389"
+	case 18:
+		size, digest = 83, "42b86264436f2e67e854fadef0e53e7864d6765c28dff25596e109f0ddad42d7"
+	default:
+		return nil, fmt.Errorf("unsupported Plain schema generation %d", generation)
+	}
+	if len(statements) < size || fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(statements[:size], "\n")))) != digest {
+		return nil, fmt.Errorf("Plain generation %d snapshot mismatch", generation)
+	}
+	return statements[:size], nil
 }

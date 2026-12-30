@@ -126,7 +126,7 @@ func TestTLSHeaderBoundaryAndNoStore(t *testing.T) {
 		}
 		return nil
 	}
-	req := incoming("POST", "/api/v1/karaoke/account/login?q=one", strings.NewReader(`{}`))
+	req := incoming("POST", "/api/v1/karaoke/account/verify?q=one", strings.NewReader(`{}`))
 	req.RemoteAddr = "192.0.2.9:1234"
 	req.Header.Set("Origin", "https://entry.example")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -217,7 +217,7 @@ func TestUntrustedTLSRedirectAndBadInputsFailClosed(t *testing.T) {
 		t.Errorf("oversized request: %d", w.Code)
 	}
 	req = incoming("POST", "/api/v1/karaoke/account/login", strings.NewReader(`{}`))
-	req.Header.Set("Cookie", "__Host-karaoke_session=a; __Host-karaoke_session=b")
+	req.Header.Set("Cookie", "__Host-karaoke_flow=a; __Host-karaoke_flow=b")
 	w = newRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != 400 {

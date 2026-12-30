@@ -16,7 +16,13 @@ class KaraokeUiContractTests(unittest.TestCase):
                     fields.append(field)
 
         PasswordInputs().feed((ROOT / "static/media/karaoke.html").read_text(encoding="utf-8"))
-        self.assertTrue(fields)
+        self.assertEqual(fields, [], "Karaoke must delegate credential entry to the public portal")
+        template = (ROOT / "static/media/portal.html").read_text(encoding="utf-8")
+        PasswordInputs().feed(template)
+        portal = (ROOT / "static/js/portal.js").read_text(encoding="utf-8")
+        self.assertIn("'password', 'current-password'", portal)
+        self.assertIn("'password', 'new-password'", portal)
+        self.assertNotRegex(portal, r"input\.defaultValue\s*=")
         for field in fields:
             self.assertFalse(field.get("value"))
             self.assertIn(field.get("placeholder", ""), {"", "密码", "当前密码", "新密码", "确认密码"})

@@ -3,6 +3,8 @@ from pathlib import Path
 import stat
 from urllib.parse import urlencode
 
+from media_browser_helpers import wait_for_target
+
 LONG_TEXT = '这句歌词超过屏幕宽度需要自动换行而不能截掉文字顶部和底部' * 3
 
 
@@ -97,7 +99,9 @@ def check_native_scroll_evidence(value, inputs):
     assert len(inputs) == 2 and {row['mechanism'] for row in inputs} == {'wheel', 'touch'}
     for row in inputs:
         start, end = row['start'], row['end']
-        assert all(type(v['native_input_count']) is int and v['native_input_count'] > 0 for v in (start, end))
+        assert all(type(v['native_input_count']) is int and v['native_input_count'] > 0 for v in (start, end)), (
+            row['mechanism'], [(v['native_input_count'], v.get('scrollTop'), v.get('height'), v['glyphTop'], v['glyphBottom'])
+                               for v in (start, end)])
         assert start['fontSize'] == end['fontSize'] == value['after']
         assert start['textLength'] == end['textLength'] == value['textLength']
         assert start['glyphTop'] >= start['top']-1 and start['glyphTop'] < start['bottom']-1
@@ -112,6 +116,9 @@ def verify_lyric_access(page, selector, preserve_playback=False):
         return {'geometry': value, 'viewport': viewport, 'all_glyphs_visible': True}
     before = page.evaluate('()=>({index:currentIndex,time:art.currentTime,paused:art.video.paused})') if preserve_playback else None
     inputs = []
+    # A resize can leave the last line visible. Start at the first line so
+    # reaching each recorded edge requires genuine wheel or touch input.
+    native_lyric_scroll(page, selector, 'start', 'wheel')
     for mechanism in ('wheel', 'touch'):
         end = native_lyric_scroll(page, selector, 'end', mechanism)
         start = native_lyric_scroll(page, selector, 'start', mechanism)
@@ -186,15 +193,16 @@ def verify_lyric_gestures(page):
             'horizontal_delta_seconds': page.evaluate('()=>art.currentTime')-before}
 
 
-def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record):
+def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record, cookies):
     if base != 'https://business.fixture.test' or not __debug__:
         raise ValueError('Private TLS fixture and Python assertions required')
-    context = browser.new_context(service_workers='block', viewport={'width': 390, 'height': 844}, has_touch=True)
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True)
+    context.add_cookies(cookies)
     page = context.new_page()
     geometry = []
     try:
         page.goto(base + '/api/v1/media/music/category?' + urlencode({'path': folder}), wait_until='domcontentloaded')
-        page.wait_for_function('() => typeof art!=="undefined" && art && typeof FrontierLyricsUI!=="undefined"', timeout=45000)
+        wait_for_target(page, '() => typeof art!=="undefined" && art && typeof FrontierLyricsUI!=="undefined"', timeout=45000)
         page.wait_for_function('() => art.currentTime>.1 && !art.video.seeking && art.video.readyState>=2 && inlineLyricsRequest===null', timeout=30000)
         page.evaluate('()=>art.pause()')
         page.wait_for_function('() => art.video.paused')
@@ -217,7 +225,17 @@ def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record):
             assert animation['height'] > 0 and animation['transform'] == f"translateY(-{animation['height']}px)" and animation['rows'] == 8
             page.wait_for_function('() => (document.getElementById("inlineLyricsTrack").children.length===7)')
             page.evaluate('''text=>{activeLyricEntries[3].text=text;renderLyricWindow(3);}''', LONG_TEXT)
-            page.evaluate('()=>{openFullscreenLyrics();renderFullscreenLyrics();sizeFullscreenLyrics();}')
+            # Use the same single render as the user. Its scheduled layout can
+            # still reposition the column before the first native gesture.
+            page.evaluate('''async () => {
+                openFullscreenLyrics();
+                const row = document.querySelector('.fullscreen-lyric-line[data-lyric-index="3"]');
+                const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+                await document.fonts.ready;
+                await frame();
+                await Promise.all(row.getAnimations().map(animation => animation.finished));
+                await frame();
+            }''')
             full = verify_lyric_access(page, '.fullscreen-lyric-line[data-lyric-index="3"]')
             assert page.locator('.fullscreen-lyrics-column').count() == 3
             page.screenshot(path=str(Path(record['output']) / f'lyrics-{width}.png'))
@@ -231,11 +249,12 @@ def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record):
         record['shared_lyrics_verified'] = True
     finally:
         context.close()
-    context = browser.new_context(service_workers='block', viewport={'width': 1360, 'height': 900})
+    context = browser.new_context(viewport={'width': 1360, 'height': 900})
+    context.add_cookies(cookies)
     context.add_init_script('''window.nativeKaraoke={context200:false,account200:false,accountStatus:0,prematureEnable:false,microphoneCalls:0};
         const savedFetch=window.fetch.bind(window);window.fetch=(...args)=>{const result=savedFetch(...args);result.then(response=>{
             const path=new URL(response.url).pathname;if(path==='/api/v1/karaoke/context')nativeKaraoke.context200=response.status===200;
-            if(path==='/api/v1/karaoke/account/status'){nativeKaraoke.account200=response.status===200;
+            if(path==='/api/v1/karaoke/account/profile'){nativeKaraoke.account200=response.status===200;
                 nativeKaraoke.accountStatus=response.status;}},()=>{});return result;};
         const media=navigator.mediaDevices;if(media?.getUserMedia){const original=media.getUserMedia.bind(media);
             media.getUserMedia=(...args)=>{nativeKaraoke.microphoneCalls++;return original(...args);};}
@@ -245,7 +264,9 @@ def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record):
     page = context.new_page()
     try:
         page.goto(base + '/karaoke/?' + urlencode({'media': karaoke_id}), wait_until='domcontentloaded')
-        page.wait_for_function('() => (typeof state!=="undefined" && state.ready && nativeKaraoke.account200 && !document.getElementById("record").disabled && state.lyrics.length)', timeout=30000)
+        wait_for_target(page, """() => typeof state!=="undefined" && state.ready &&
+            document.querySelector("#lyrics.frontier-karaoke-lyrics") && nativeKaraoke.account200 &&
+            !document.getElementById("record").disabled && state.lyrics.length""", timeout=30000)
         actual = page.evaluate('({...nativeKaraoke,ready:state.ready,shared:!!window.FrontierLyricsUI,rows:document.querySelector("#lyrics").children.length,phase:state.phase})')
         assert actual['context200'] and actual['account200'] and not actual['prematureEnable'] and actual['microphoneCalls'] == 0
         assert actual['ready'] and actual['shared'] and actual['rows'] == 7 and actual['phase'] == 'idle'
@@ -258,26 +279,29 @@ def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record):
         page.screenshot(path=str(Path(record['output']) / 'karaoke-ready.png'))
         def account_failure(route):
             route.fulfill(status=503, content_type='application/json', body='{"detail":"Account unavailable in fault injection"}')
-        context.route('**/api/v1/karaoke/account/status', account_failure)
-        guest = context.new_page()
-        guest.goto(base + '/karaoke/?' + urlencode({'media': karaoke_id}), wait_until='domcontentloaded')
-        guest.wait_for_function('() => (typeof state!=="undefined" && state.ready && nativeKaraoke.accountStatus===503 && !elements.record.disabled)', timeout=30000)
-        guest_state = guest.evaluate('''({...nativeKaraoke,ready:state.ready,disabled:elements.record.disabled,
-            guest:state.account===null,uploadDisabled:elements.upload.disabled})''')
-        assert guest_state['context200'] and not guest_state['account200'] and not guest_state['prematureEnable']
-        assert guest_state['ready'] and not guest_state['disabled'] and guest_state['guest'] and guest_state['uploadDisabled']
-        assert guest_state['microphoneCalls'] == 0
-        guest.close()
-        context.unroute('**/api/v1/karaoke/account/status', account_failure)
+        context.route('**/api/v1/karaoke/account/profile', account_failure)
+        # The public session remains valid. Only the optional recording
+        # profile fails, so local capture stays usable and upload is disabled.
+        assert context.request.get(base + '/api/v1/karaoke/account/status').json()['authenticated']
+        degraded = context.new_page()
+        degraded.goto(base + '/karaoke/?' + urlencode({'media': karaoke_id}), wait_until='domcontentloaded')
+        wait_for_target(degraded, '() => (typeof state!=="undefined" && state.ready && nativeKaraoke.accountStatus===503 && !elements.record.disabled)', timeout=30000)
+        fallback = degraded.evaluate('''({...nativeKaraoke,ready:state.ready,disabled:elements.record.disabled,
+            profileUnavailable:state.account===null,uploadDisabled:elements.upload.disabled})''')
+        assert fallback['context200'] and not fallback['account200'] and not fallback['prematureEnable']
+        assert fallback['ready'] and not fallback['disabled'] and fallback['profileUnavailable'] and fallback['uploadDisabled']
+        assert fallback['microphoneCalls'] == 0
+        degraded.close()
+        context.unroute('**/api/v1/karaoke/account/profile', account_failure)
         failed = context.new_page()
         failed.goto(base + '/karaoke/', wait_until='domcontentloaded')
-        failed.wait_for_function('() => (typeof state!=="undefined" && document.getElementById("status").textContent.includes("初始化失败"))', timeout=30000)
+        wait_for_target(failed, '() => (typeof state!=="undefined" && document.getElementById("status").textContent.includes("初始化失败"))', timeout=30000)
         refused = failed.evaluate('''async()=>{await startRecording();return {ready:state.ready,disabled:elements.record.disabled,
             phase:state.phase,microphoneCalls:nativeKaraoke.microphoneCalls};}''')
         assert refused == {'ready': False, 'disabled': True, 'phase': 'idle', 'microphoneCalls': 0}
         failed.close()
         record['karaoke'] = {'valid': actual, 'invalid_media_refused': refused, 'lyrics': karaoke_geometry,
-                             'guest_account_503': guest_state, 'account_fault_injection': True,
+                             'profile_503': fallback, 'account_fault_injection': True,
                              'microphone_or_recording_tested': False, 'response_observation_only': True}
         record['karaoke_readiness_verified'] = True
     finally:
