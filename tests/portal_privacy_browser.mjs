@@ -152,6 +152,58 @@ try {
     await current.fulfill({json:member});
     await page.waitForSelector('dd');
 
+    for (const action of ['修改密码', '更换验证器', '重新生成恢复码', '注销账号']) {
+        await click(action);
+        assert.ok(await page.locator('#code').isVisible());
+        await click('取消');
+    }
+    user.factor_status = 'password';
+    await page.context().addCookies([{url:origin, name:'__Host-karaoke_csrf', value:'session', secure:true}]);
+    await page.reload();
+    await page.getByText('未绑定（可选）', {exact:true}).waitFor();
+    assert.equal(await page.getByRole('button', {name:/重新生成恢复码|更换验证器/}).count(), 0);
+    for (const [action, submit, path] of [['修改密码', '确认修改密码', '/password'], ['注销账号', '确认注销并删除全部录音', '']]) {
+        await click(action);
+        await page.fill('#current_password', 'incorrect');
+        assert.equal(await page.locator('#code').count(), 0);
+        if (path) {
+            await page.fill('#new_password', 'New-Fixture1');
+            await page.fill('#confirm_password', 'New-Fixture1');
+        }
+        const attempt = pause(account + path);
+        await click(submit);
+        const denied = await attempt;
+        assert.equal(denied.request().method(), path ? 'POST' : 'DELETE');
+        assert.equal(denied.request().headers()['x-karaoke-csrf'], 'session');
+        assert.ok(!Object.hasOwn(denied.request().postDataJSON(), 'code'));
+        await denied.fulfill({status:400, json:{detail:'当前密码不正确'}});
+        await page.locator('.notice[role=alert]').waitFor();
+        assert.equal(await page.inputValue('#current_password'), '');
+        await click('取消');
+    }
+    await click('启用两步验证');
+    await page.fill('#current_password', 'fixture');
+    const enrolling = pause(account + '/rebind');
+    await click('确认启用两步验证');
+    const setup = await enrolling;
+    assert.equal(setup.request().headers()['x-karaoke-csrf'], 'session');
+    assert.deepEqual(Object.keys(setup.request().postDataJSON()), ['current_password']);
+    await setup.fulfill({json:{step:'rebind', csrf:'proof', secret:'fixture',
+        qr:'data:image/png;base64,', expires_at:new Date(Date.now() + 60000).toISOString()}});
+    await page.fill('#code', '000000');
+    const enrollingProof = pause(account + '/verify');
+    await click('确认绑定');
+    const proof = await enrollingProof;
+    assert.equal(proof.request().headers()['x-karaoke-csrf'], 'proof');
+    assert.deepEqual(Object.keys(proof.request().postDataJSON()), ['code']);
+    user.factor_status = 'bound';
+    identity = visitor;
+    await proof.fulfill({json:{step:'login', recovery_codes:['fixture-only']}});
+    await page.waitForSelector('.codes');
+    await click('我已保存，继续');
+    await page.waitForSelector('#username');
+    assert.ok(!(await page.content()).includes('fixture-only'));
+
     await page.goto(origin + '/admin');
     await page.click('#usersPanel .module-heading');
     await click('协助重绑');
@@ -168,5 +220,5 @@ try {
     assert.ok(!(await page.content()).includes('fixture-grant'));
     assert.ok((await page.locator('#userOperationTitle').innerText()).includes('强制下线'));
     assert.deepEqual(errors, []);
-    console.log('Expired flow, recovery codes, hidden profile, stale proof and abandoned grant passed');
+    console.log('Expired flow, hidden profile, password-only enrollment, recovery codes and abandoned grant passed');
 } finally { await browser.close(); }

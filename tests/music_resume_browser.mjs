@@ -143,8 +143,14 @@ async function fixture(scope = '', viewport = {width:1280, height:800},
             headers:{...headers, 'Content-Security-Policy':csp}});
         state.paths.push(path);
         if (path === home || path === home + '/') return page(render('index', ''));
-        if (path === '/account') return route.fulfill({contentType:'text/html; charset=utf-8', body:portalPage(),
+        if (path === '/account' || (path === '/auth' && state.passwordOnly)) return route.fulfill({contentType:'text/html; charset=utf-8', body:portalPage(),
             headers:{...headers, 'Content-Security-Policy':portalCSP, 'Referrer-Policy':'no-referrer'}});
+        if (path === account + '/flow' && state.passwordOnly) return json({step:'login', csrf:'temporary'});
+        if (path === account + '/login' && state.passwordOnly) {
+            assert.equal(request.headers()['x-karaoke-csrf'], 'temporary');
+            await state.identity('password');
+            return json({step:'complete', scope:state.scope});
+        }
         if (path === home + '/festival-renderer') {
             return json({trusted:true, enabled:false, revision:3, preparing:false, assets_ready:false, version:''});
         }
@@ -250,6 +256,24 @@ async function privacyAndVisits() {
     await button(reopened, '前往首页').click();
     await dialog(reopened).waitFor({state:'hidden'});
     assert.equal(reopened.url(), origin + home);
+    site.noPlayback();
+    await site.context.close();
+}
+
+async function passwordLogin() {
+    const site = await fixture();
+    site.passwordOnly = true;
+    const page = await site.context.newPage();
+    await page.goto(origin + '/auth');
+    await page.fill('#username', '演示用户');
+    await page.fill('#password', 'fixture');
+    // The completed login must supersede the previous visit's recovery guard.
+    await page.evaluate(() => window.FrontierMusicProgress.login('password', true));
+    await button(page, '登录').click();
+    await page.waitForURL(origin + home);
+    await opened(page);
+    assert.equal(site.paths.filter(path => path === account + '/login').length, 1);
+    assert.ok(!site.paths.includes(account + '/verify'));
     site.noPlayback();
     await site.context.close();
 }
@@ -478,6 +502,7 @@ try {
     console.log('Music resume browser', browser.version());
     await strictAccountResume();
     await privacyAndVisits();
+    await passwordLogin();
     await codesAndConcurrentTabs();
     await noStaleChoice();
     await directEntry();

@@ -13,13 +13,13 @@
     const titles = {
         login: '登录', register: '创建账号', recover: '找回账号', verify: '两步验证',
         bind: '绑定验证器', rebind: '绑定新验证器', reset: '设置新密码', codes: '保存恢复码',
-        account: '个人中心', password: '修改密码', replace: '更换验证器', renew: '重新生成恢复码',
+        account: '个人中心', password: '修改密码', enable: '启用两步验证', replace: '更换验证器', renew: '重新生成恢复码',
         delete: '注销账号', logout: '退出登录', all: '全部设备下线', retry: '暂时无法连接',
         deleting: '注销申请已受理', deleted: '账号已注销', uncertain: '注销结果待确认',
     };
     const dateText = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('zh-CN', {hour12: false}) : '未知';
     const bytes = value => Number.isFinite(value) ? (value / (1024 * 1024)).toFixed(1) + ' MiB' : '未知';
-    const factorText = {bound: '已绑定', unbound: '未绑定', recovering: '正在恢复'};
+    const factorText = {bound: '已绑定', password: '未绑定（可选）', unbound: '未绑定', recovering: '正在恢复'};
     const changeEvent = 'fc:public:changed';
     let active = new AbortController();
     let busy = false;
@@ -348,7 +348,7 @@
     }
     function credentials(type, message = '') {
         const register = type === 'register';
-        show(type, register ? '注册后请登录，并绑定验证器。' : undefined, paths[type]);
+        show(type, register ? '若站点要求两步验证，首次登录时需绑定验证器。' : undefined, paths[type]);
         startForm();
         username(register);
         if (register) {
@@ -366,7 +366,7 @@
         notice(message);
     }
     function recovery(mode = 'lost') {
-        show('recover', '恢复完成后，需使用新凭证重新登录。', paths.recover);
+        show('recover', '仅已绑定验证器的账号可自助找回。恢复后请重新登录。', paths.recover);
         startForm();
         const group = node('label', '恢复方式');
         const choice = node('select');
@@ -469,15 +469,21 @@
         ]) details.append(node('dt', name), node('dd', value));
         const regular = node('div', undefined, 'actions');
         regular.append(button('返回原页面', () => location.assign(target), 'primary'));
-        for (const key of ['password', 'replace', 'renew', 'logout']) regular.append(button(titles[key], () => security(key)));
+        const passwordOnly = user.factor_status === 'password';
+        const action = (key, style) => button(titles[key], () => security(key, passwordOnly), style);
+        const factors = passwordOnly ? [action('enable')] : [action('replace'), action('renew')];
+        regular.append(action('password'), ...factors, action('logout'));
         const risks = node('div', undefined, 'actions separate');
-        risks.append(node('h2', '设备与账号管理'), button(titles.all, () => security('all')), button(titles.delete, () => security('delete'), 'danger'));
-        panel.append(details, regular, risks);
+        risks.append(node('h2', '设备与账号管理'), action('all'), action('delete', 'danger'));
+        panel.append(details);
+        if (passwordOnly) panel.append(node('p', '未启用两步验证，忘记密码后无法自助找回账号。'));
+        panel.append(regular, risks);
         if (!suspended && !document.hidden) music?.account(scope);
     }
-    function security(key) {
+    function security(key, passwordOnly) {
         const hints = {
             password: '验证通过后，你需要在所有设备重新登录。',
+            enable: '请先确认当前密码。绑定后，每次登录都需要验证器动态码，不能改回仅用密码登录。',
             replace: '请先用当前验证器确认身份。确认新验证器之前，旧验证器依然有效。',
             renew: '继续后旧恢复码将全部失效。请妥善保存新恢复码。',
             delete: '注销后无法继续访问音乐、视频或卡拉 OK。个人录音将被删除，录音配额将被收回。此操作不可撤销。',
@@ -489,7 +495,7 @@
         if (!['logout', 'all'].includes(key)) {
             password('current_password');
             if (key === 'password') newPasswords();
-            otp();
+            if (!passwordOnly) otp();
         }
         primary(key === 'delete' ? '确认注销并删除全部录音' : '确认' + titles[key], key === 'delete');
         controls(button('取消', () => start('account'), 'quiet'));
@@ -538,10 +544,10 @@
             if (!challenge) return notice('请先获取验证码。', true);
             data.challenge = challenge;
         }
-        const signedIn = ['replace', 'renew', 'password', 'logout', 'all', 'delete'].includes(step);
+        const signedIn = ['enable', 'replace', 'renew', 'password', 'logout', 'all', 'delete'].includes(step);
         const routes = {
             login: '/login', register: '/register', verify: '/verify', bind: '/verify', rebind: '/verify',
-            reset: '/reset', recover: '/recover', password: '/password', replace: '/rebind', renew: '/recovery-codes',
+            reset: '/reset', recover: '/recover', password: '/password', enable: '/rebind', replace: '/rebind', renew: '/recovery-codes',
             all: '/logout-all', logout: '/logout', delete: '',
         };
         busy = true;
@@ -559,10 +565,11 @@
             if (signal.aborted) return;
             switch (step) {
             case 'register':
-                return start('login', '注册成功，请登录并绑定验证器。');
-            case 'login': case 'recover': case 'replace':
+                return start('login', '注册成功，请登录。');
+            case 'recover': case 'enable': case 'replace':
                 return flow(result);
-            case 'verify': case 'bind': case 'rebind':
+            case 'login': case 'verify': case 'bind': case 'rebind':
+                if (step === 'login' && result.step !== 'complete') return flow(result);
                 if (result.step === 'complete' && result.scope) music?.login(result.scope, !!result.recovery_codes?.length);
                 broadcast();
                 scope = flowCSRF = sessionCSRF = '';

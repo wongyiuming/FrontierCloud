@@ -1713,6 +1713,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
         if (status.node_role === 'Master') {
+            installRegistrationPolicy();
             refreshStoragePool().catch(() => {});
             storagePoolTimer = setInterval(() => refreshStoragePool().catch(() => {}), 10000);
         }
@@ -1729,6 +1730,68 @@ document.addEventListener('DOMContentLoaded', async () => {
         showMediaTreeError(error);
     }
 }, {once: true});
+
+function installRegistrationPolicy() {
+    const panel = $('usersPanel');
+    if (!panel) return;
+    const endpoint = '/api/v1/media/admin/site/registration-policy';
+    const checkbox = $('registrationRequire2FA');
+    const save = $('registrationPolicySave');
+    const refresh = $('registrationPolicyRefresh');
+    const status = $('registrationPolicyStatus');
+    let policy;
+    $('registrationPolicy').hidden = false;
+    checkbox.indeterminate = true;
+
+    function updateSave() {
+        save.disabled = checkbox.disabled || policy.require_2fa === checkbox.checked;
+    }
+    async function sync(write) {
+        if (refresh.disabled || write && save.disabled) return;
+        const requested = checkbox.checked;
+        save.disabled = checkbox.disabled = refresh.disabled = true;
+        status.textContent = write ? '正在保存注册策略…' : '正在读取注册策略…';
+        let message = '';
+        if (write) {
+            try {
+                const result = await api(endpoint, {
+                    method: 'POST', headers: requestHeaders(), signal: AbortSignal.timeout(12000),
+                    body: JSON.stringify({require_2fa: requested, revision: policy.revision}),
+                });
+                if (result?.require_2fa !== requested || result.revision !== policy.revision + 1) throw new Error();
+                message = '注册策略已保存。';
+            } catch (error) {
+                message = error.status === 409 ? '其他管理员已修改策略，请核对后重新操作。' : '未确认保存结果，请核对当前策略。';
+            }
+        }
+        // Reconcile conflicts and uncertain writes without replaying the POST.
+        try {
+            const current = await api(endpoint, {cache: 'no-store', signal: AbortSignal.timeout(12000)});
+            if (typeof current.require_2fa !== 'boolean' || !Number.isSafeInteger(current.revision) || current.revision < 0) {
+                throw new Error('注册策略数据无效。');
+            }
+            policy = current;
+            checkbox.indeterminate = false;
+            checkbox.checked = current.require_2fa;
+            checkbox.disabled = false;
+            const mode = current.require_2fa ? '新用户必须绑定验证器' : '新用户可选择是否绑定验证器';
+            status.textContent = message + mode + ' · 修订 ' + current.revision;
+        } catch {
+            checkbox.indeterminate = true;
+            status.textContent = message + '无法读取当前策略，请刷新重试。';
+        } finally {
+            refresh.disabled = false;
+            updateSave();
+        }
+    }
+    checkbox.onchange = updateSave;
+    refresh.onclick = () => sync(false);
+    save.onclick = () => sync(true);
+    const onOpen = () => { if (panel.classList.contains('expanded')) void sync(false); };
+    panel.querySelector('.module-heading').addEventListener('click', onOpen);
+    onOpen();
+}
+
 // Keep public identity management on the existing administrator session.
 (() => {
     const panel = document.getElementById('usersPanel');
@@ -1736,13 +1799,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const $u = id => document.getElementById(id);
     const endpoint = '/api/v1/media/admin/users';
     const dialog = $u('userOperation');
-    const factors = {bound: '已绑定', unbound: '未绑定', recovering: '恢复中'};
+    const factors = {bound: '已绑定', unbound: '未绑定', password: '尚未绑定（可选）', recovering: '恢复中'};
     const states = {active: '正常', banned: '已封禁', deleting: '注销中'};
     const impact = {
         revoke: '立即撤销所有设备的登录状态及未完成的验证。',
         rebind: '强制所有设备退出，撤销未完成的验证。仅在核验账号归属和本人交付渠道后签发一次性重绑授权。',
         ban: '封禁后，该用户将无法访问音乐、视频和卡拉 OK，并退出全部设备。',
-        unban: '解除公共业务封禁。用户需重新完成两步验证。',
+        unban: '解除公共业务封禁。用户需重新登录。',
         unlock: '解除登录失败产生的临时锁定。已有封禁仍然有效。',
         delete: '停止所有公共访问并删除用户的录音，无法撤销。',
     };
@@ -1907,7 +1970,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         operations.append(action('脱敏审计', () => audit(user)));
         const keys = user.status === 'deleting' ? ['delete'] : [
             user.status === 'banned' ? 'unban' : 'ban', ...(locked ? ['unlock'] : []), 'revoke',
-            ...(user.status === 'active' && user.factor_status !== 'unbound' ? ['rebind'] : []), 'delete',
+            ...(user.status === 'active' && ['bound', 'recovering'].includes(user.factor_status) ? ['rebind'] : []), 'delete',
         ];
         for (const key of keys) operations.append(action(labels[key], () => review(user, key)));
         row.append(id, state, usage, operations);
