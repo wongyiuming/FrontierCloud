@@ -261,7 +261,7 @@ python3 -m scripts.offline_build build "$HOME/plain-install"
 cd "$HOME/plain-install"
 ```
 
-The kit includes the Rust toolchain and WASM target for both optional
+The kit includes the Rust toolchain and WASM target for all four optional
 scenes. Preparing it needs a connection. The actual compilation uses
 isolated build networks. Public certificate issuance and
 renewal still require network access, as does communication between nodes.
