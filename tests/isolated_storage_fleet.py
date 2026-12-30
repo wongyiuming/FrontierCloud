@@ -188,6 +188,7 @@ class Storage:
         model = json.loads(self.compose("config", "--format", "json",
                                         config=ROOT / "docker-compose.storage.yaml", env=env))
         services = model["services"]
+        del services["web"]["depends_on"]["host-port-monitor"]
         del services["host-port-monitor"]
         model["networks"]["default"]["internal"] = True
         agent = services["certificate-agent"]

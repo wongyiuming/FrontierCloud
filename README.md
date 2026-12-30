@@ -93,8 +93,9 @@ when prompted.
     fi
   } >.env
   docker compose config -q
+  docker compose config --services | grep -Fx host-port-monitor
   docker compose build
-  docker compose up -d --no-build
+  docker compose up -d --no-build --wait
   docker compose ps -a
 )
 ```
@@ -196,7 +197,8 @@ cd "$HOME/plain-install"
   `STORAGE_ENDPOINT`, and the transport settings. Add
   `COMPOSE_FILE=docker-compose.storage.yaml` to `.env`.
 
-Start the services with `docker compose up -d --pull never --no-build`.
+Verify that `docker compose config --services` includes `host-port-monitor`.
+Start the services with `docker compose up -d --pull never --no-build --wait`.
 
 The kit includes the Rust toolchain and WASM target for both optional
 scenes. Preparing it needs a connection. The actual compilation uses
@@ -210,6 +212,32 @@ HTTPS administration or node pairing.
 ## Operations
 
 ### IP policy
+
+Check the Master and each paired storage node after installation, a restart
+or a rollout. Use the same project directory, Compose files and profiles
+used to start the services.
+
+```bash
+docker compose ps -a host-port-monitor web
+docker compose exec -T host-port-monitor /app/frontiercloud-host-security healthcheck
+```
+
+Expect a healthy monitor and exit code 0 on **each** host. The check reads
+the running watcher's report. It requires recent host addresses, working
+packet capture, a connected Web receiver and successful local firewall
+synchronization. A storage container checks capture and its Web receiver
+at startup because it has no Master policy until pairing. Run the full
+check above after pairing. It does not generate traffic, create a ban or
+verify downstream storage delivery to the Master. The Master panel reports
+its own monitor only. The active ban count includes
+permanent bans and is independent of monitor health and traffic volume.
+
+If the monitor is missing, inspect the effective Compose service list and
+remove overrides that hide it or clear Web's `HOST_SECURITY_STATUS_FILE`.
+Both containers must share the status volume. Check the host networking
+and Netfilter prerequisites before starting the monitor. If a required
+check fails, stop the rollout and preserve the prior deployment and data.
+A disabled monitor cannot reconstruct events it missed.
 
 The Master logs HTTPS 404 and 405 responses without counting them as IP
 strikes. A `threshold` of 0 in the admin API means this counter is disabled.

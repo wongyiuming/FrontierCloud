@@ -40,6 +40,13 @@ class StorageDeploymentContract(unittest.TestCase):
                 services = json.loads(output)["services"]
                 self.assertIn("host-port-monitor", services)
                 self.assertIn("web", services)
+                monitor = services["host-port-monitor"]
+                web = services["web"]
+                self.assertEqual(web["depends_on"]["host-port-monitor"]["condition"], "service_started")
+                self.assertEqual(web["environment"]["HOST_SECURITY_STATUS_FILE"],
+                                 "/run/frontiercloud-host-security/status.json")
+                self.assertEqual(monitor["healthcheck"]["test"], [
+                    "CMD", "/app/frontiercloud-host-security", "healthcheck" if site else "capture-healthcheck"])
                 for name, config in services.items():
                     with self.subTest(profile=profile, service=name):
                         size, count = ("10m", "3") if site or name == "web" else ("5m", "2")
@@ -91,6 +98,19 @@ class StorageDeploymentContract(unittest.TestCase):
         text = (ROOT / "tests/test_gin_http.py").read_text(encoding="utf-8")
         self.assertIn('for command in ("init-secrets", "init-media"):', text)
         self.assertNotIn('"migrate"', text)
+
+    def test_monitor_health_and_receiver_are_enabled_on_both_roles(self):
+        for name in ("docker-compose.yaml", "docker-compose.storage.yaml"):
+            with self.subTest(name=name):
+                text = (ROOT / name).read_text(encoding="utf-8")
+                monitor = text.split("  host-port-monitor:", 1)[1].split("  secrets-init:", 1)[0]
+                self.assertNotIn("profiles:", monitor)
+                check = "healthcheck" if name == "docker-compose.yaml" else "capture-healthcheck"
+                self.assertIn(f"test: [CMD, /app/frontiercloud-host-security, {check}]", monitor)
+                web = text.split("\n  web:", 1)[1]
+                self.assertIn("host-port-monitor: {condition: service_started}", web)
+                self.assertIn("HOST_SECURITY_STATUS_FILE: /run/frontiercloud-host-security/status.json", web)
+                self.assertIn("host_port_status:/run/frontiercloud-host-security:ro", web)
 
     def test_appliance_limits_resident_services_and_isolates_host_monitor(self):
         text = (ROOT / "docker-compose.storage.yaml").read_text(encoding="utf-8")

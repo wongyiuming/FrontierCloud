@@ -5,6 +5,7 @@ services:
   host-port-monitor:
     image: frontiercloud-plain-test-web:${FRONTIERCLOUD_REVISION:?}
     network_mode: none
+    healthcheck: {disable: true}
     cap_add: !reset []
     volumes: !override
       - ${FRONTIERCLOUD_TEST_WORK:?}/monitor:/report:z
