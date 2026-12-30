@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/admin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
+	"github.com/wongyiuming/fronitercloud/internal/admin"
+	"github.com/wongyiuming/fronitercloud/internal/node"
 )
 
 func TestAdminDownloadRedisRequiresSessionAndBoundPlan(t *testing.T) {

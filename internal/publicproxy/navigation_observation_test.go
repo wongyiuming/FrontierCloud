@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/network"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 func TestNavigationAndObservationAcrossSignedTLSEdge(t *testing.T) {

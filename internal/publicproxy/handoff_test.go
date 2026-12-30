@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
+	"github.com/wongyiuming/fronitercloud/internal/network"
 )
 
 func TestHandoffProxyStripsCookiesAndOtherAdminRoutes(t *testing.T) {

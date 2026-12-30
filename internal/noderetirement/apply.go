@@ -2,7 +2,7 @@ package noderetirement
 
 import (
 	"context"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 func clear(report Report) bool {

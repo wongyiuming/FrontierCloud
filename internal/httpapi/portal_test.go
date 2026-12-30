@@ -16,9 +16,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/admin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/admin"
+	"github.com/wongyiuming/fronitercloud/internal/node"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 func TestPortalRejectsAnonymousAndPartialRequestsBeforeLookup(t *testing.T) {

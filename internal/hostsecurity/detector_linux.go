@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/portpolicy"
+	"github.com/wongyiuming/fronitercloud/internal/portpolicy"
 )
 
 var ErrExposureUnknown = errors.New("host port exposure is unavailable")

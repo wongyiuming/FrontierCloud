@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/node"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 // Addresses are administrative observations of durable ownership, never public

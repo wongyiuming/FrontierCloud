@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/fsutil"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/fsutil"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 func (s *Service) OwnedDelete(ctx context.Context, relationship, id, name string, expected int64, a store.NodeAudit) error {

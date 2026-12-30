@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/maintenance"
+	"github.com/wongyiuming/fronitercloud/internal/maintenance"
 )
 
 func TestBusinessMaintenancePreservesOfflineFence(t *testing.T) {

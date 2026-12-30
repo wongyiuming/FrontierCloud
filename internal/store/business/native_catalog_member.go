@@ -3,7 +3,7 @@ package business
 import (
 	"context"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 // NativeCatalogMember reads only the named native member. The trusted caller

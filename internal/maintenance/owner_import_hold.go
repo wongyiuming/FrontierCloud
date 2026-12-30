@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/fsutil"
+	"github.com/wongyiuming/fronitercloud/internal/fsutil"
 )
 
 const ownerImportHoldContent = "frontiercloud-owner-import-hold-v1\n"

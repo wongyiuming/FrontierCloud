@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/protocol"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 type capabilityControl struct {

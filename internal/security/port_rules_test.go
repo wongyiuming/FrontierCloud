@@ -2,10 +2,10 @@ package security
 
 import (
 	"context"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/portpolicy"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	storeSQLite "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/fronitercloud/internal/portpolicy"
+	"github.com/wongyiuming/fronitercloud/internal/store"
+	storeSQLite "github.com/wongyiuming/fronitercloud/internal/store/sqlite"
 	"net/netip"
 	"path/filepath"
 	"strings"

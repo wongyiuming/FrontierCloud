@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 func (r *Repository) StageUserDeletion(ctx context.Context, id string, expected *store.KaraokeUser, a store.KaraokeAudit) (found bool, err error) {

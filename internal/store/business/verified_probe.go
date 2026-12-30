@@ -7,7 +7,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 // RecordVerifiedProbe is called only after node authentication and session proof.

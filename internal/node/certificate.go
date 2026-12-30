@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/certificate"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/certificate"
+	"github.com/wongyiuming/fronitercloud/internal/protocol"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 func (s *Service) ConfigureNetwork(port int, client certificate.Client, status func() certificate.View, audit store.AdminRepository) {

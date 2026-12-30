@@ -2,8 +2,8 @@ package business_test
 
 import (
 	"context"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/business"
+	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store/business"
 	"strings"
 	"testing"
 	"time"

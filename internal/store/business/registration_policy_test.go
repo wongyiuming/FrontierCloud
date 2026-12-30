@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store/sqlite"
 )
 
 func policyUser(t *testing.T, repo store.KaraokeRepository, name string) store.KaraokeUser {

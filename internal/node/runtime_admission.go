@@ -9,10 +9,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/deployment"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/filelease"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/fsutil"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/maintenance"
+	"github.com/wongyiuming/fronitercloud/internal/deployment"
+	"github.com/wongyiuming/fronitercloud/internal/filelease"
+	"github.com/wongyiuming/fronitercloud/internal/fsutil"
+	"github.com/wongyiuming/fronitercloud/internal/maintenance"
 )
 
 const runtimeReceipt = ".native-runtime"

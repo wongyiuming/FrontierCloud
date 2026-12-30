@@ -1,7 +1,7 @@
 package noderetirement
 
 import (
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/resourceinventory"
+	"github.com/wongyiuming/fronitercloud/internal/resourceinventory"
 	"strings"
 	"testing"
 	"time"

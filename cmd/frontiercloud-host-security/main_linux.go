@@ -19,7 +19,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/hostsecurity"
+	"github.com/wongyiuming/fronitercloud/internal/hostsecurity"
 )
 
 const statusDir = "/run/frontiercloud-host-security"

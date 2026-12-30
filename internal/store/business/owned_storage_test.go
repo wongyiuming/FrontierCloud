@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 func TestOwnedStorageQuotaReservationConcurrentPublicationAndCleanup(t *testing.T) {

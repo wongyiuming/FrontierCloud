@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/filelease"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
+	"github.com/wongyiuming/fronitercloud/internal/filelease"
+	"github.com/wongyiuming/fronitercloud/internal/network"
 )
 
 const builtinEdgeAddress = "unix:" + network.BuiltinEdgeSocket

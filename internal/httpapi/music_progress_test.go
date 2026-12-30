@@ -14,9 +14,9 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/karaoke"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/fronitercloud/internal/karaoke"
+	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store/sqlite"
 )
 
 const positionEndpoint = "/api/v1/karaoke/account/listening-position"

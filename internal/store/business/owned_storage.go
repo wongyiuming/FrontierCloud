@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 func (r *Repository) ownedStorageNode(ctx context.Context, q queryer, relationship string) (store.NodeIdentity, error) {

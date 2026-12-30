@@ -2,7 +2,7 @@ package business
 
 import (
 	"context"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 // Large, malformed and unexamined mutation manifests remain explicit blockers.

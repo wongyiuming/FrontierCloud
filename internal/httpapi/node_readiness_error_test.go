@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
+	"github.com/wongyiuming/fronitercloud/internal/node"
 )
 
 func TestNodeEndpointReadinessErrors(t *testing.T) {

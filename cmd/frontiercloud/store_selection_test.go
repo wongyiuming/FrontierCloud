@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/deployment"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
-	sqlitestore "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/fronitercloud/internal/deployment"
+	"github.com/wongyiuming/fronitercloud/internal/node"
+	sqlitestore "github.com/wongyiuming/fronitercloud/internal/store/sqlite"
 )
 
 func TestRuntimeSelectionCannotCreateEmptyDatabaseBesideLegacyIdentity(t *testing.T) {

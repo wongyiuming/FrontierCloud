@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 // UploadDestination contains display observations, never credentials or an

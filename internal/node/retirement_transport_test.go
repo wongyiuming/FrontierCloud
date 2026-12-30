@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
+	"github.com/wongyiuming/fronitercloud/internal/protocol"
 	"net/http"
 	"testing"
 	"time"

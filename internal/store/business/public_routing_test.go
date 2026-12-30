@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	sqlitestore "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/fronitercloud/internal/store"
+	sqlitestore "github.com/wongyiuming/fronitercloud/internal/store/sqlite"
 )
 
 const routingMaster = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

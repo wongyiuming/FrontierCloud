@@ -11,7 +11,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/filelease"
+	"github.com/wongyiuming/fronitercloud/internal/filelease"
 )
 
 func TestBusinessProbeFollowsEdgeLifetime(t *testing.T) {

@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/portpolicy"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/portpolicy"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 const activePeerAddress = "SELECT 1 FROM node_relationships WHERE direction='downstream' AND state='active' AND verified_peer_ip="

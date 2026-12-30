@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
+	"github.com/wongyiuming/fronitercloud/internal/media"
 )
 
 // Keep potentially long selections out of URLs. The random handle is usable

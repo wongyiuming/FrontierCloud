@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
+	"github.com/wongyiuming/fronitercloud/internal/media"
 )
 
 func TestAdminSelectionRejectsEqualSizeReplacement(t *testing.T) {

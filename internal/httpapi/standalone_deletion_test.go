@@ -16,10 +16,10 @@ import (
 	"time"
 
 	"github.com/pquerna/otp/totp"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/karaoke"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/recording"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/fronitercloud/internal/karaoke"
+	"github.com/wongyiuming/fronitercloud/internal/recording"
+	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store/sqlite"
 )
 
 func TestStandaloneAccountDeletion(t *testing.T) {
