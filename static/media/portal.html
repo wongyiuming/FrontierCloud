@@ -8,10 +8,6 @@
   <link rel="expect" href="#portal-ready-anchor" blocking="render">
   <title>前沿娱乐</title>
   <style nonce="{{PORTAL_NONCE}}">
-    :root {
-      --poster-christmas: url("data:image/webp;base64,{{PORTAL_CHRISTMAS}}");
-      --poster-spring: url("data:image/webp;base64,{{PORTAL_SPRING}}");
-    }
     {{PORTAL_STYLE}}
   </style>
   <link id="portal-music-style" rel="stylesheet" href="{{MUSIC_RESUME_CSS_URL}}" media="print">
@@ -31,7 +27,10 @@
   </script>
 </head>
 <body>
-  <div id="portal-stills" aria-hidden="true"></div>
+  <div id="portal-stills" aria-hidden="true">
+    <img id="still-christmas" decoding="sync" alt="" src="data:image/webp;base64,{{PORTAL_CHRISTMAS}}">
+    <img id="still-spring" decoding="sync" alt="" src="data:image/webp;base64,{{PORTAL_SPRING}}">
+  </div>
   <div id="portal-scene" aria-hidden="true"></div>
   <div id="portal-tools" role="group" aria-label="节日场景">
     <button type="button" data-action="christmas">圣诞</button>

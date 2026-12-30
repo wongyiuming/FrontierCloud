@@ -45,6 +45,10 @@ function page(mode = 'on') {
     const requests = [], workers = [], timers = new Map();
     const root = new Element(), scene = new Element(), controls = {};
     const elements = {'#portal-scene':scene, '#portal-tools':new Element()};
+    root.style = {setProperty(name, value) { this[name] = value; }, removeProperty(name) { delete this[name]; }};
+    for (const theme of ['christmas', 'spring']) {
+        elements['#still-' + theme] = {src:'data:image/webp;base64,AAA=', naturalWidth:1920, naturalHeight:1080, async decode() {}};
+    }
     for (const name of ['christmas','spring','pause','dinner','retry']) {
         controls[name] = elements['[data-action="' + name + '"]'] = new Element();
     }
@@ -88,8 +92,7 @@ function page(mode = 'on') {
                     triangles:100, memory:2048, average:16}});
             }
         },
-        getComputedStyle:() => ({getPropertyValue: key => key.startsWith('--poster-') ?
-            'url("data:image/webp;base64,AAA=")' : '0'}),
+        getComputedStyle:() => ({getPropertyValue: () => '0'}),
         fetch(url, options) {
             // Deliberately allow a response after abort to test generation checks.
             let answer;

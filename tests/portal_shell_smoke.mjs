@@ -20,7 +20,10 @@ test('the theme, complete component styles and both core scenes precede the pane
     assert.match(css, /:is\(#portal-panel, \.portal-status\) \.brand::before/);
     assert.match(css, /:is\(#portal-panel, \.portal-status\) :is\(input, select\):focus/);
     for (const theme of ['spring', 'christmas']) {
-        assert.ok(html.slice(0, panel).includes('{{PORTAL_' + theme.toUpperCase() + '}}'));
+        // A CSS image can have layout dimensions before its first visible pixel.
+        const image = '<img id="still-' + theme + '" decoding="sync" alt="" src="data:image/webp;base64,{{PORTAL_' +
+            theme.toUpperCase() + '}}">';
+        assert.ok(html.slice(0, panel).includes(image), theme + ' needs a synchronous core image before the form');
         const bytes = asset('media/portal-' + theme + '.webp');
         assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
         assert.equal(bytes.toString('ascii', 8, 12), 'WEBP');
