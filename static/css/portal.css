@@ -124,7 +124,6 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; }
 }
 /* Default to a complete themed page. Only an explicit off state is light. */
 :root:not([data-mode="off"]) {
-    --still: var(--poster-christmas);
     --resume-background: var(--surface);
     --resume-action: var(--accent);
     --resume-ink: var(--text);
@@ -147,7 +146,6 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; }
     background: var(--shade);
 }
 :root:not([data-mode="off"])[data-theme="spring"] {
-    --still: var(--poster-spring);
     --accent: #ffda96;
     --accent-ink: #3b1307;
     --focus: #fff1ad;
@@ -183,10 +181,11 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; }
     border: 0;
     border-radius: .7rem;
 }
-:root:not([data-mode="off"]):not([data-dinner]) #portal-stills::before {
-    content: "";
-    background: var(--still) center / cover no-repeat;
-}
+/* Decode the visible image with the first form paint, including when
+   scripts are blocked. A CSS background may be painted a frame later. */
+#portal-stills img { display: none; object-fit: cover; }
+:root:not([data-mode="off"]):not([data-dinner]):not([data-theme="spring"]) #still-christmas,
+:root:not([data-mode="off"]):not([data-dinner])[data-theme="spring"] #still-spring { display: block; }
 .portal-status, .portal-reload { text-align: center; }
 .portal-status button { margin: 1rem auto; display: block; }
 #portal-title.portal-login-title {
@@ -206,8 +205,7 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; }
     pointer-events: none;
     user-select: none;
 }
-#portal-scene img, #portal-stills::before, #portal-scene canvas {
-    display: block;
+#portal-scene img, #portal-stills img, #portal-scene canvas {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -223,7 +221,7 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; }
     background: var(--shade) var(--still) center / contain no-repeat;
 }
 :root:not([data-mode="off"]):not([data-dinner]) #portal-scene img,
-:root:not([data-mode="off"]):not([data-dinner]) #portal-stills::before {
+:root:not([data-mode="off"]):not([data-dinner]) #portal-stills img {
     /* The wide camera's clip-space center is -0.37. Keep the still
        centered at the same 31.5% while retaining its feathered edge. */
     left: 31.5%;
@@ -371,12 +369,10 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; }
     :root:not([data-mode="off"]) :is(#portal-stills, #portal-scene) { --scene-stacked: 1; }
     :root:not([data-mode="off"]) :is(#portal, #portal-error, #portal-check) { width: 100%; padding-top: min(41vh, 86vw); }
     :root:not([data-mode="off"]):not([data-dinner]) #portal-scene img,
-    :root:not([data-mode="off"]):not([data-dinner]) #portal-stills::before {
+    :root:not([data-mode="off"]):not([data-dinner]) #portal-stills img {
         top: max(3.4rem, calc(20.5vh - 28.125vw + 2rem), env(safe-area-inset-top));
         left: 0;
         transform: none;
-        background-size: contain;
-        background-position: center;
         width: 100%;
         height: min(calc(41vh - 2rem), 56.25vw);
         object-fit: contain;

@@ -78,14 +78,12 @@
         selection = null;
         if (theme === next || data.mode === 'off' || !visible()) return;
         // Do not re-skin the form until the matching immutable still is decoded.
-        const poster = selection = new Image();
-        const source = getComputedStyle(root).getPropertyValue('--poster-' + next).trim();
-        const url = /^url\(["']?(data:image\/webp;base64,[a-zA-Z0-9+/=]+)["']?\)$/.exec(source);
-        if (!url) return;
-        poster.src = url[1];
+        const poster = document.querySelector('#still-' + next);
+        const request = selection = {};
         try { await poster.decode(); } catch { return; }
-        if (poster !== selection || !poster.naturalWidth || !poster.naturalHeight || !visible()) return;
+        if (selection !== request || !poster.naturalWidth || !poster.naturalHeight || !visible()) return;
         selection = null;
+        if (dinner) root.style.setProperty('--still', 'url("' + poster.src + '")');
         data.theme = data.preferred = theme = next;
         try { localStorage.setItem('portal.festival.theme', theme); } catch { /* Session only. */ }
         if (!permitted()) discard();
@@ -125,10 +123,13 @@
                 if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
             } catch { /* The browser can deny a fullscreen transition. */ }
             root.removeAttribute('data-dinner');
+            root.style.removeProperty('--still');
             window.frontierPortal.exitDinner();
         } else {
             if (data.mode !== 'on' || !window.frontierPortal?.enterDinner()) return;
             dinner = true;
+            const poster = document.querySelector('#still-' + theme);
+            root.style.setProperty('--still', 'url("' + poster.src + '")');
             root.setAttribute('data-dinner', '');
             showReturnControl();
         }

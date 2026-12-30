@@ -183,11 +183,11 @@ function observePortal() {
         previous = now;
         const {mode,theme,revision} = root.dataset;
         const panel = document.querySelector('#portal-panel, #portal .portal-status');
-        const picture = document.getElementById('portal-stills');
+        const picture = document.getElementById('still-' + theme);
         const scene = document.getElementById('portal-scene');
         const posted = root.hasAttribute('data-dinner') ?
             getComputedStyle(root).backgroundImage !== 'none' :
-            !!(picture?.clientWidth && picture.clientHeight && parseFloat(getComputedStyle(picture,'::before').width)>0);
+            !!(picture?.clientWidth && picture.clientHeight && picture.complete && picture.naturalWidth && picture.naturalHeight);
         const painted = !!scene?.querySelector('canvas.painted');
         const styled = !!getComputedStyle(root).getPropertyValue('--glass') &&
             (!panel || getComputedStyle(panel).backgroundImage !== 'none');
@@ -385,14 +385,13 @@ async function run(){
                 const root = document.documentElement;
                 const dinner = root.hasAttribute('data-dinner');
                 const primary = getComputedStyle(root);
-                const still = getComputedStyle(el,'::before');
-                const value = dinner ? primary.backgroundImage : still.backgroundImage;
-                const source = primary.getPropertyValue('--poster-'+root.dataset.theme).trim();
-                if ((dinner ? still : primary).backgroundImage !== 'none') return false;
-                if (dinner && primary.backgroundSize !== 'contain') return false;
-                if (!value.startsWith('url("data:image/webp;base64,') || value!==source) return false;
-                const image = new Image();
-                image.src = value.slice(5,-2);
+                const image = el.querySelector('#still-' + root.dataset.theme);
+                if (!image?.complete || image.decoding !== 'sync' || !image.src.startsWith('data:image/webp;base64,')) return false;
+                if (dinner) {
+                    if (primary.backgroundImage !== 'url("' + image.src + '")' || primary.backgroundSize !== 'contain') return false;
+                } else if (primary.backgroundImage !== 'none' || !image.clientWidth || !image.clientHeight) return false;
+                const visible = [...el.querySelectorAll('img')].filter(img => img.clientWidth && img.clientHeight);
+                if (visible.length !== (dinner ? 0 : 1)) return false;
                 await image.decode();
                 return image.naturalWidth>0 && image.naturalHeight>0;
             }));
@@ -432,7 +431,7 @@ async function run(){
         async function noPoster() {
             assert(await page.locator('#portal-stills').evaluate(el=>
                 getComputedStyle(document.documentElement).backgroundImage==='none' &&
-                getComputedStyle(el,'::before').backgroundImage==='none'));
+                [...el.querySelectorAll('img')].every(img => !img.clientWidth && !img.clientHeight)));
             assert.equal(await scene.locator('img,canvas').count(),0);
         }
         async function checkDisabled(kind,step='login') {
@@ -465,7 +464,8 @@ async function run(){
             await page.goto(origin+'/auth');
             for (const theme of ['christmas','spring']) {
                 await page.evaluate(value=>localStorage.setItem('portal.festival.theme',value),theme);
-                for (const boundary of ['<body>', '<div id="portal-stills"', '<div id="portal-scene"',
+                for (const boundary of ['<body>', '<div id="portal-stills"', '<img id="still-christmas"',
+                    '<img id="still-spring"', '<div id="portal-scene"',
                     '<main id="portal"', '<h1 id="portal-title"']) {
                     cutBefore = boundary;
                     await page.goto(origin+'/auth');
