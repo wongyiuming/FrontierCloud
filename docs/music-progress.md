@@ -8,6 +8,11 @@ allows exactly these methods and forwards the session. A POST also needs
 the matching Origin, CSRF cookie and `X-Karaoke-CSRF` header. Neither
 operation issues cookies or extends the absolute session lifetime.
 
+Both enrolled and eligible password-only users can resume playback.
+Voluntary enrollment revokes the earlier password sessions and their
+write authority. The bookmark stays with the same user ID and is
+available after the next two-factor login.
+
 ## Reading and resuming
 
 GET takes no query. Its `scope` must match the requesting login's status

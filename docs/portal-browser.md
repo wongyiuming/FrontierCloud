@@ -57,7 +57,15 @@ fixture. Run each command with a fresh disposable Redis database, the
 verified scene pack and `FC_PORTAL_BROWSER=1` as above. The UHD check also
 requires WebGL 2 and a browser supporting the Fullscreen API.
 
+Use the registration policy scenario to exercise the Master AdminGUI
+and the selected public ingress. It creates three disposable accounts
+and uses a separate administrator context. Confirm password-only access,
+voluntary enrollment, rejection of the earlier session on the other
+origin, password changes, deletion and the default mandatory flow.
+Do not point this fixture at a deployed account service.
+
 ```bash
+FC_PORTAL_SCENARIO=registration-policy go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
 FC_PORTAL_SCENARIO=deletion go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
 FC_PORTAL_SCENARIO=deletion-inverse go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
 FC_PORTAL_SCENARIO=uhd go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
