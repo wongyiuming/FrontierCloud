@@ -856,7 +856,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if karaokeAccountRoute(item.path) {
 		loginComplete := completedLogin(item.path, resp.StatusCode, controlBody)
 		for _, cookie := range resp.Cookies() {
-			if (responseCookie(item.path, cookie.Name, loginComplete) || renewedCookie(out, resp.StatusCode, cookie)) && cookie.Domain == "" && cookie.Path == "/" && cookie.Secure && cookie.SameSite == http.SameSiteLaxMode && cookie.HttpOnly == (cookie.Name != "__Host-karaoke_csrf") && len(cookie.Value) <= 256 {
+			if (responseCookie(item.path, cookie.Name, loginComplete) || renewedCookie(item.path, out, resp.StatusCode, cookie)) && cookie.Domain == "" && cookie.Path == "/" && cookie.Secure && cookie.SameSite == http.SameSiteLaxMode && cookie.HttpOnly == (cookie.Name != "__Host-karaoke_csrf") && len(cookie.Value) <= 256 {
 				http.SetCookie(w, cookie)
 			}
 		}

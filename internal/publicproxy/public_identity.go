@@ -51,8 +51,9 @@ func completedLogin(path string, status int, body []byte) bool {
 }
 
 // A renewal may only return the public credentials already sent upstream.
-func renewedCookie(req *http.Request, status int, cookie *http.Cookie) bool {
-	if req.Method != http.MethodPost || req.URL.Path != accountPrefix+"status" || status != http.StatusOK ||
+// Use the matched public path because the upstream URL may include EdgePrefix.
+func renewedCookie(path string, req *http.Request, status int, cookie *http.Cookie) bool {
+	if req.Method != http.MethodPost || path != accountPrefix+"status" || status != http.StatusOK ||
 		(cookie.Name != "__Host-karaoke_session" && cookie.Name != "__Host-karaoke_csrf") {
 		return false
 	}

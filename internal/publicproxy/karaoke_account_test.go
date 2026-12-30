@@ -162,16 +162,16 @@ func TestRenewalForwardsOnlyExistingCredentials(t *testing.T) {
 			t.Fatal(err)
 		}
 		sent.MaxAge = 90 * 86400
-		if renewedCookie(req, 200, sent) != (name != "admin") || renewedCookie(req, 403, sent) {
+		if renewedCookie(path, req, 200, sent) != (name != "admin") || renewedCookie(path, req, 403, sent) || renewedCookie(accountPrefix+"profile", req, 200, sent) {
 			t.Fatal("incorrect renewal cookie policy", name)
 		}
 		req.Method = http.MethodGet
-		if renewedCookie(req, 200, sent) {
+		if renewedCookie(path, req, 200, sent) {
 			t.Fatal("read-only poll forwarded renewal")
 		}
 		req.Method = http.MethodPost
 		sent.Value = "different"
-		if renewedCookie(req, 200, sent) {
+		if renewedCookie(path, req, 200, sent) {
 			t.Fatal("renewal switched identity")
 		}
 	}
@@ -215,5 +215,44 @@ func TestKaraokeCaptchaPathAndSignedAccountHeaders(t *testing.T) {
 	v.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("tampered request reached account") })).ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("unsigned account CSRF header accepted: %d", w.Code)
+	}
+}
+
+func TestRenewalThroughMasterEdge(t *testing.T) {
+	const path = accountPrefix + "status"
+	const ttl = 90 * 86400
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != EdgePrefix+path || r.Header.Get("X-Karaoke-CSRF") != "proof" {
+			t.Error("unexpected renewal request at Master edge")
+		}
+		for _, c := range r.Cookies() {
+			http.SetCookie(w, &http.Cookie{Name: c.Name, Value: c.Value, MaxAge: ttl, Path: "/", Secure: true, HttpOnly: c.Name != "__Host-karaoke_csrf", SameSite: http.SameSiteLaxMode})
+		}
+		_, _ = io.WriteString(w, `{"available":true,"authenticated":true,"scope":"0123456789abcdef0123456789abcdef"}`)
+	}))
+	defer server.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
+	h, err := New(Config{MasterOrigin: server.URL, PublicOrigin: "https://entry.example", RootCAs: roots, MasterEdge: true, Peer: &PeerConfig{NodeID: testPeerID, Generation: 9, Signer: fixtureSigner{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.CloseIdleConnections()
+	req := incoming(http.MethodPost, path, nil)
+	req.TLS = &tls.ConnectionState{}
+	req.Header.Set("Origin", "https://entry.example")
+	req.Header.Set("X-Karaoke-CSRF", "proof")
+	req.Header.Set("Cookie", "__Host-karaoke_session=old; __Host-karaoke_csrf=proof")
+	w := newRecorder()
+	h.ServeHTTP(w, req)
+	want := map[string]string{"__Host-karaoke_session": "old", "__Host-karaoke_csrf": "proof"}
+	for _, c := range w.Result().Cookies() {
+		if value, ok := want[c.Name]; !ok || value != c.Value || c.MaxAge != ttl || !c.Secure || c.Path != "/" || c.SameSite != http.SameSiteLaxMode || c.HttpOnly != (c.Name == "__Host-karaoke_session") {
+			t.Fatalf("unexpected renewal cookie %s", c.Name)
+		}
+		delete(want, c.Name)
+	}
+	if w.Code != http.StatusOK || len(want) != 0 {
+		t.Fatalf("renewal status %d, missing %d cookies", w.Code, len(want))
 	}
 }
