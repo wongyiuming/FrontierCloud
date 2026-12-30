@@ -99,7 +99,9 @@ def check_native_scroll_evidence(value, inputs):
     assert len(inputs) == 2 and {row['mechanism'] for row in inputs} == {'wheel', 'touch'}
     for row in inputs:
         start, end = row['start'], row['end']
-        assert all(type(v['native_input_count']) is int and v['native_input_count'] > 0 for v in (start, end))
+        assert all(type(v['native_input_count']) is int and v['native_input_count'] > 0 for v in (start, end)), (
+            row['mechanism'], [(v['native_input_count'], v.get('scrollTop'), v.get('height'), v['glyphTop'], v['glyphBottom'])
+                               for v in (start, end)])
         assert start['fontSize'] == end['fontSize'] == value['after']
         assert start['textLength'] == end['textLength'] == value['textLength']
         assert start['glyphTop'] >= start['top']-1 and start['glyphTop'] < start['bottom']-1
@@ -223,7 +225,17 @@ def exercise_lyrics_and_karaoke(browser, base, folder, karaoke_id, record, cooki
             assert animation['height'] > 0 and animation['transform'] == f"translateY(-{animation['height']}px)" and animation['rows'] == 8
             page.wait_for_function('() => (document.getElementById("inlineLyricsTrack").children.length===7)')
             page.evaluate('''text=>{activeLyricEntries[3].text=text;renderLyricWindow(3);}''', LONG_TEXT)
-            page.evaluate('()=>{openFullscreenLyrics();renderFullscreenLyrics();sizeFullscreenLyrics();}')
+            # Use the same single render as the user. Its scheduled layout can
+            # still reposition the column before the first native gesture.
+            page.evaluate('''async () => {
+                openFullscreenLyrics();
+                const row = document.querySelector('.fullscreen-lyric-line[data-lyric-index="3"]');
+                const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+                await document.fonts.ready;
+                await frame();
+                await Promise.all(row.getAnimations().map(animation => animation.finished));
+                await frame();
+            }''')
             full = verify_lyric_access(page, '.fullscreen-lyric-line[data-lyric-index="3"]')
             assert page.locator('.fullscreen-lyrics-column').count() == 3
             page.screenshot(path=str(Path(record['output']) / f'lyrics-{width}.png'))
