@@ -19,9 +19,9 @@ const captureMarker = "frontiercloud-host-scan-v1"
 // CaptureRules installs only a project-owned, bounded NFLOG capture chain.
 // This is a host-side component; it must never run inside a product container.
 type CaptureRules struct {
-	mu    sync.Mutex
-	group uint16
-	ready bool
+	mu          sync.Mutex
+	group       uint16
+	initialized bool
 }
 
 func NewCaptureRules(group uint16) *CaptureRules {
@@ -133,13 +133,13 @@ func (c *CaptureRules) Ensure(ctx context.Context) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.ready = false
+	c.initialized = false
 	for _, family := range []string{"iptables", "ip6tables"} {
 		if err := ensureCaptureFamily(ctx, family); err != nil {
 			return err
 		}
 	}
-	c.ready = true
+	c.initialized = true
 	return nil
 }
 
@@ -180,30 +180,27 @@ func (c *CaptureRules) Reconcile(ctx context.Context, exposure Exposure) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.ready {
+	if !c.initialized {
 		return errors.New("host capture rules are not ready")
 	}
+	// Keep lifecycle state separate from the last refresh. Every periodic
+	// attempt verifies both attachments and both chains before any write.
 	for _, family := range []string{"iptables", "ip6tables"} {
 		if err := verifyCaptureOrder(ctx, family); err != nil {
-			c.ready = false
 			return err
 		}
 	}
 	oldIPv4, err := captureListing(ctx, "iptables")
 	if err != nil {
-		c.ready = false
 		return err
 	}
 	if _, err := captureListing(ctx, "ip6tables"); err != nil {
-		c.ready = false
 		return err
 	}
 	if err := captureRestore(ctx, "iptables-restore", c.captureFamilyPlan(ipv4)); err != nil {
-		c.ready = false
 		return err
 	}
 	if err := captureRestore(ctx, "ip6tables-restore", c.captureFamilyPlan(ipv6)); err != nil {
-		c.ready = false
 		rollback, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
 		if rollbackErr := captureRestore(rollback, "iptables-restore", oldIPv4); rollbackErr != nil {

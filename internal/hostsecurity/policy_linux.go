@@ -13,6 +13,22 @@ import (
 	"time"
 )
 
+// PolicyState reflects the last complete refresh from the authoritative
+// source. Status reads must not wait behind a stalled firewall command.
+func (f *Firewall) PolicyState(now time.Time) string {
+	if f == nil {
+		return "unavailable"
+	}
+	applied := f.policyApplied.Load()
+	if applied == nil || now.Before(*applied) || f.protection() == nil {
+		return "unavailable"
+	}
+	if now.Sub(*applied) > 30*time.Second {
+		return "stale"
+	}
+	return "healthy"
+}
+
 // RunEdgePolicy polls the mounted directory rather than the file inode: the
 // Master publishes by rename. Keep the last applied bytes so local deadlines
 // still run while a replacement is missing or incomplete.
@@ -20,6 +36,8 @@ func (f *Firewall) RunEdgePolicy(ctx context.Context, directory *os.Root, interv
 	if f == nil || ctx == nil || directory == nil || interval <= 0 {
 		return errors.New("invalid host policy configuration")
 	}
+	f.policyApplied.Store(nil)
+	defer f.policyApplied.Store(nil)
 	if err := f.Ensure(ctx); err != nil {
 		return err
 	}
@@ -43,12 +61,20 @@ func (f *Firewall) RunEdgePolicy(ctx context.Context, directory *os.Root, interv
 		}
 		if err == nil {
 			previous = next
-		} else if previous != nil && ctx.Err() == nil {
-			if retryErr := f.reconcileSnapshot(ctx, bytes.NewReader(previous), now, lastRules); retryErr != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
+			applied := time.Now()
+			f.policyApplied.Store(&applied)
+		} else {
+			// Even a successful fallback only maintains the previous policy.
+			// An unknown self-address set must leave both chains untouched.
+			f.policyApplied.Store(nil)
+			if previous != nil && ctx.Err() == nil && !errors.Is(err, errSelfIPsUnavailable) {
+				retryErr := f.reconcileSnapshot(ctx, bytes.NewReader(previous), now, lastRules)
+				if retryErr != nil && !errors.Is(retryErr, errSelfIPsUnavailable) {
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					return errors.Join(err, retryErr)
 				}
-				return errors.Join(err, retryErr)
 			}
 		}
 		if !degraded && err != nil && ctx.Err() == nil {

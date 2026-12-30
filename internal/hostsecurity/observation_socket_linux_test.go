@@ -37,3 +37,24 @@ func TestObservationSocketDeliversClassifiedPacket(t *testing.T) {
     var got LocalObservation
     if err=json.Unmarshal(buf[:n],&got);err!=nil || got!=event {t.Fatalf("unexpected observation %+v, %v",got,err)}
 }
+
+func TestObservationSocketTracksIdleConsumer(t *testing.T) {
+    path := filepath.Join(t.TempDir(), "events")
+    s, err := ListenObservations(path)
+    if err != nil {t.Fatal(err)}
+    ctx, cancel := context.WithCancel(context.Background())
+    done := make(chan error, 1)
+    go func(){done <- s.Serve(ctx, uint32(os.Getuid()))}()
+    defer func(){cancel(); <-done}()
+    if s.Connected() {t.Fatal("no web receiver")}
+    for range 2 {
+        conn,err := net.Dial("unixpacket", path)
+        if err != nil {t.Fatal(err)}
+        deadline := time.Now().Add(2*time.Second)
+        for !s.Connected() && time.Now().Before(deadline) {time.Sleep(time.Millisecond)}
+        if !s.Connected() {conn.Close();t.Fatal("receiver not recognized")}
+        conn.Close()
+        for s.Connected() && time.Now().Before(deadline) {time.Sleep(time.Millisecond)}
+        if s.Connected() {t.Fatal("stale consumer")}
+    }
+}
