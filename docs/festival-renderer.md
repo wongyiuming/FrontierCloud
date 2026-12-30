@@ -11,12 +11,23 @@ design. Authentication and access checks remain independent of animation.
 See the [access policy](public-auth-portal.md) and
 [status contract](../protocol/v2/specification.md#portal-rendering).
 
-The theme buttons work all year. The server selects Christmas in December
-and Spring Festival otherwise. Before parsing the body, an inline script
-checks the local preference `portal.festival.theme`. Only `christmas` and
-`spring` are valid. Storage denial leaves the server choice intact.
+All four scenes are available year-round when the administrator enables
+the renderer. The server selects `christmas` in December and `spring`
+otherwise. Before parsing the body, an inline script checks the local
+preference `portal.festival.theme`. If storage is unavailable or the value
+is missing or unrecognized, the server choice stands.
+
+| Button | Preference | Full-size first frame |
+| --- | --- | --- |
+| `极光圣诞` | `christmas` | [Spruce under the aurora](../festival/assets/christmas.webp) |
+| `冰晶圣诞` | `ice` | [Crystal fir](../festival/assets/ice.webp) |
+| `锦鲤新春` | `spring` | [Koi lantern](../festival/assets/spring.webp) |
+| `新春庄园` | `courtyard` | [New Year courtyard](../festival/assets/courtyard.webp) |
+
 Selecting another theme decodes its matching still before updating the
-scene and controls. The preference cannot enable or disable the site setting.
+scene and controls. The renderer releases the previous scene. It requests
+the optional full-size poster and WebAssembly module only for the selected
+theme. The preference cannot enable or disable the site setting.
 
 On login, registration or account pages, the display button removes the
 private panel immediately. The browser can retain the previous form in
@@ -42,15 +53,15 @@ cropped poster instead. Turning the renderer off clears both backgrounds.
 ### First frame and authority
 
 At startup, Web loads `static/media/portal.html`, `static/css/portal.css`,
-`static/js/portal-shell.js` and two pinned 1920 × 1080 scene exports.
+`static/js/portal-shell.js` and four pinned 1920 × 1080 scene exports.
 It rejects an incompatible template or a missing or mismatched core poster.
-The HTML carries the mode, revision, theme, critical CSS, both WebP data
+The HTML carries the mode, revision, theme, critical CSS, all four WebP data
 URLs and a small configuration client. This includes disabled documents
 so a previously open tab can cover the old controls before enable commits.
 Only `data-mode="off"` selects the lightweight palette. No separate
 stylesheet, manifest, external poster, script download or GPU startup
 is required to select the themed layout. The native form and its error
-messages share the theme. Neither poster contains a form or private data.
+messages share the theme. The posters contain no forms or private data.
 
 Portal responses use `no-store`, a fresh CSP nonce for scripts and styles,
 and integrity digests for deferred scripts. The portal permits WASM
@@ -135,6 +146,7 @@ pattern, logo or other external file from them is used by the renderer.
 | [Palace Museum, restored lanterns](https://www.dpm.org.cn/show/248565.html) | Tiered supports and low pendants surround the silk lantern. |
 | [Yuyuan lantern festival, Fosun](https://www.fosun.com/content/details46_4076.html) | A single large fish crosses the central gap. A smaller school follows a curved path behind the ornament. |
 | [Zigong lantern festival, Ministry of Culture and Tourism](https://www.mct.gov.cn/wlbphone/wlbydd/xxfb/qglb/sc/202501/t20250122_958018.html) | Fretwork, blossoms and lantern outlines frame the edges. |
+| [Mole Manor seasonal festivities, Xiaomi Games](https://game.xiaomi.com/viewpoint/1325603414_1643455083009_13) | Animal guests in festive jackets greet visitors at a snowy courtyard gate. |
 
 ### Christmas under the aurora
 
@@ -151,6 +163,13 @@ The two wider accents peak at 36 and 125 seconds. The photo cards, camera,
 gesture controls and soundtrack of the reference site are outside this
 portal. This composition supersedes the earlier greenhouse and train study.
 
+### Crystal fir
+
+Nine tiers of cut crystal branches turn above a frozen fjord. Separate
+faces catch the aurora at different angles. Icicles, colored ornaments
+and pairs of hanging chains follow the branch tips. Two intersecting
+snowflakes keep the crown visible as the tree rotates.
+
 ### New Year koi lantern
 
 The moon gate on a lacquered plinth holds a leaping silk koi above jade
@@ -165,11 +184,20 @@ The school follows four broad orbits over three minutes. Short local
 firework sequences include ascent, expansion, falling embers and quiet
 intervals. The wider light accents peak at 54 and 138 seconds.
 
+### New Year courtyard
+
+A red panda and a white rabbit in Tang-style jackets greet visitors under
+a tiled gate. Curved sleeves, embroidered edges and knotted fastenings
+follow the figures as they move. Hand-drawn gold strokes form the pair
+of vertical Spring Festival couplets and the horizontal greeting above
+the gate. Lanterns light the snow and plum blossoms. Fireworks begin
+after the opening frame and fade before the next cycle.
+
 ### Authorship and licensing
 
 The mesh generators, seeded layout, animation, material programs, graphics
 bridge, controls and CSS in `festival/` were created for this repository.
-This change grants no new rights to third-party works. The two full-size
+This change grants no new rights to third-party works. The four full-size
 WebP images are exports from these same scenes at animation time zero.
 The core stills are smaller copies of those exports. The test page
 captures the canvas alone. No font, mesh library, texture atlas, audio or
@@ -185,8 +213,9 @@ build-time dependencies only.
 Rust compiles each theme separately. `init` constructs an indexed mesh,
 partitions fixed geometry, moving geometry and highlights, and exports
 the embedded shader sources. `frame` chooses the perspective framing for
-the aspect ratio, form layout and display mode, evaluates a 180 second timeline and
-the koi spine, then schedules the sky, depth-tested solids, translucent
+the aspect ratio, form layout and display mode and evaluates a 180-second
+timeline. Only the koi scene computes a spine pose. Each scene then
+schedules the sky, depth-tested solids, translucent
 shadows, lights and final composite. The transparent pass uses
 premultiplied alpha so lights can add radiance while soft shadows
 attenuate the background. The scene imports have no DOM, cookies,
@@ -212,7 +241,7 @@ GPU output. They cannot establish what reached a physical display.
 
 A cached color and depth target preserves occlusion when moving geometry
 crosses the static background. The composite uses mip levels for halo detail
-and a screen-space reflection for the water in the spring scene. Glass, silk and
+and a screen-space reflection for the water in the koi scene. Glass, silk and
 reflection are stylized shading approximations. The projection is fixed
 during playback. Portrait repositions the subject above the form, landscape
 shifts it to the side and display mode recenters it. The render target
@@ -252,14 +281,16 @@ The small project-specific imports avoid a generated runtime.
 
 ### Core stills
 
-When the reviewed 3840 × 2160 scene exports change, regenerate both
+When the reviewed 3840 × 2160 scene exports change, regenerate their
 core copies from the repository root using Playwright and a local
-Chromium executable. This overwrites the two core WebP files. Use a clean
-development checkout and review the output before changing the pins.
+Chromium executable. With no scene arguments the script overwrites all
+four core WebP files. Append one or more preference names to regenerate
+only those scenes. Use a clean development checkout and review the
+output before changing the pins.
 
 ```sh
 FC_CHROME_EXECUTABLE=/path/to/chromium node scripts/portal-posters.cjs
-sha256sum static/media/portal-christmas.webp static/media/portal-spring.webp
+sha256sum static/media/portal-*.webp
 ```
 
 The script runs offline, checks the source dimensions and re-encodes
@@ -279,15 +310,16 @@ directory. An optional output argument must be absolute or relative to
 
 ```sh
 rustup target add --toolchain 1.85.1 wasm32-unknown-unknown
-(cd festival && cargo test --locked --offline --features christmas)
-(cd festival && cargo test --locked --offline --features spring)
+for scene in christmas ice spring courtyard; do
+  (cd festival && cargo test --locked --offline --features "$scene") || exit 1
+done
 sh festival/build.sh
 sha256sum static/festival/manifest.json
 docker build --target festival-builder -t portal-scene-check .
 docker run --network none --rm portal-scene-check sha256sum /out/manifest.json
 ```
 
-Cargo builds both packages with the lockfile and network access disabled.
+Cargo builds each of the four modules with the lockfile and network access disabled.
 The initial Rust toolchain, target and Docker base images must be available
 before an isolated build. The Web and Nginx build stages both run this script.
 It checks each response against 8 MiB, then writes a version 2 manifest
@@ -325,12 +357,11 @@ node scripts/festival-acceptance.cjs .cache/scene/firefox --firefox
 node scripts/festival-acceptance.cjs .cache/scene/freeze --freeze
 node scripts/festival-acceptance.cjs .cache/scene/background --background
 node scripts/festival-acceptance.cjs .cache/scene/extended --freeze --extended
-node scripts/festival-browser.cjs .cache/scene/soak christmas 3670
-node scripts/festival-browser.cjs .cache/scene/soak spring 3670
-node scripts/festival-browser.cjs .cache/scene/short-run/steady christmas 160
-node scripts/festival-browser.cjs .cache/scene/short-run/steady spring 160
-node scripts/festival-browser.cjs .cache/scene/short-run christmas 100 --churn
-node scripts/festival-browser.cjs .cache/scene/short-run spring 100 --churn
+for scene in christmas ice spring courtyard; do
+  node scripts/festival-browser.cjs .cache/scene/soak "$scene" 3670 || exit 1
+  node scripts/festival-browser.cjs .cache/scene/short-run/steady "$scene" 160 || exit 1
+  node scripts/festival-browser.cjs .cache/scene/short-run "$scene" 100 --churn || exit 1
+done
 node scripts/festival-capture.cjs .cache/scene/capture --record --compact
 ```
 
@@ -354,14 +385,14 @@ collection between switches to distinguish unreachable DOM objects from
 retained state. The Firefox command checks the native fallback, controls,
 typing, reduced motion and both disabled cache states.
 
-The `--background` command exercises both display themes with delayed assets,
+The `--background` command exercises all four themes with delayed assets,
 fullscreen, a real tab switch and an explicit site shutdown of the renderer.
 It checks the first sampled compositor image on return and looks for new
 animated frames. Capture gaps and physical screens need independent review.
 
 The `--freeze` command switches tabs and forces Chromium's lifecycle state
 through its debugging protocol. It checks for hidden, freeze and resume
-events and waits 56 real seconds per login and account view in both themes.
+events and waits 56 real seconds per login and account view in each theme.
 With `--extended` the durations are 10, 54, 56, 90, 300 and 1,800 seconds
 per view. This exercises browser suspension in a headless fixture.
 Test OS sleep, lock screens, native history snapshots and discarded tabs
@@ -371,7 +402,7 @@ pixels away from controls. Verify interaction separately.
 To assess first-frame continuity, use anonymous or synthetic screens
 and start continuous display capture before navigation or restoration.
 Continue through at least three seconds of stable output. Compare against
-lightweight, Christmas and Spring Festival references for the same view.
+the lightweight reference and each scene's reference for the same view.
 Correlate screen timestamps with browser composition traces. Record
 refresh and capture rates, gaps, frame counts, unexpected light controls,
 missing scenes and blank or unstyled frames. For live changes record
@@ -379,8 +410,9 @@ submission, Master commit, client receipt and first visible change
 separately. Treat missing samples as a coverage gap. A DOM trace, screenshot
 or advancing GPU clock alone cannot prove zero exposed frames.
 
-The capture script exports a 3840 by 2160 first frame per theme. Compare
-the output with `festival/assets/*.webp` before replacing those two
+The capture script exports a 3840 by 2160 first frame per theme. Append
+one or more preference names to capture a subset. Compare the output
+with `festival/assets/*.webp` before replacing any of the four
 reviewed fallbacks. Exact WebP bytes can vary by GPU and browser encoder.
 With `--record`, it also records an uninterrupted silent 3840 by 2160 clip
 per scene and observes the shader clock wrapping through zero. The
