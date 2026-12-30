@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/search"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/search"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 	"golang.org/x/text/cases"
 )
 

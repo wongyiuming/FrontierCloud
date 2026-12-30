@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/diagnostics"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/karaoke"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/publicproxy"
+	"github.com/wongyiuming/fronitercloud/internal/diagnostics"
+	"github.com/wongyiuming/fronitercloud/internal/karaoke"
+	"github.com/wongyiuming/fronitercloud/internal/network"
+	"github.com/wongyiuming/fronitercloud/internal/publicproxy"
 )
 
 const publicHome = "/api/v1/media"
@@ -214,7 +214,7 @@ func (p *Public) portal(c *gin.Context) {
 }
 
 type portalCore struct {
-	page, errorPage, style, script, spring, christmas, brand string
+	page, errorPage, style, script, spring, christmas, ice, courtyard, brand string
 }
 
 // A selected ingress can show an anonymous failure on upstream loss or an
@@ -260,7 +260,7 @@ func loadPortalCore(root *os.Root) (portalCore, error) {
 	if strings.Contains(strings.ToLower(core.style), "</style") || strings.Contains(strings.ToLower(core.script), "</script") {
 		return core, fmt.Errorf("unsafe inline portal source")
 	}
-	for _, tag := range []string{"PORTAL_MODE", "PORTAL_THEME_ATTR", "PORTAL_REVISION", "PORTAL_STYLE", "PORTAL_NONCE", "PORTAL_SHELL", "PORTAL_SPRING", "PORTAL_CHRISTMAS", "PORTAL_BRAND"} {
+	for _, tag := range []string{"PORTAL_MODE", "PORTAL_THEME_ATTR", "PORTAL_REVISION", "PORTAL_STYLE", "PORTAL_NONCE", "PORTAL_SHELL", "PORTAL_SPRING", "PORTAL_CHRISTMAS", "PORTAL_COURTYARD", "PORTAL_ICE", "PORTAL_BRAND"} {
 		if !strings.Contains(core.page, "{{"+tag+"}}") {
 			return core, fmt.Errorf("incompatible portal template: %s", tag)
 		}
@@ -271,6 +271,8 @@ func loadPortalCore(root *os.Root) (portalCore, error) {
 	}{
 		{"media/portal-christmas.webp", "3506e3ad3e3429f8eaa34d733c2a27f85d4cc03b6f719f8913a8e51af83a0084", &core.christmas},
 		{"media/portal-spring.webp", "ba28d6461861a0478552fbf4423da33bb82dd105d7e71ce36c248187c1668a9a", &core.spring},
+		{"media/portal-ice.webp", "5ed4ad0c08d564e8379ff12e3cf21d775f46f5b1dec89696f7b76add4c7d773a", &core.ice},
+		{"media/portal-courtyard.webp", "574a2980f35eee65dfd8302fa895bea4e6fda095bd6022ca06660fe891fe7dc6", &core.courtyard},
 		{"brand/frontier-entertainment.webp", "0bc5524d71bd39f14ae472c4e139eb4bf60c7807efe47ca603d48f2b07099002", &core.brand},
 	} {
 		b, err := root.ReadFile(poster.file)
@@ -359,6 +361,7 @@ func (p *Public) renderPortal(c *gin.Context, status int, target, message string
 		"{{PORTAL_MODE}}", mode, "{{PORTAL_REVISION}}", revision, "{{PORTAL_THEME}}", theme,
 		"{{PORTAL_THEME_ATTR}}", attribute, "{{PORTAL_NONCE}}", nonce, "{{PORTAL_STYLE}}", core.style,
 		"{{PORTAL_SHELL}}", core.script, "{{PORTAL_SPRING}}", core.spring, "{{PORTAL_CHRISTMAS}}", core.christmas,
+		"{{PORTAL_COURTYARD}}", core.courtyard, "{{PORTAL_ICE}}", core.ice,
 		"{{PORTAL_JS_URL}}", p.assets["js/portal.js"], "{{MUSIC_PROGRESS_JS_URL}}", p.assets["js/music-progress.js"],
 		"{{MUSIC_RESUME_JS_URL}}", p.assets["js/music-resume.js"], "{{MUSIC_RESUME_CSS_URL}}", p.assets["css/music-resume.css"],
 		"{{PORTAL_RETURN_URL}}", html.EscapeString(target), "{{PORTAL_ERROR}}", html.EscapeString(message),

@@ -50,7 +50,26 @@ void main(){
     vec3 spec=reflect(-view,n);
     float glint=pow(max(0.,dot(spec,normalize(vec3(-.32,.55,.86)))),34.);
     float glitter=grain(gl_FragCoord.xy);
-    if(kind==1||kind==3){
+    if(kind==20){
+        // Facets pick up a cool horizon and twin strips of reflected light.
+        vec3 bary=vec3(1.-uv.x-.5*uv.y,uv.x-.5*uv.y,uv.y);
+        vec3 edge=smoothstep(vec3(.0),max(vec3(.00001),fwidth(bary)*.85),bary);
+        float bevel=1.-min(min(edge.x,edge.y),edge.z);
+        float horizon=spec.y+.19*spec.x;
+        float strip=exp(-32.*abs(horizon+.23))+.74*exp(-38.*abs(spec.x+.55));
+        float mirror=smoothstep(.08,.54,horizon);
+        vec3 violet=vec3(.56,.38,.98);
+        vec3 env=mix(violet,vec3(.56,.97,1.),.5+.5*spec.x);
+        c*=.21+.33*sun+.48*mirror;
+        c+=env*(.09*sun+.41*strip+.25*rim*rim);
+        c+=vec3(.73,.9,1.)*(bevel*(.12+.29*sun)+1.42*glint);
+    }else if(kind==26){
+        c*=.64+.40*sun+glitter*.05;
+        c+=warm*.19*rim*rim;
+    }else if(kind==27){
+        c*=.57+.45*sun+glitter*.045;
+        c+=warm*(.21*glint+.17*rim*rim);
+    }else if(kind==1||kind==3){
         // Softboxes, a dark equator and a narrow rim on polished metal or glass.
         float band=spec.y+.12*spec.x;
         float flash=smoothstep(.68,.92,band);

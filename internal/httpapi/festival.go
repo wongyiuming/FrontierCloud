@@ -33,7 +33,9 @@ const (
 var festivalTypes = map[string]string{
 	"portal.js": "text/javascript", "worker.js": "text/javascript", "render.js": "text/javascript",
 	"christmas.wasm": "application/wasm", "spring.wasm": "application/wasm",
-	"christmas.webp": "image/webp", "spring.webp": "image/webp", "festival.css": "text/css",
+	"ice.wasm": "application/wasm", "courtyard.wasm": "application/wasm",
+	"christmas.webp": "image/webp", "spring.webp": "image/webp",
+	"ice.webp": "image/webp", "courtyard.webp": "image/webp", "festival.css": "text/css",
 }
 
 type festivalManifest struct {

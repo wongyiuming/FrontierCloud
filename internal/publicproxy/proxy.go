@@ -21,8 +21,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/network"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 	"golang.org/x/net/idna"
 )
 
@@ -305,6 +305,10 @@ var publicAssets = map[string]struct{}{
 	"/static/festival/festival.css":   {},
 	"/static/festival/christmas.wasm": {},
 	"/static/festival/spring.wasm":    {},
+	"/static/festival/ice.wasm":       {},
+	"/static/festival/courtyard.wasm": {},
+	"/static/festival/ice.webp":       {},
+	"/static/festival/courtyard.webp": {},
 	"/static/festival/manifest.json":  {},
 	"/static/festival/christmas.webp": {},
 	"/static/festival/spring.webp":    {},

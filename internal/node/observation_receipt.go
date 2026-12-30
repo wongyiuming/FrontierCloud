@@ -6,8 +6,8 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/stun"
+	"github.com/wongyiuming/fronitercloud/internal/protocol"
+	"github.com/wongyiuming/fronitercloud/internal/stun"
 )
 
 // ReportObservation sends a local UDP return-path observation to the Master

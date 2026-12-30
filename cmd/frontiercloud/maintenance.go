@@ -10,10 +10,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/maintenance"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	sqlitestore "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/fronitercloud/internal/maintenance"
+	"github.com/wongyiuming/fronitercloud/internal/store"
+	sqlitestore "github.com/wongyiuming/fronitercloud/internal/store/sqlite"
 )
 
 type maintenanceReport struct {

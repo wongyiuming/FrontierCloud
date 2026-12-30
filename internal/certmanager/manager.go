@@ -20,8 +20,8 @@ import (
 
 	"github.com/caddyserver/certmagic"
 	"github.com/mholt/acmez/v3/acme"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/certificate"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/filelease"
+	"github.com/wongyiuming/fronitercloud/internal/certificate"
+	"github.com/wongyiuming/fronitercloud/internal/filelease"
 	"go.uber.org/zap"
 	"golang.org/x/net/netutil"
 )

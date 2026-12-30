@@ -3,13 +3,13 @@ package media
 import (
 	"context"
 	"errors"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
+	"github.com/wongyiuming/fronitercloud/internal/node"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 type lostGlobalRenameCommit struct {

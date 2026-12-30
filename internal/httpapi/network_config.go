@@ -5,7 +5,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
+	"github.com/wongyiuming/fronitercloud/internal/node"
 )
 
 func (p *Public) ConfigureNetwork(control *node.Service) { p.control = control }

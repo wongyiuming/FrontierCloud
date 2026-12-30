@@ -17,11 +17,11 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/admin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/observation"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/security"
+	"github.com/wongyiuming/fronitercloud/internal/admin"
+	"github.com/wongyiuming/fronitercloud/internal/network"
+	"github.com/wongyiuming/fronitercloud/internal/node"
+	"github.com/wongyiuming/fronitercloud/internal/observation"
+	"github.com/wongyiuming/fronitercloud/internal/security"
 )
 
 func TestAdminHTTPRedisContract(t *testing.T) {

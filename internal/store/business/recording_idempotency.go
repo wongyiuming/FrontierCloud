@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 // This opt-in primitive is not installed by product startup. Its table and

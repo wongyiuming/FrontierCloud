@@ -5,7 +5,7 @@ import (
 	"io"
 	"sync"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 func plaintextContentDigest(etag string) (string, bool) {

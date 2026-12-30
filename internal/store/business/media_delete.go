@@ -8,7 +8,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 // Exact binary path scopes. SQLite LIKE alone is normally

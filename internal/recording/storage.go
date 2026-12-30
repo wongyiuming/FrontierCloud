@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/filelease"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/fsutil"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/filelease"
+	"github.com/wongyiuming/fronitercloud/internal/fsutil"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 var ErrRecovery = errors.New("recording storage requires recovery")

@@ -17,7 +17,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/certificate"
+	"github.com/wongyiuming/fronitercloud/internal/certificate"
 )
 
 const (

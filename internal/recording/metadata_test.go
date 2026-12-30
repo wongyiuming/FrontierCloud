@@ -3,7 +3,7 @@ package recording
 import (
 	"bytes"
 	"encoding/binary"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 	"strings"
 	"testing"
 )

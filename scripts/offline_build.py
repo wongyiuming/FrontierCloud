@@ -201,7 +201,8 @@ def local_compose(template: str, refs: dict[str, str]) -> str:
 
     for name, image in refs.items():
         if name in ("web", "nginx"):
-            replace(r"frontiercloud-plain-" + name + r":local$", image)
+            selector = "${FRONTIERCLOUD_" + name.upper() + "_IMAGE:-frontiercloud-plain-" + name + ":local}"
+            replace(re.escape(selector) + "$", image)
             dockerfile = "Dockerfile" if name == "web" else "nginx/Dockerfile"
             replace(r"^    build:\n      context: \.\n      dockerfile: " + dockerfile
                     + r"\n      args: \{REVISION: [^\n]+\}\n", "")

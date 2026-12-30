@@ -21,12 +21,12 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/pquerna/otp/totp"
 	"github.com/redis/go-redis/v9"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/karaoke"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/publicproxy"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/recording"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/karaoke"
+	"github.com/wongyiuming/fronitercloud/internal/network"
+	"github.com/wongyiuming/fronitercloud/internal/protocol"
+	"github.com/wongyiuming/fronitercloud/internal/publicproxy"
+	"github.com/wongyiuming/fronitercloud/internal/recording"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 const relayFixtureRelation = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

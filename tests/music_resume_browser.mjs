@@ -46,6 +46,8 @@ function portalPage() {
         PORTAL_THEME_ATTR:'', PORTAL_RETURN_URL:home, PORTAL_STYLE:content('css/portal.css').toString(),
         PORTAL_SHELL:content('js/portal-shell.js').toString(), PORTAL_BRAND:content('brand/frontier-entertainment.webp').toString('base64'),
         PORTAL_SPRING:content('media/portal-spring.webp').toString('base64'),
+        PORTAL_COURTYARD:content('media/portal-courtyard.webp').toString('base64'),
+        PORTAL_ICE:content('media/portal-ice.webp').toString('base64'),
         PORTAL_CHRISTMAS:content('media/portal-christmas.webp').toString('base64'),
         MUSIC_RESUME_CSS_URL:'/static/css/music-resume.css',
     };

@@ -1,4 +1,4 @@
-module github.com/wongyiuming/FrontierCloud-Gin-Plain
+module github.com/wongyiuming/fronitercloud
 
 go 1.26.12
 

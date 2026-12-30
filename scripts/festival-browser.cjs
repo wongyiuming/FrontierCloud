@@ -14,7 +14,7 @@ const cycle = churn ? 4 : 20;
 const uhd = process.argv.includes('--uhd');
 const egl = process.argv.includes('--egl');
 const viewport = uhd ? {width:3840, height:2160} : {width:1920, height:1080};
-assert(['spring', 'christmas'].includes(theme) && Number.isFinite(seconds) && seconds > 0);
+assert(['spring', 'christmas', 'ice', 'courtyard'].includes(theme) && Number.isFinite(seconds) && seconds > 0);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function check() {

@@ -65,7 +65,7 @@ async function capture(browser,theme) {
                 const original=WebGL2RenderingContext.prototype.uniform4fv;
                 let previous=0,frames=0,wrapped=false;
                 WebGL2RenderingContext.prototype.uniform4fv=function(location,values){
-                    if(values.length===4 && values[2]===Number(name==='spring') && values[3]===0 && values[0]>0) {
+                    if(values.length===4 && values[2]===['christmas','spring','ice','courtyard'].indexOf(name) && values[3]===0 && values[0]>0) {
                         if(previous>175 && values[0]<5)wrapped=true;
                         if(values[0]!==previous) frames++;
                         previous=values[0];
@@ -103,6 +103,11 @@ async function capture(browser,theme) {
         args:egl ? ['--enable-gpu','--use-angle=gl-egl','--enable-webgl'] : ['--enable-unsafe-swiftshader'],
     });
     try {
-        for(const theme of ['christmas','spring'])await capture(browser,theme);
+        const variants = ['christmas','spring','ice','courtyard'];
+        const requested = process.argv.slice(3).filter(arg => !arg.startsWith('--'));
+        for (const theme of requested.length ? requested : variants) {
+            if (!variants.includes(theme)) throw new Error('Unknown theme');
+            await capture(browser, theme);
+        }
     } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

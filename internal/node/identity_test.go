@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
-	sqlitestore "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/vault"
+	"github.com/wongyiuming/fronitercloud/internal/protocol"
+	sqlitestore "github.com/wongyiuming/fronitercloud/internal/store/sqlite"
+	"github.com/wongyiuming/fronitercloud/internal/vault"
 )
 
 func TestIdentityRestartAndMissingSecretFailClosed(t *testing.T) {

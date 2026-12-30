@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/hostsecurity"
+	"github.com/wongyiuming/fronitercloud/internal/hostsecurity"
 )
 
 func TestCaptureHealthIsIndependentOfSelfAddressDiscovery(t *testing.T) {

@@ -3,9 +3,9 @@ package httpapi
 import (
 	"errors"
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/certificate"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/certificate"
+	"github.com/wongyiuming/fronitercloud/internal/node"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 	"unicode/utf8"
 )
 

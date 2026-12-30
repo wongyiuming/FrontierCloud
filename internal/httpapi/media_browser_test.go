@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/media"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 // Supply a generated silent MP3 to exercise the native decoder over distinct

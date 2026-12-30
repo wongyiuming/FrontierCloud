@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/maintenance"
+	"github.com/wongyiuming/fronitercloud/internal/maintenance"
 )
 
 func TestStorageHandoverRequiresClosedGateAndNeverBootstrapsMissingData(t *testing.T) {

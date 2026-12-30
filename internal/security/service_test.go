@@ -11,9 +11,9 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	storeSQLite "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/fronitercloud/internal/store"
+	storeSQLite "github.com/wongyiuming/fronitercloud/internal/store/sqlite"
 )
 
 func TestPolicyPublishesNginxSnapshotAndPreservesDurableEnforcement(t *testing.T) {

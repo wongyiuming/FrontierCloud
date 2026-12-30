@@ -13,9 +13,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/filelease"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/fsutil"
+	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/fronitercloud/internal/filelease"
+	"github.com/wongyiuming/fronitercloud/internal/fsutil"
 )
 
 const Binding = ".native-store"

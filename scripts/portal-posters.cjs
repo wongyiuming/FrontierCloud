@@ -1,5 +1,5 @@
 // Re-encode the reviewed time-zero exports for the critical HTML budget.
-// Run from the repository root after replacing either 4K scene export.
+// Run from the repository root after replacing a 4K scene export.
 const { chromium } = require('playwright');
 const { readFileSync, writeFileSync } = require('node:fs');
 const { strict: assert } = require('node:assert');
@@ -8,7 +8,10 @@ async function main() {
     const browser = await chromium.launch({executablePath: process.env.FC_CHROME_EXECUTABLE || undefined});
     try {
         const page = await browser.newPage({offline:true});
-        for (const theme of ['christmas', 'spring']) {
+        const themes = ['christmas', 'spring', 'ice', 'courtyard'];
+        const requested = process.argv.slice(2);
+        for (const theme of requested.length ? requested : themes) {
+            assert.ok(themes.includes(theme));
             const source = readFileSync('festival/assets/' + theme + '.webp');
             const encoded = await page.evaluate(async input => {
                 const image = new Image();

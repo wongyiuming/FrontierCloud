@@ -1,6 +1,6 @@
-# FrontierCloud-Gin-Plain
+# fronitercloud
 
-FrontierCloud-Gin-Plain is a standalone media service written in Go. It stores
+FrontierCloud is a standalone media service written in Go. It stores
 media, lyrics, cover art, recordings, and their directories in plaintext. The
 player reads media directly over HTTPS and supports HTTP Range requests,
 preloading, and recovery from interrupted transfers. Plain has no media key
@@ -15,9 +15,8 @@ only for the same Plain generation 16, 17 or 18 installation. Keep the source
 intact. Generation 19 adds the registration policy and preserves existing
 accounts, authenticator bindings and music bookmarks. Rehearse
 the conversion on every node and retain the matching authentication key.
-Build every node from the same reviewed commit. The online installer
-defaults to the stable branch. To evaluate these changes before release,
-use the source build below from the review branch in isolation.
+Run the same reviewed commit on every node. Test pre-release builds in
+isolation.
 
 The home page remains public. Music, video, karaoke, recordings and the
 personal center require a public account. Register at `/auth/register`,
@@ -39,17 +38,18 @@ static website.
 
 ## Online installation
 
-Use a dedicated Linux host with Bash, Git, Docker Engine, and Docker Compose
-v2. We recommend Compose 2.40.3 or later. Check that Git can read this private
-repository and that the host can reach the Go module sources, container image
-registries, Rust toolchain downloads for `wasm32-unknown-unknown`, and OS package
-repositories. Allow enough memory, disk space, and time for the initial build.
+Use a dedicated Linux x86-64 host with Bash, Docker Engine and Docker Compose v2.
+We recommend Compose 2.40.3 or later. The public images on `ghcr.io` require
+no sign-in, Git checkout or local compilation. The Master also pulls Redis
+and coturn from Docker Hub.
 
-**No version number is required.** The installer checks out the current tip
-of `main` and records its commit ID in the local `.env` file. It builds the
-application and Nginx from source. Docker still needs to pull the base images,
-Redis, and coturn as required by the role. Restarting the services does not
-fetch newer commits.
+**Press Enter for the latest published `main` image.** For isolated testing,
+choose `pre-release`. A channel becomes available after its first successful
+image publication. The installer reads the Web image's commit, pulls the
+matching Nginx image for the Master and copies the Compose template from Web
+without running it. It saves the commit and image digests in `.env`. Restarts
+use those digests even if the channel advances. For each additional node,
+enter the Master's full `FRONTIERCLOUD_REVISION` value at the version prompt.
 
 | Role | Inbound ports | Data directory |
 | --- | --- | --- |
@@ -68,28 +68,77 @@ NAT rules and enforce IP bans. Confirm that the host allows this. Check for
 conflicting Compose project names or volumes and for environment variables
 that could override the Compose configuration.
 
-On **each new host**, start in a clean working directory. Paste the entire
-block once, select the role, and enter the public DNS name or IPv4 address
-when prompted.
+On **each new host**, paste the entire block once in a clean working
+directory. This creates `frontiercloud-plain-<role>`. Use the
+[recovery procedure](#recreating-containers-updates-and-recovery) for an
+existing deployment.
 
 ```bash
 (
   set -euo pipefail
   umask 077
+  fail() { echo "$*" >&2; exit 1; }
+  docker compose version
   read -rp 'Role (site, direct, relay) [site] > ' role </dev/tty
-  role=$(printf '%s' "$role" | tr 'A-Z' 'a-z')
-  if [[ -z "$role" ]]; then role=site; fi
-  case "$role" in site|direct|relay) ;; *) echo 'Invalid role' >&2; exit 1 ;; esac
+  role="${role,,}"
+  role="${role:-site}"
+  case "$role" in
+    site) project=frontiercloud-gin-plain; file=docker-compose.yaml ;;
+    direct|relay) project=frontiercloud-plain-storage; file=docker-compose.storage.yaml ;;
+    *) fail 'Invalid role' ;;
+  esac
   read -rp 'Public DNS name or IPv4 address > ' host </dev/tty
-  [[ "$host" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || { echo 'Invalid host' >&2; exit 1; }
+  [[ "$host" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || fail 'Invalid host'
+  read -rp 'Version (main, pre-release or full commit) [main] > ' tag </dev/tty
+  tag="${tag:-main}"
+  if [[ "$tag" =~ ^[0-9a-f]{40}$ ]]; then tag="sha-$tag"; fi
+  [[ "$tag" =~ ^(main|pre-release|sha-[0-9a-f]{40})$ ]] || fail 'Invalid version'
+
   dir="frontiercloud-plain-$role"
-  [[ ! -e "$dir" ]] || { echo "Directory exists: $dir" >&2; exit 1; }
-  git clone --single-branch --branch main https://github.com/wongyiuming/FrontierCloud-Gin-Plain.git "$dir"
-  cd "$dir"
+  [[ ! -e "$dir" && ! -L "$dir" ]] || fail "Directory exists: $dir"
+  for key in COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE \
+             DATA_DIRECTORY FRONTIERCLOUD_WEB_IMAGE FRONTIERCLOUD_NGINX_IMAGE FRONTIERCLOUD_REVISION \
+             TLS_ENABLED SERVER_NAME STORAGE_TRANSPORT STORAGE_PORT STORAGE_ENDPOINT; do
+    [[ ! -v "$key" ]] || fail "Unset $key before installing"
+  done
+  containers=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
+  volumes=$(docker volume ls -q --filter "name=${project}_")
+  [[ -z "$containers$volumes" ]] || fail "Existing containers or volumes for $project"
+
+  pull_image() {
+    local repo="ghcr.io/wongyiuming/fronitercloud-$1" refs ref
+    docker pull "$repo:$2" >&2 || return 1
+    refs=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$repo:$2") || return 1
+    while read -r ref; do
+      if [[ "${ref%@*}" == "$repo" && "${ref#*@}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        echo "$ref"
+        return
+      fi
+    done <<<"$refs"
+    fail "Missing digest for $repo:$2"
+  }
+  revision() { docker image inspect -f '{{index .Config.Labels "frontiercloud.revision"}}' "$1"; }
+  web=$(pull_image web "$tag")
+  rev=$(revision "$web")
+  [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || fail 'Invalid Web revision'
+  [[ "$tag" != sha-* || "$tag" == "sha-$rev" ]] || fail 'Web revision mismatch'
+  if [[ "$role" == site ]]; then
+    nginx=$(pull_image nginx "sha-$rev")
+    [[ "$(revision "$nginx")" == "$rev" ]] || fail 'Nginx revision mismatch'
+  fi
+
+  mkdir "$dir"
+  cd "./$dir"
+  cid=$(docker create --pull never "$web")
+  trap 'docker rm "$cid" >/dev/null' EXIT
+  docker cp "$cid:/app/deploy/$file" "$file"
   {
-    printf 'FRONTIERCLOUD_REVISION=%s\nTLS_ENABLED=true\nSERVER_NAME=%s\n' "$(git rev-parse HEAD)" "$host"
-    if [[ "$role" != site ]]; then
-      printf 'COMPOSE_FILE=docker-compose.storage.yaml\nSTORAGE_TRANSPORT=%s\n' "$role"
+    printf 'COMPOSE_FILE=%s\nFRONTIERCLOUD_REVISION=%s\nFRONTIERCLOUD_WEB_IMAGE=%s\n' "$file" "$rev" "$web"
+    printf 'TLS_ENABLED=true\nSERVER_NAME=%s\n' "$host"
+    if [[ "$role" == site ]]; then
+      printf 'FRONTIERCLOUD_NGINX_IMAGE=%s\n' "$nginx"
+    else
+      printf 'STORAGE_TRANSPORT=%s\n' "$role"
       if [[ "$role" == direct ]]; then
         printf 'STORAGE_ENDPOINT=https://%s\n' "$host"
       else
@@ -99,9 +148,10 @@ when prompted.
   } >.env
   docker compose config -q
   docker compose config --services | grep -Fx host-port-monitor
-  docker compose build
-  docker compose up -d --no-build --wait
+  if [[ "$role" == site ]]; then docker compose pull redis stun; fi
+  docker compose up -d --pull never --no-build --wait
   docker compose ps -a
+  echo "FRONTIERCLOUD_REVISION=$rev"
 )
 ```
 
@@ -176,7 +226,21 @@ The selected ingress always reads its own media locally.
    and restore the previous policies. Confirm playback before removing any
    candidate configuration.
 
-## Offline build
+## Build from source
+
+For a local build, use a fresh checkout of the reviewed commit and a clean
+Docker host. The Dockerfiles fetch base images, Go modules, Rust toolchains
+and OS packages. Follow the [role configuration](#configure-a-source-build)
+below. Leave `FRONTIERCLOUD_WEB_IMAGE` and `FRONTIERCLOUD_NGINX_IMAGE` unset
+so Compose uses the local tags. From the checkout, run
+
+```bash
+docker compose config -q
+FRONTIERCLOUD_REVISION="$(git rev-parse HEAD)" docker compose build
+docker compose up -d --no-build --wait
+```
+
+### Offline build
 
 Prepare the kit on an online machine with the same CPU architecture as the
 target host. Install Docker and Python 3.12, then run this command from the
@@ -197,15 +261,7 @@ python3 -m scripts.offline_build build "$HOME/plain-install"
 cd "$HOME/plain-install"
 ```
 
-- For the Master, copy `.env.example` to `.env` and set `SERVER_NAME`.
-- For storage, copy `.env.storage.example` to `.env`. Set `SERVER_NAME`,
-  `STORAGE_ENDPOINT`, and the transport settings. Add
-  `COMPOSE_FILE=docker-compose.storage.yaml` to `.env`.
-
-Verify that `docker compose config --services` includes `host-port-monitor`.
-Start the services with `docker compose up -d --pull never --no-build --wait`.
-
-The kit includes the Rust toolchain and WASM target for both optional
+The kit includes the Rust toolchain and WASM target for all four optional
 scenes. Preparing it needs a connection. The actual compilation uses
 isolated build networks. Public certificate issuance and
 renewal still require network access, as does communication between nodes.
@@ -213,6 +269,17 @@ On a fully disconnected host, only limited Standalone mode is available.
 Use the Master configuration with `TLS_ENABLED=false` and
 `SERVER_NAME=localhost` in an isolated environment. This mode cannot verify
 HTTPS administration or node pairing.
+
+### Configure a source build
+
+- For the Master, copy `.env.example` to `.env` and set `SERVER_NAME`.
+- For storage, copy `.env.storage.example` to `.env`. Set `SERVER_NAME`,
+  `STORAGE_ENDPOINT`, and the transport settings. Add
+  `COMPOSE_FILE=docker-compose.storage.yaml` to `.env`.
+
+Verify that `docker compose config --services` includes `host-port-monitor`.
+For the offline kit, start the services with
+`docker compose up -d --pull never --no-build --wait`.
 
 ## Operations
 
@@ -275,12 +342,12 @@ not need to allowlist the user or the entire port.
 ### Recreating containers, updates, and recovery
 
 - To recreate containers at the same version, run
-  `docker compose up -d --no-build --force-recreate`. Preserve the project
+  `docker compose up -d --pull never --no-build --force-recreate`. Preserve the project
   name, configuration, data directory, and volumes for keys and certificates.
   Never use `down -v`. Only one Web process may write to each data directory.
 - Before an update, stop writes and shut down the services. Back up `.env`,
-  the entire data directory, all named volumes, the corresponding source
-  commit, and the images while the services are offline.
+  the matching Compose file, the entire data directory, all named volumes,
+  the corresponding commit ID and the images while the services are offline.
 - Run the same commit on the Master and all storage nodes. When starting in
   stages, start the Master first, then storage. New storage nodes request IP
   policy synchronization by digest. Older Masters do not recognize this

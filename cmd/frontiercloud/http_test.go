@@ -15,15 +15,15 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/recording"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/security"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	sqlitestore "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
-	contracts "github.com/wongyiuming/FrontierCloud-Gin-Plain/protocol"
+	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/fronitercloud/internal/media"
+	"github.com/wongyiuming/fronitercloud/internal/network"
+	"github.com/wongyiuming/fronitercloud/internal/node"
+	"github.com/wongyiuming/fronitercloud/internal/recording"
+	"github.com/wongyiuming/fronitercloud/internal/security"
+	"github.com/wongyiuming/fronitercloud/internal/store"
+	sqlitestore "github.com/wongyiuming/fronitercloud/internal/store/sqlite"
+	contracts "github.com/wongyiuming/fronitercloud/protocol"
 )
 
 func nativeHTTPFixture(t *testing.T) *gin.Engine {

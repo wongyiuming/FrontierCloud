@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/caddyserver/certmagic"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/certificate"
+	"github.com/wongyiuming/fronitercloud/internal/certificate"
 )
 
 func ipCacheKeys(m *Manager) []string {

@@ -10,7 +10,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 type StorageAbsenceReceipt struct {

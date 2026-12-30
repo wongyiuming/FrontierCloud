@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/search"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/media"
+	"github.com/wongyiuming/fronitercloud/internal/search"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 func TestMediaAdminBusinessTreeVisibilityPriorities(t *testing.T) {

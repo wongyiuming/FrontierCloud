@@ -52,8 +52,9 @@ function state() {
 
 // Keep the two local browser harnesses on the same portal template, nonce
 // handling, public contract and immutable asset URLs as the HTTP fixture.
+const themes = ['christmas','spring','ice','courtyard'];
 function portal(response,theme=new Date().getMonth()===11?'christmas':'spring') {
-    assert(['christmas','spring'].includes(theme));
+    assert(themes.includes(theme));
     const nonce = randomBytes(32).toString('base64').replace(/=+$/,'');
     const s = state();
     const mode = !s.trusted?'unknown':s.preparing?'preparing':s.enabled?'on':'off';
@@ -71,6 +72,8 @@ function portal(response,theme=new Date().getMonth()===11?'christmas':'spring') 
         PORTAL_MODE:mode, PORTAL_REVISION:s.revision??'', PORTAL_THEME:theme,
         PORTAL_THEME_ATTR:mode==='off'?'':'data-theme="'+theme+'"',
         PORTAL_SPRING:content('static/media/portal-spring.webp').toString('base64'),
+        PORTAL_ICE:content('static/media/portal-ice.webp').toString('base64'),
+        PORTAL_COURTYARD:content('static/media/portal-courtyard.webp').toString('base64'),
         PORTAL_CHRISTMAS:content('static/media/portal-christmas.webp').toString('base64'),
     };
     const html = template.replace(/\{\{([A-Z_]+)\}\}/g, (_,key)=>{
@@ -462,10 +465,10 @@ async function run(){
             // A later yield can expose an incomplete card despite a valid poster.
             await page.emulateMedia({reducedMotion:'reduce'});
             await page.goto(origin+'/auth');
-            for (const theme of ['christmas','spring']) {
+            for (const theme of themes) {
                 await page.evaluate(value=>localStorage.setItem('portal.festival.theme',value),theme);
                 for (const boundary of ['<body>', '<div id="portal-stills"', '<img id="still-christmas"',
-                    '<img id="still-spring"', '<div id="portal-scene"',
+                    '<img id="still-spring"', '<img id="still-ice"', '<img id="still-courtyard"', '<div id="portal-scene"',
                     '<main id="portal"', '<h1 id="portal-title"']) {
                     cutBefore = boundary;
                     await page.goto(origin+'/auth');
@@ -544,7 +547,7 @@ async function run(){
                 session.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(()=>{});
                 frames.push({at:Math.round(event.metadata.timestamp*1000),data:event.data});
             });
-            for (const theme of ['christmas','spring']) {
+            for (const theme of themes) {
                 choose(true);
                 await page.evaluate(value=>localStorage.setItem('portal.festival.theme',value),theme);
                 let release;
@@ -636,7 +639,7 @@ async function run(){
             choose(false);
             await page.goto(origin+'/auth');
             choose(true);
-            for (const theme of ['christmas','spring']) {
+            for (const theme of themes) {
                 for (const size of ['wide','screen']) {
                     await page.evaluate(value=>localStorage.setItem('portal.festival.theme',value),theme);
                     await visit('login',size);
@@ -682,7 +685,7 @@ async function run(){
                     document.addEventListener(event,()=>window.lifecycle.push({event,at:Date.now(),hidden:document.hidden}));
                 }
             });
-            for (const theme of ['spring','christmas']) {
+            for (const theme of themes) {
                 await page.evaluate(value=>localStorage.setItem('portal.festival.theme',value),theme);
                 for(const duration of durations) {
                     for(const step of ['login','account']) {
@@ -720,7 +723,7 @@ async function run(){
         if (gecko) {
             // Headless Firefox can expose the canvas APIs without a usable GPU.
             // Both its native outcome and its reduced-motion path are recorded.
-            for(const theme of ['christmas','spring']){
+            for(const theme of themes){
                 await page.evaluate(value=>localStorage.setItem('portal.festival.theme',value),theme);
                 await visit('login');
                 await page.waitForFunction(()=>document.querySelector('canvas.painted') ||
@@ -757,7 +760,7 @@ async function run(){
         const controlsOnly = process.argv.includes('--controls-only');
         const viewsOnly = process.argv.includes('--views-only');
         if (!controlsOnly && !viewsOnly) {
-            for (const theme of ['spring','christmas']) {
+            for (const theme of themes) {
                 await page.evaluate(value=>localStorage.setItem('portal.festival.theme',value),theme);
                 await session.send('Network.clearBrowserCache');
                 activity=[];
@@ -812,7 +815,7 @@ async function run(){
             return;
         }
         if (!controlsOnly) {
-            for(const theme of ['christmas','spring']){
+            for(const theme of themes){
                 await page.evaluate(value=>localStorage.setItem('portal.festival.theme',value),theme);
                 fault='login-status';
                 await page.setViewportSize({width:1920,height:1080});
@@ -836,7 +839,7 @@ async function run(){
                     await visit(step);
                     await render();
                     assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
-                    assert(!activity.some(name=>name.includes(theme==='spring'?'christmas.':'spring.')));
+                    assert(!activity.some(name=>themes.some(other=>other!==theme && name.includes('/'+other+'.'))));
                     if (step==='login') {
                         assert(await input.isEditable());
                         assert(await page.getByRole('button',{name:'登录',exact:true}).isEnabled());
@@ -919,7 +922,7 @@ async function run(){
         await visit('login');
         await render();
         await input.fill('synthetic');
-        for(const name of ['christmas','spring','christmas','spring']) await click(name);
+        for(const name of ['christmas','ice','courtyard','spring']) await click(name);
         await render();
         assert.equal(await input.inputValue(),'synthetic');
         assert.equal(await scene.locator('canvas').count(),1);

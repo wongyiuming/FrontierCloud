@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/filelease"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/fsutil"
+	"github.com/wongyiuming/fronitercloud/internal/filelease"
+	"github.com/wongyiuming/fronitercloud/internal/fsutil"
 )
 
 const Marker = ".frontiercloud-native-maintenance"

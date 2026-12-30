@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
+	"github.com/wongyiuming/fronitercloud/internal/media"
 )
 
 type uploadReader struct {

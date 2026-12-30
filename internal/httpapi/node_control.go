@@ -5,20 +5,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/observation"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/stun"
+	"github.com/wongyiuming/fronitercloud/internal/observation"
+	"github.com/wongyiuming/fronitercloud/internal/stun"
 	"io"
 	"net/http"
 	"net/netip"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/security"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/fronitercloud/internal/network"
+	"github.com/wongyiuming/fronitercloud/internal/node"
+	"github.com/wongyiuming/fronitercloud/internal/protocol"
+	"github.com/wongyiuming/fronitercloud/internal/security"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 func nodeHTTPS(c *gin.Context, settings config.Config, resolver *network.Resolver) bool {

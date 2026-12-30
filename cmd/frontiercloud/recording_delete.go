@@ -10,11 +10,11 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/recording"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	sqlitestore "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/fronitercloud/internal/node"
+	"github.com/wongyiuming/fronitercloud/internal/recording"
+	"github.com/wongyiuming/fronitercloud/internal/store"
+	sqlitestore "github.com/wongyiuming/fronitercloud/internal/store/sqlite"
 )
 
 // Operator-only deletion uses the same journal, signed physical cleanup receipt

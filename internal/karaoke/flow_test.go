@@ -15,8 +15,8 @@ import (
 
 	"github.com/pquerna/otp/totp"
 	"github.com/redis/go-redis/v9"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store/sqlite"
 )
 
 func authenticatorCode(t *testing.T, secret string, now time.Time) string {

@@ -14,7 +14,8 @@ const {PNG} = require('pngjs');
 const {choose, portal, observePortal} = require('../scripts/festival-acceptance.cjs');
 const folder = process.env.FC_PAINT_EVIDENCE || '.cache/portal-paint';
 const viewport = {width:1366,height:768};
-const controls = ['off', 'christmas', 'spring'];
+const themes = ['christmas', 'ice', 'spring', 'courtyard'];
+const controls = ['off', ...themes];
 const refs = {};
 const samples = [];
 let current, revision;
@@ -73,7 +74,7 @@ function classify(frame) {
     const png = PNG.sync.read(frame);
     const scores = {};
     for (const [theme, ref] of Object.entries(refs)) {
-        scores[theme] = [distance(png,ref,120,760), distance(png,ref,845,1330), distance(png,ref,12,345,8,100)];
+        scores[theme] = [distance(png,ref,120,760), distance(png,ref,845,1330), distance(png,ref,12,570,8,100)];
     }
     const label = controls.find(theme => scores[theme].every(error => error < 7)) || 'unclassified';
     return {scores,label};
@@ -149,7 +150,7 @@ try {
     await new Promise(resolve => listener.listen(0,'127.0.0.1',resolve));
     const origin = 'http://127.0.0.1:' + listener.address().port;
     for (const mode of controls) await capture(browser,origin,mode,0);
-    for (const theme of ['spring','christmas']) {
+    for (const theme of themes) {
         for (let i = 1; i <= 5; i++) await capture(browser,origin,theme,i);
     }
     for (const sample of samples) {

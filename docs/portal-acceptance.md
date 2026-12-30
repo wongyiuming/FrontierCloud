@@ -22,7 +22,7 @@ Before accepting a replacement, run `TestFestivalAuthorityAndRecovery`,
 `TestFestivalAnonymousErrorPages`, `TestFestivalAdminAndFallback`,
 `TestFestivalAdminAndFallbackRealRedis` with isolated Redis and
 `TestFestivalIngressRejectsLegacyPortal`. Verify every opt-in browser
-scenario actually ran. Compare both themes at the Master and each selected
+scenario actually ran. Compare all four themes at the Master and each selected
 entry with a cold cache, on return after suspension and under combined
 resource failure. Record submission, publication, receipt and visible change
 separately. Preserve screen-level traces from before each transition through

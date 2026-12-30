@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/logsafe"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/logsafe"
+	"github.com/wongyiuming/fronitercloud/internal/protocol"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 func heartbeatWindow(previous map[string]any, rtt int, now int64) map[string]any {

@@ -10,8 +10,8 @@ import (
     "testing"
     "time"
 
-    "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-    storeSQLite "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+    "github.com/wongyiuming/fronitercloud/internal/config"
+    storeSQLite "github.com/wongyiuming/fronitercloud/internal/store/sqlite"
 )
 
 func TestHostPolicyMonitorReconnect(t *testing.T){

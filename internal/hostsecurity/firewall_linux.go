@@ -8,7 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/portpolicy"
+	"github.com/wongyiuming/fronitercloud/internal/portpolicy"
 	"io"
 	"net/netip"
 	"os/exec"

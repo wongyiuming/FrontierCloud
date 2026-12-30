@@ -2,7 +2,7 @@ package business
 
 import (
 	"context"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 // Reset rotates only local identity. Encrypted revocation tombstones and cold

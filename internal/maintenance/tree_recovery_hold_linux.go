@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/fsutil"
+	"github.com/wongyiuming/fronitercloud/internal/fsutil"
 	"golang.org/x/sys/unix"
 )
 

@@ -11,8 +11,9 @@ const shell = new Script(readFileSync(new URL('../static/js/portal-shell.js', im
     {filename:'static/js/portal-shell.js'});
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const status = '/api/v1/media/festival-renderer';
-const files = Object.fromEntries(['portal.js','render.js','worker.js','festival.css','spring.wasm',
-    'christmas.wasm','spring.webp','christmas.webp'].map(name => [name, 'b'.repeat(64)]));
+const themes = ['christmas', 'ice', 'spring', 'courtyard'];
+const files = Object.fromEntries(['portal.js','render.js','worker.js','festival.css',
+    ...themes.flatMap(theme => [theme + '.wasm', theme + '.webp'])].map(name => [name, 'b'.repeat(64)]));
 const manifest = Buffer.from(JSON.stringify({version:2,files}));
 const digest = bytes => createHash('sha256').update(bytes).digest();
 const version = digest(manifest).toString('hex');
@@ -42,14 +43,14 @@ class Element extends EventTarget {
 }
 
 function page(mode = 'on') {
-    const requests = [], workers = [], timers = new Map();
+    const requests = [], workers = [], timers = new Map(), storage = new Map();
     const root = new Element(), scene = new Element(), controls = {};
     const elements = {'#portal-scene':scene, '#portal-tools':new Element()};
     root.style = {setProperty(name, value) { this[name] = value; }, removeProperty(name) { delete this[name]; }};
-    for (const theme of ['christmas', 'spring']) {
+    for (const theme of themes) {
         elements['#still-' + theme] = {src:'data:image/webp;base64,AAA=', naturalWidth:1920, naturalHeight:1080, async decode() {}};
     }
-    for (const name of ['christmas','spring','pause','dinner','retry']) {
+    for (const name of [...themes,'pause','dinner','retry']) {
         controls[name] = elements['[data-action="' + name + '"]'] = new Element();
     }
     root.dataset = {mode, revision:mode === 'unknown' ? '' : '4', preferred:'spring'};
@@ -76,6 +77,7 @@ function page(mode = 'on') {
     let now = 100000;
     const context = {
         window, document, Event, AbortController, matchMedia:() => reduced,
+        localStorage:{setItem:(key, value) => storage.set(key, value)},
         Date:{now:() => now}, performance:{now:() => 0}, TextDecoder, btoa,
         crypto:{subtle:{digest:async (_, bytes) => digest(bytes)}},
         Image:class extends Element {
@@ -85,7 +87,10 @@ function page(mode = 'on') {
         },
         Worker:class {
             constructor() { workers.push(this); }
-            postMessage(msg) { this.view = msg.view; }
+            postMessage(msg) {
+                if (msg.type === 'start') this.wasm = msg.wasm;
+                this.view = msg.view;
+            }
             terminate() { this.stopped = true; }
             frame(frames, time, generation = this.view.generation) {
                 this.onmessage({data:{type:'frame', width:800, height:600, frames, time, generation,
@@ -120,7 +125,7 @@ function page(mode = 'on') {
         await reply(setting());
         await reply(manifest);
     }
-    return {requests, workers, timers, scene, root, window, document, controls, reduced,
+    return {requests, workers, timers, scene, root, window, document, controls, reduced, storage,
         hidden, timer, reply, start, advance:ms => { now += ms; }, open:() => shell.runInNewContext(context)};
 }
 
@@ -210,10 +215,12 @@ test('disable cancels the package and rendering timers, retaining only core prop
     assert.deepEqual([...tab.timers.values()].sort(), [1000,2500]);
     assert.equal(tab.workers.length, 0);
     assert.equal(tab.root.dataset.theme, undefined);
+    assert.equal(tab.document.querySelector('#portal-tools').children.length, 0);
     tab.timer(1000)();
     await tab.reply({...setting(5, false), preparing:true});
     assert.equal(tab.root.dataset.mode, 'preparing');
     assert.equal(tab.root.dataset.theme, 'spring');
+    assert.ok(themes.every(theme => tab.controls[theme].isConnected));
     assert.equal(tab.requests.at(-1).url, status);
     tab.timer(1000)();
     await tab.reply(setting(6));
@@ -256,6 +263,19 @@ test('mismatched manifest and missing packages leave a themed core with bounded 
     assert.equal(tab.requests.at(-1).options.cache, 'reload');
     await tab.reply(manifest);
     assert.equal(tab.workers.length, 1);
+});
+
+test('an incomplete version 2 package cannot start even with a matching digest', async () => {
+    for (const name of ['ice.wasm', 'ice.webp', 'courtyard.wasm', 'courtyard.webp']) {
+        const tab = page();
+        const partial = Buffer.from(JSON.stringify({version:2, files:{...files, [name]:undefined}}));
+        tab.open();
+        await tab.reply({...setting(), version:digest(partial).toString('hex')});
+        await tab.reply(partial);
+        assert.equal(tab.workers.length, 0, name);
+        assert.equal(tab.scene.children.length, 0);
+        assert.equal(tab.root.dataset.theme, 'spring');
+    }
 });
 
 test('a correctly hashed legacy controller cannot load during a rolling upgrade', async () => {
@@ -419,6 +439,47 @@ test('failed authority and controls cannot restart animation before a fresh conf
     assert.equal(tab.root.dataset.mode, 'on');
     tab.timer(1000)();
     await tab.reply(setting());
+    assert.equal(tab.workers.length, 2);
+});
+
+test('each choice selects one matching still and worker without reloading the package', async () => {
+    const tab = page();
+    await tab.start();
+    for (const theme of themes) {
+        const previous = tab.workers.at(-1);
+        tab.controls[theme].click();
+        await settle();
+        assert.equal(previous.stopped, true);
+        assert.equal(tab.root.dataset.theme, theme);
+        assert.equal(tab.storage.get('portal.festival.theme'), theme);
+        assert.deepEqual(themes.filter(key => tab.controls[key]['aria-pressed'] === 'true'), [theme]);
+        const url = '/static/festival/' + theme;
+        assert.equal(tab.workers.at(-1).wasm, url + '.wasm?v=' + files[theme + '.wasm'].slice(0, 16));
+        assert.deepEqual(tab.scene.children.filter(el => el.src).map(el => el.src),
+            [url + '.webp?v=' + files[theme + '.webp'].slice(0, 16)]);
+    }
+    assert.equal(tab.requests.length, 2);
+});
+
+test('a late still decode cannot override a newer choice or a disable', async () => {
+    const tab = page();
+    await tab.start();
+    let finish;
+    tab.document.querySelector('#still-courtyard').decode = () => new Promise(resolve => { finish = resolve; });
+    tab.controls.courtyard.click();
+    assert.equal(tab.root.dataset.theme, 'spring');
+    tab.controls.ice.click();
+    await settle();
+    finish();
+    await settle();
+    assert.equal(tab.root.dataset.theme, 'ice');
+    tab.controls.courtyard.click();
+    tab.timer(15000)();
+    await tab.reply(setting(5, false));
+    finish();
+    await settle();
+    assert.equal(tab.root.dataset.theme, undefined);
+    assert.equal(tab.storage.get('portal.festival.theme'), 'ice');
     assert.equal(tab.workers.length, 2);
 });
 

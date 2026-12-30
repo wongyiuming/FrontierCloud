@@ -5,8 +5,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/protocol"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 // ConfigureSelectedAdminOrigin is startup-only and is sourced solely from the

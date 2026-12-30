@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/security"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	storeSQLite "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/fronitercloud/internal/security"
+	"github.com/wongyiuming/fronitercloud/internal/store"
+	storeSQLite "github.com/wongyiuming/fronitercloud/internal/store/sqlite"
 )
 
 // This test must run only in a disposable Linux network namespace. It refuses

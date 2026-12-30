@@ -147,12 +147,12 @@ class StorageDeploymentContract(unittest.TestCase):
     def test_both_profiles_build_the_same_native_web_image_from_source(self):
         for name in ('docker-compose.yaml', 'docker-compose.storage.yaml'):
             compose = (ROOT / name).read_text(encoding='utf-8')
-            self.assertIn('image: &web-image frontiercloud-plain-web:local', compose)
+            self.assertIn('image: &web-image ${FRONTIERCLOUD_WEB_IMAGE:-frontiercloud-plain-web:local}', compose)
             self.assertIn('pull_policy: never', compose)
             self.assertIn('dockerfile: Dockerfile', compose)
         business = (ROOT / 'docker-compose.yaml').read_text(encoding='utf-8')
         self.assertIn('dockerfile: nginx/Dockerfile', business)
-        self.assertIn('frontiercloud-plain-nginx:local', business)
+        self.assertIn('image: ${FRONTIERCLOUD_NGINX_IMAGE:-frontiercloud-plain-nginx:local}', business)
 
     def test_storage_has_no_business_route_registration(self):
         text = (ROOT / "cmd/frontiercloud/storage.go").read_text(encoding="utf-8")

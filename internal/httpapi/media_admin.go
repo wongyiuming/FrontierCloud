@@ -9,9 +9,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/search"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/fronitercloud/internal/media"
+	"github.com/wongyiuming/fronitercloud/internal/search"
+	"github.com/wongyiuming/fronitercloud/internal/store"
 )
 
 func (a *Admin) mutationAudit(c *gin.Context, action string, paths []string) store.AdminAudit {

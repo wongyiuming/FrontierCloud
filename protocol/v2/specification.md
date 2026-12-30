@@ -1,4 +1,4 @@
-# FrontierCloud-Gin-Plain protocol v2
+# fronitercloud protocol v2
 
 ## 1. Scope and compatibility
 
