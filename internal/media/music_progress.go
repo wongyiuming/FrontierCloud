@@ -10,7 +10,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // Standalone tracks have a durable media ID but no placement ledger. Use

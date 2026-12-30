@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/fronitercloud/internal/diagnostics"
-	"github.com/wongyiuming/fronitercloud/internal/karaoke"
-	"github.com/wongyiuming/fronitercloud/internal/network"
-	"github.com/wongyiuming/fronitercloud/internal/publicproxy"
+	"github.com/wongyiuming/frontiercloud/internal/diagnostics"
+	"github.com/wongyiuming/frontiercloud/internal/karaoke"
+	"github.com/wongyiuming/frontiercloud/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/publicproxy"
 )
 
 const publicHome = "/api/v1/media"

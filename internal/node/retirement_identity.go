@@ -3,7 +3,7 @@ package node
 import (
 	"bytes"
 	"context"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // ValidateRetainedIdentity opens only the runtime's configured vault and proves

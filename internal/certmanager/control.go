@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/certificate"
+	"github.com/wongyiuming/frontiercloud/internal/certificate"
 	"golang.org/x/net/netutil"
 )
 

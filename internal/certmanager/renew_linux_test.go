@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/certificate"
+	"github.com/wongyiuming/frontiercloud/internal/certificate"
 )
 
 // Use short socket paths even when the test driver's TMPDIR is nested.

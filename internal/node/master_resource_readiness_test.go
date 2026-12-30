@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func TestMasterDirectReadinessChecksSignedIdentityTLSAndReader(t *testing.T) {

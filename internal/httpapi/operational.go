@@ -2,7 +2,7 @@ package httpapi
 
 import (
 	"github.com/gin-gonic/gin"
-	contracts "github.com/wongyiuming/fronitercloud/protocol"
+	contracts "github.com/wongyiuming/frontiercloud/protocol"
 )
 
 // RegisterOperational exposes real metrics and the embedded, reviewed protocol

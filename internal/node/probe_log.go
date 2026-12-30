@@ -9,8 +9,8 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/wongyiuming/fronitercloud/internal/logsafe"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/logsafe"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // A control request can carry a credential or challenge in its URL. Do not

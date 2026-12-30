@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/wongyiuming/fronitercloud/internal/bootstrap"
-	"github.com/wongyiuming/fronitercloud/internal/config"
-	"github.com/wongyiuming/fronitercloud/internal/maintenance"
-	"github.com/wongyiuming/fronitercloud/internal/media"
-	"github.com/wongyiuming/fronitercloud/internal/node"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/bootstrap"
+	"github.com/wongyiuming/frontiercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/maintenance"
+	"github.com/wongyiuming/frontiercloud/internal/media"
+	"github.com/wongyiuming/frontiercloud/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func TestPlainTLSBootstrapAndRestart(t *testing.T) {

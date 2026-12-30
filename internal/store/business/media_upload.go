@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // A private filesystem publication journal survives a terminated request. The

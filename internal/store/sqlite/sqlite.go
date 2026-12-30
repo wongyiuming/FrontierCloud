@@ -12,9 +12,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
-	"github.com/wongyiuming/fronitercloud/internal/store/business"
-	"github.com/wongyiuming/fronitercloud/internal/store/schema"
+	"github.com/wongyiuming/frontiercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store/business"
+	"github.com/wongyiuming/frontiercloud/internal/store/schema"
 
 	_ "modernc.org/sqlite"
 )

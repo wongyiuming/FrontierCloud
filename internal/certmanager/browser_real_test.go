@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/certificate"
+	"github.com/wongyiuming/frontiercloud/internal/certificate"
 )
 
 // A loopback-only development fixture serves the shipping browser function and

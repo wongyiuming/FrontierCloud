@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func ownedDeleteItem(operation store.DeleteOperation) (store.DeleteItem, error) {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // Rename manifests share the durable mutation ledger, not a new logical table.

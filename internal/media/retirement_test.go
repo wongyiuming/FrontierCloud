@@ -3,8 +3,8 @@ package media
 import (
 	"context"
 	"errors"
-	"github.com/wongyiuming/fronitercloud/internal/filelease"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 	"io/fs"
 	"os"
 	"path/filepath"

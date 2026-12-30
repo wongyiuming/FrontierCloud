@@ -10,8 +10,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/wongyiuming/fronitercloud/internal/protocol"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/protocol"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // ProbeVerifiedPlain performs a bounded synthetic read through the same index

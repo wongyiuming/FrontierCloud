@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/protocol"
+	"github.com/wongyiuming/frontiercloud/internal/protocol"
 )
 
 func TestControlNotFoundDistinguishedFromFailure(t *testing.T) {

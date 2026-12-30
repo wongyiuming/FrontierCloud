@@ -17,8 +17,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/wongyiuming/fronitercloud/internal/store/schema"
-	"github.com/wongyiuming/fronitercloud/migrations"
+	"github.com/wongyiuming/frontiercloud/internal/store/schema"
+	"github.com/wongyiuming/frontiercloud/migrations"
 	_ "modernc.org/sqlite"
 )
 

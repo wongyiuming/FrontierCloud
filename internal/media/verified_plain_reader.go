@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 const plainChunkBytes = 1 << 20

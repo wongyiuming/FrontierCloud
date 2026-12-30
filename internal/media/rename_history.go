@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 var offlineLeaseName = regexp.MustCompile(`^\.(session|global-rename)-[a-f0-9]{32}\.lease$`)

@@ -7,11 +7,11 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/fronitercloud/internal/config"
-	"github.com/wongyiuming/fronitercloud/internal/network"
-	"github.com/wongyiuming/fronitercloud/internal/security"
-	"github.com/wongyiuming/fronitercloud/internal/store"
-	storeSQLite "github.com/wongyiuming/fronitercloud/internal/store/sqlite"
+	"github.com/wongyiuming/frontiercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/security"
+	"github.com/wongyiuming/frontiercloud/internal/store"
+	storeSQLite "github.com/wongyiuming/frontiercloud/internal/store/sqlite"
 )
 
 func TestSecurityMiddlewarePersistsUnknownOperationsNotBusiness404s(t *testing.T) {

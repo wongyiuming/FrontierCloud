@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/protocol"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/protocol"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func TestPeerIngressObservationRequiresAuthenticatedHeartbeatAndIsMonotonic(t *testing.T) {

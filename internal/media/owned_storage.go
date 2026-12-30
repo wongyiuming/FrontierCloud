@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/filelease"
-	"github.com/wongyiuming/fronitercloud/internal/fsutil"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/fsutil"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 var ownedObjectID = regexp.MustCompile(`^[a-f0-9]{64}$`)

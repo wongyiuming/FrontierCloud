@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wongyiuming/fronitercloud/internal/ownerfence"
-	"github.com/wongyiuming/fronitercloud/internal/store"
-	"github.com/wongyiuming/fronitercloud/internal/store/business"
+	"github.com/wongyiuming/frontiercloud/internal/ownerfence"
+	"github.com/wongyiuming/frontiercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store/business"
 )
 
 func TestMasterUploadRequiresHeldOwnerFenceWhenMarked(t *testing.T) {

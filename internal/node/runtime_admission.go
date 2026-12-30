@@ -9,10 +9,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/wongyiuming/fronitercloud/internal/deployment"
-	"github.com/wongyiuming/fronitercloud/internal/filelease"
-	"github.com/wongyiuming/fronitercloud/internal/fsutil"
-	"github.com/wongyiuming/fronitercloud/internal/maintenance"
+	"github.com/wongyiuming/frontiercloud/internal/deployment"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/fsutil"
+	"github.com/wongyiuming/frontiercloud/internal/maintenance"
 )
 
 const runtimeReceipt = ".native-runtime"

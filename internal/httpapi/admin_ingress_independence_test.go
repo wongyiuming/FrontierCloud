@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wongyiuming/fronitercloud/internal/admin"
-	"github.com/wongyiuming/fronitercloud/internal/node"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/admin"
+	"github.com/wongyiuming/frontiercloud/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func TestAuthenticatedMasterAdminReadsTreeAfterPublicIngressChanges(t *testing.T) {

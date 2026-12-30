@@ -3,14 +3,14 @@ package httpapi
 import (
 	"bytes"
 	"errors"
-	"github.com/wongyiuming/fronitercloud/internal/logsafe"
+	"github.com/wongyiuming/frontiercloud/internal/logsafe"
 	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/fronitercloud/internal/brand"
+	"github.com/wongyiuming/frontiercloud/internal/brand"
 )
 
 func (p *Public) brandLogo(c *gin.Context) {

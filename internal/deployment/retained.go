@@ -4,7 +4,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/config"
 )
 
 // ReadRetainedBinding verifies the selected native store without creating a

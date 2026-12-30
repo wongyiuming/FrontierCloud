@@ -6,7 +6,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func (s *Service) priorityScope(ctx context.Context, name, kind string) (store.PriorityScope, error) {

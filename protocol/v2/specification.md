@@ -1,4 +1,4 @@
-# fronitercloud protocol v2
+# frontiercloud protocol v2
 
 ## 1. Scope and compatibility
 

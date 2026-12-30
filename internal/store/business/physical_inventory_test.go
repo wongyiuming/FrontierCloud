@@ -3,7 +3,7 @@ package business_test
 import (
 	"context"
 	"errors"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 	"strings"
 	"testing"
 )

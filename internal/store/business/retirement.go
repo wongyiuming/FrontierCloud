@@ -3,7 +3,7 @@ package business
 import (
 	"context"
 	"database/sql"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 	"time"
 )
 

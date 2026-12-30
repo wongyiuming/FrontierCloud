@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/logsafe"
+	"github.com/wongyiuming/frontiercloud/internal/logsafe"
 )
 
 const batchSize = 64

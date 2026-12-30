@@ -1,4 +1,4 @@
-# fronitercloud
+# frontiercloud
 
 FrontierCloud is a standalone media service written in Go. It stores
 media, lyrics, cover art, recordings, and their directories in plaintext. The
@@ -106,7 +106,7 @@ existing deployment.
   [[ -z "$containers$volumes" ]] || fail "Existing containers or volumes for $project"
 
   pull_image() {
-    local repo="ghcr.io/wongyiuming/fronitercloud-$1" refs ref
+    local repo="ghcr.io/wongyiuming/frontiercloud-$1" refs ref
     docker pull "$repo:$2" >&2 || return 1
     refs=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$repo:$2") || return 1
     while read -r ref; do

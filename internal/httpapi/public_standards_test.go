@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/config"
 )
 
 func TestPublicStandardsUseStandardOriginNotRequestHost(t *testing.T) {

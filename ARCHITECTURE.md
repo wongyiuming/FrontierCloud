@@ -1,4 +1,4 @@
-# fronitercloud architecture
+# frontiercloud architecture
 
 ## Business data
 

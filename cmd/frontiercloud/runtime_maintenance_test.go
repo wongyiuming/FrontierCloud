@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/config"
-	"github.com/wongyiuming/fronitercloud/internal/maintenance"
+	"github.com/wongyiuming/frontiercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/maintenance"
 )
 
 func TestNativeServerMaintenanceProcess(t *testing.T) {

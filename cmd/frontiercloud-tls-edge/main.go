@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/certedge"
+	"github.com/wongyiuming/frontiercloud/internal/certedge"
 )
 
 func main() {

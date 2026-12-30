@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
