@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
-	"github.com/wongyiuming/fronitercloud/migrations"
+	"github.com/wongyiuming/frontiercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/migrations"
 )
 
 func (r *Repository) InspectMaintenance(ctx context.Context) (store.MaintenanceSnapshot, error) {

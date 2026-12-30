@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // HTTPS protects the per-request authentication key in transit. The signed

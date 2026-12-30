@@ -10,8 +10,8 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/wongyiuming/fronitercloud/internal/node"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func (s *Service) masterDirectOpen(ctx context.Context, resourceID, objectID string) (store.GlobalMedia, *Stream, error) {

@@ -9,7 +9,7 @@
     const scene = document.querySelector('#portal-scene');
     const musicStyle = document.querySelector('#portal-music-style');
     if (musicStyle) musicStyle.media = 'all';
-    const themes = ['christmas', 'ice', 'spring', 'courtyard'];
+    const themes = ['christmas', 'ice', 'pelican'];
     const actions = [...themes, 'pause', 'dinner'];
     const controls = {};
     for (const key of [...actions, 'retry']) {

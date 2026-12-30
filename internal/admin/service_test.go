@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/wongyiuming/fronitercloud/internal/config"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 type memoryCache struct {

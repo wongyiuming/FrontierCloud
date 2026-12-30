@@ -11,12 +11,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/config"
-	"github.com/wongyiuming/fronitercloud/internal/deployment"
-	"github.com/wongyiuming/fronitercloud/internal/fsutil"
-	"github.com/wongyiuming/fronitercloud/internal/maintenance"
-	"github.com/wongyiuming/fronitercloud/internal/node"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/deployment"
+	"github.com/wongyiuming/frontiercloud/internal/fsutil"
+	"github.com/wongyiuming/frontiercloud/internal/maintenance"
+	"github.com/wongyiuming/frontiercloud/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func preparePlainRuntime(ctx context.Context, settings config.Config, gate *maintenance.Gate) error {

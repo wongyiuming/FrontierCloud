@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/portpolicy"
+	"github.com/wongyiuming/frontiercloud/internal/portpolicy"
 )
 
 func TestPolicyExpiryDuringOutageInIsolatedNamespace(t *testing.T) {

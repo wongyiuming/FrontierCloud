@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/wongyiuming/fronitercloud/internal/protocol"
+	"github.com/wongyiuming/frontiercloud/internal/protocol"
 )
 
 var ErrRecordingMissing = errors.New("录音不存在")

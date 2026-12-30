@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/network"
-	"github.com/wongyiuming/fronitercloud/internal/protocol"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/protocol"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // MasterDirectClaim is a short-lived read grant signed by the Master node's

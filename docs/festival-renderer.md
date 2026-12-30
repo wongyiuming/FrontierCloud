@@ -11,8 +11,8 @@ design. Authentication and access checks remain independent of animation.
 See the [access policy](public-auth-portal.md) and
 [status contract](../protocol/v2/specification.md#portal-rendering).
 
-All four scenes are available year-round when the administrator enables
-the renderer. The server selects `christmas` in December and `spring`
+All three scenes are available year-round when the administrator enables
+the renderer. The server selects `christmas` in December and `pelican`
 otherwise. Before parsing the body, an inline script checks the local
 preference `portal.festival.theme`. If storage is unavailable or the value
 is missing or unrecognized, the server choice stands.
@@ -20,14 +20,18 @@ is missing or unrecognized, the server choice stands.
 | Button | Preference | Full-size first frame |
 | --- | --- | --- |
 | `极光圣诞` | `christmas` | [Spruce under the aurora](../festival/assets/christmas.webp) |
-| `冰晶圣诞` | `ice` | [Crystal fir](../festival/assets/ice.webp) |
-| `锦鲤新春` | `spring` | [Koi lantern](../festival/assets/spring.webp) |
-| `新春庄园` | `courtyard` | [New Year courtyard](../festival/assets/courtyard.webp) |
+| `冰晶圣诞` | `ice` | [Violet starlight tree](../festival/assets/ice.webp) |
+| `鹈鹕骑单车` | `pelican` | [Pelican on a seaside ride](../festival/assets/pelican.webp) |
 
 Selecting another theme decodes its matching still before updating the
 scene and controls. The renderer releases the previous scene. It requests
 the optional full-size poster and WebAssembly module only for the selected
 theme. The preference cannot enable or disable the site setting.
+
+After upgrading from the four-scene bundle, reload an open portal tab
+to get the new controls and posters. The older page expects assets the new
+manifest omits and can remain on a still frame. On a fresh navigation,
+a preference for a retired scene follows the normal server default.
 
 On login, registration or account pages, the display button removes the
 private panel immediately. The browser can retain the previous form in
@@ -53,9 +57,9 @@ cropped poster instead. Turning the renderer off clears both backgrounds.
 ### First frame and authority
 
 At startup, Web loads `static/media/portal.html`, `static/css/portal.css`,
-`static/js/portal-shell.js` and four pinned 1920 × 1080 scene exports.
+`static/js/portal-shell.js` and three pinned 1920 × 1080 scene exports.
 It rejects an incompatible template or a missing or mismatched core poster.
-The HTML carries the mode, revision, theme, critical CSS, all four WebP data
+The HTML carries the mode, revision, theme, critical CSS, all three WebP data
 URLs and a small configuration client. This includes disabled documents
 so a previously open tab can cover the old controls before enable commits.
 Only `data-mode="off"` selects the lightweight palette. No separate
@@ -139,14 +143,10 @@ pattern, logo or other external file from them is used by the renderer.
 
 | Study | Original interpretation |
 | --- | --- |
-| [WrapPlay, Aurora Noël](https://wrapplay.com/) | The current default green spruce, faceted gold star, warm spiral and snowy alpine skyline set the final Christmas direction. The portal has its own geometry, lighting and controls. |
-| [Sam's Club seasonal gifts, Walmart China](https://www.walmart.cn/newsroom/1884.html) | A pair of gourd lamps, fine gilt edges and traditional knots turn the koi into a tabletop festival ornament. |
+| [WrapPlay, Aurora Noël](https://wrapplay.com/) | The green spruce, faceted gold star, warm spiral and snowy alpine skyline informed the `christmas` scene. |
+| [WrapPlay, c22](https://wrapplay.com/c22/) | A supplied screenshot guided the framing, white star, spiral of violet light and floating illustrations in `ice`. |
 | [Galeries Lafayette Haussmann, Christmas under the dome](https://haussmann.galerieslafayette.com/en/fairy-christmas-in-paris/) | A single bright star above smaller decorations establishes the scale of the tree. |
 | [Longwood Gardens, Stories Among the Stars](https://longwoodgardens.org/blog/2026-12-16/stories-among-stars) | Light sits at different depths in the branches. |
-| [Palace Museum, restored lanterns](https://www.dpm.org.cn/show/248565.html) | Tiered supports and low pendants surround the silk lantern. |
-| [Yuyuan lantern festival, Fosun](https://www.fosun.com/content/details46_4076.html) | A single large fish crosses the central gap. A smaller school follows a curved path behind the ornament. |
-| [Zigong lantern festival, Ministry of Culture and Tourism](https://www.mct.gov.cn/wlbphone/wlbydd/xxfb/qglb/sc/202501/t20250122_958018.html) | Fretwork, blossoms and lantern outlines frame the edges. |
-| [Mole Manor seasonal festivities, Xiaomi Games](https://game.xiaomi.com/viewpoint/1325603414_1643455083009_13) | Animal guests in festive jackets greet visitors at a snowy courtyard gate. |
 
 ### Christmas under the aurora
 
@@ -159,45 +159,30 @@ and the central pool of reflected light anchor the parcels in the snow.
 
 The tree turns four times over three minutes while snow falls in separate
 depth layers. Lights breathe in groups, with a rising crest every 45 seconds.
-The two wider accents peak at 36 and 125 seconds. The photo cards, camera,
-gesture controls and soundtrack of the reference site are outside this
-portal. This composition supersedes the earlier greenhouse and train study.
+The two wider accents peak at 36 and 125 seconds. Both Christmas scenes
+use the portal's controls. Neither needs a camera, photo library or audio.
 
-### Crystal fir
+### Violet starlight tree
 
-Nine tiers of cut crystal branches turn above a frozen fjord. Separate
-faces catch the aurora at different angles. Icicles, colored ornaments
-and pairs of hanging chains follow the branch tips. Two intersecting
-snowflakes keep the crown visible as the tree rotates.
+A luminous white star crowns a rotating spiral against a blue and violet
+nebula. A dense strand of light and a more diffuse cloud form the tree
+from 46,700 particles. Additional glints extend past its outline. Glass
+ornaments turn with the tree while 17 wrapped gifts circle its base.
+Seven illustrated mountain cards float among falling blossoms and petals.
+The renderer draws these cards from geometry and never requests photos.
 
-### New Year koi lantern
+### Pelican on a seaside ride
 
-The moon gate on a lacquered plinth holds a leaping silk koi above jade
-waves, flanked by two gourd lamps, blossoms and red knots. A bridge and
-distant towers sit behind the main display. Water catches a broken
-reflection below it. Twenty-five samples along the spine shape the body
-and overlapping scales each frame. Fins pick up a separate wave. Gold
-edges distinguish vermilion folds from blue-green silk. Lanterns, tassels
-and blossom respond to related wind phases with a lag at the tassels.
-
-The school follows four broad orbits over three minutes. Short local
-firework sequences include ascent, expansion, falling embers and quiet
-intervals. The wider light accents peak at 54 and 138 seconds.
-
-### New Year courtyard
-
-A red panda and a white rabbit in Tang-style jackets greet visitors under
-a tiled gate. Curved sleeves, embroidered edges and knotted fastenings
-follow the figures as they move. Hand-drawn gold strokes form the pair
-of vertical Spring Festival couplets and the horizontal greeting above
-the gate. Lanterns light the snow and plum blossoms. Fireworks begin
-after the opening frame and fade before the next cycle.
+A white pelican pedals a vintage red bicycle along a sunlit coast.
+The crank drives the pedals and sets the pace of the wheels. Inverse
+kinematics keeps the rider's webbed feet on the pedals as the knees bend.
+The scarf streams behind the bird and gulls cross the distant sky.
 
 ### Authorship and licensing
 
 The mesh generators, seeded layout, animation, material programs, graphics
 bridge, controls and CSS in `festival/` were created for this repository.
-This change grants no new rights to third-party works. The four full-size
+This change grants no new rights to third-party works. The three full-size
 WebP images are exports from these same scenes at animation time zero.
 The core stills are smaller copies of those exports. The test page
 captures the canvas alone. No font, mesh library, texture atlas, audio or
@@ -214,14 +199,13 @@ Rust compiles each theme separately. `init` constructs an indexed mesh,
 partitions fixed geometry, moving geometry and highlights, and exports
 the embedded shader sources. `frame` chooses the perspective framing for
 the aspect ratio, form layout and display mode and evaluates a 180-second
-timeline. Only the koi scene computes a spine pose. Each scene then
-schedules the sky, depth-tested solids, translucent
+timeline. Each scene then schedules the sky, depth-tested solids, translucent
 shadows, lights and final composite. The transparent pass uses
 premultiplied alpha so lights can add radiance while soft shadows
 attenuate the background. The scene imports have no DOM, cookies,
 URL, storage, authentication, microphone or camera access. The native JS
-bridge binds WebGL 2 resources and uploads anonymous camera, time and
-pose values. It uses a dedicated Worker and OffscreenCanvas where
+bridge binds WebGL 2 resources and uploads camera and animation parameters.
+It uses a dedicated Worker and OffscreenCanvas where
 available. A main-thread fallback yields between program builds and checks
 the previous GPU fence without waiting before submitting further work.
 The optional 4K poster can load during authentication startup. It joins
@@ -240,9 +224,8 @@ message from an old view cannot certify a fresh frame. The samples measure
 GPU output. They cannot establish what reached a physical display.
 
 A cached color and depth target preserves occlusion when moving geometry
-crosses the static background. The composite uses mip levels for halo detail
-and a screen-space reflection for the water in the koi scene. Glass, silk and
-reflection are stylized shading approximations. The projection is fixed
+crosses the static background. The composite uses mip levels for halo detail.
+Glass, silk and reflections use stylized shading. The projection is fixed
 during playback. Portrait repositions the subject above the form, landscape
 shifts it to the side and display mode recenters it. The render target
 uses the display pixel ratio subject to the device texture, renderbuffer
@@ -284,7 +267,7 @@ The small project-specific imports avoid a generated runtime.
 When the reviewed 3840 × 2160 scene exports change, regenerate their
 core copies from the repository root using Playwright and a local
 Chromium executable. With no scene arguments the script overwrites all
-four core WebP files. Append one or more preference names to regenerate
+three core WebP files. Append one or more preference names to regenerate
 only those scenes. Use a clean development checkout and review the
 output before changing the pins.
 
@@ -294,7 +277,8 @@ sha256sum static/media/portal-*.webp
 ```
 
 The script runs offline, checks the source dimensions and re-encodes
-each 1920 × 1080 copy at WebP quality 0.90 with a limit below 340 KiB.
+each 1920 × 1080 copy starting at WebP quality 0.90. If necessary, it
+reduces the encoding quality to keep each core poster below 340 KiB.
 Browser encoders can produce different bytes. Verify each theme visually
 and pin the reviewed SHA-256 digests in `internal/httpapi/portal.go`.
 Check the resulting HTML against the public proxy's 8 MiB response limit.
@@ -310,7 +294,7 @@ directory. An optional output argument must be absolute or relative to
 
 ```sh
 rustup target add --toolchain 1.85.1 wasm32-unknown-unknown
-for scene in christmas ice spring courtyard; do
+for scene in christmas ice pelican; do
   (cd festival && cargo test --locked --offline --features "$scene") || exit 1
 done
 sh festival/build.sh
@@ -319,11 +303,12 @@ docker build --target festival-builder -t portal-scene-check .
 docker run --network none --rm portal-scene-check sha256sum /out/manifest.json
 ```
 
-Cargo builds each of the four modules with the lockfile and network access disabled.
+Cargo builds each of the three modules offline using the lockfile.
 The initial Rust toolchain, target and Docker base images must be available
 before an isolated build. The Web and Nginx build stages both run this script.
 It checks each response against 8 MiB, then writes a version 2 manifest
-of SHA-256 digests. The shell and server both reject the older self-starting
+with ten SHA-256 digests covering three modules, three posters, three
+scripts and one stylesheet. The shell and server both reject the older self-starting
 controller's version 1 manifest. The first 16 hex digits of a file digest identify its
 URL version. The manifest itself has a digest, independent of the operator
 revision. The live revision check always bypasses HTTP caches. After
@@ -357,7 +342,7 @@ node scripts/festival-acceptance.cjs .cache/scene/firefox --firefox
 node scripts/festival-acceptance.cjs .cache/scene/freeze --freeze
 node scripts/festival-acceptance.cjs .cache/scene/background --background
 node scripts/festival-acceptance.cjs .cache/scene/extended --freeze --extended
-for scene in christmas ice spring courtyard; do
+for scene in christmas ice pelican; do
   node scripts/festival-browser.cjs .cache/scene/soak "$scene" 3670 || exit 1
   node scripts/festival-browser.cjs .cache/scene/short-run/steady "$scene" 160 || exit 1
   node scripts/festival-browser.cjs .cache/scene/short-run "$scene" 100 --churn || exit 1
@@ -385,7 +370,7 @@ collection between switches to distinguish unreachable DOM objects from
 retained state. The Firefox command checks the native fallback, controls,
 typing, reduced motion and both disabled cache states.
 
-The `--background` command exercises all four themes with delayed assets,
+The `--background` command exercises all three themes with delayed assets,
 fullscreen, a real tab switch and an explicit site shutdown of the renderer.
 It checks the first sampled compositor image on return and looks for new
 animated frames. Capture gaps and physical screens need independent review.
@@ -412,7 +397,7 @@ or advancing GPU clock alone cannot prove zero exposed frames.
 
 The capture script exports a 3840 by 2160 first frame per theme. Append
 one or more preference names to capture a subset. Compare the output
-with `festival/assets/*.webp` before replacing any of the four
+with `festival/assets/*.webp` before replacing any of the three
 reviewed fallbacks. Exact WebP bytes can vary by GPU and browser encoder.
 With `--record`, it also records an uninterrupted silent 3840 by 2160 clip
 per scene and observes the shader clock wrapping through zero. The

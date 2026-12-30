@@ -5,8 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/fronitercloud/internal/noderetirement"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/noderetirement"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 	"io"
 	"strings"
 )

@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/wongyiuming/fronitercloud/internal/node"
-	"github.com/wongyiuming/fronitercloud/internal/stun"
+	"github.com/wongyiuming/frontiercloud/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/stun"
 	"net"
 	"net/http"
 	"net/netip"
@@ -14,9 +14,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/fronitercloud/internal/network"
-	"github.com/wongyiuming/fronitercloud/internal/observation"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/observation"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 type MasterProbe struct {

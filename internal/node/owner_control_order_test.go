@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // A non-reentrant synthetic lock makes a missing inherited repository lease

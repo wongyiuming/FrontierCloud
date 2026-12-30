@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
-	"github.com/wongyiuming/fronitercloud/internal/store/business"
-	sqlitestore "github.com/wongyiuming/fronitercloud/internal/store/sqlite"
+	"github.com/wongyiuming/frontiercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store/business"
+	sqlitestore "github.com/wongyiuming/frontiercloud/internal/store/sqlite"
 )
 
 func TestIngressLeaseChild(t *testing.T) {

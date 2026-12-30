@@ -16,12 +16,12 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/fronitercloud/internal/network"
-	"github.com/wongyiuming/fronitercloud/internal/node"
-	"github.com/wongyiuming/fronitercloud/internal/protocol"
-	"github.com/wongyiuming/fronitercloud/internal/recording"
-	"github.com/wongyiuming/fronitercloud/internal/store"
-	"github.com/wongyiuming/fronitercloud/internal/store/sqlite"
+	"github.com/wongyiuming/frontiercloud/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/protocol"
+	"github.com/wongyiuming/frontiercloud/internal/recording"
+	"github.com/wongyiuming/frontiercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store/sqlite"
 )
 
 type candidateHTTPTransport struct {

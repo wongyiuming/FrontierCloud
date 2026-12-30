@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/migrations"
+	"github.com/wongyiuming/frontiercloud/migrations"
 )
 
 var definition = regexp.MustCompile("(?i)^CREATE (?:UNIQUE )?(TABLE|INDEX)(?: IF NOT EXISTS)?\\s+[" + "\x60" + "\"]?(\\w+)")

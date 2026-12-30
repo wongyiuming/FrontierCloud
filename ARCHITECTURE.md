@@ -1,4 +1,4 @@
-# fronitercloud architecture
+# frontiercloud architecture
 
 ## Business data
 
@@ -91,7 +91,7 @@ each new operation. Access fails closed if the check is unavailable.
 
 All frontend work MUST use HTML, CSS and native JavaScript. Use the DOM, CSS, Canvas, SVG and browser Web APIs. No JSX, TSX, frontend frameworks, framework runtimes or third-party rendering engines are shipped. This applies to public pages, players and administration.
 
-The sole exception is optional Rust compiled to WebAssembly for the four
+The sole exception is optional Rust compiled to WebAssembly for the three
 festival scenes on the public authentication and account portal. Forms,
 navigation and all other pages remain native. The default lightweight
 portal loads no festival code. No third-party scene engine is allowed.

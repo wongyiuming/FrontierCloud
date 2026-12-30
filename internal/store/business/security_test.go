@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func TestDurableIPSecurityConcurrentAccountingPoliciesAndSummary(t *testing.T) {

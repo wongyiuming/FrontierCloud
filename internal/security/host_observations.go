@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/logsafe"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/logsafe"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // RunHostObservations connects only to the monitor's read-only volume. A

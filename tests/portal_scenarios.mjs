@@ -156,7 +156,7 @@ export async function checkUHD(page, origin, {account, paths, evidence, PNG}) {
         if (evidence) await page.screenshot({path:evidence + '/' + title + '.jpg', quality:91});
     }
 
-    for (const theme of ['christmas','ice','spring','courtyard']) {
+    for (const theme of ['christmas','ice','pelican']) {
         await control(theme).click();
         await page.waitForSelector('html[data-theme=' + theme + ']', {state:'attached'});
         await page.focus('#username');

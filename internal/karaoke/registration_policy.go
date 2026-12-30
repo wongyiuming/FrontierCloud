@@ -3,7 +3,7 @@ package karaoke
 import (
 	"context"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func (s *Service) RegistrationPolicy(ctx context.Context) (store.RegistrationPolicy, error) {

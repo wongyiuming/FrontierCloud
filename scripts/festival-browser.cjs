@@ -7,14 +7,14 @@ const assert = require('node:assert/strict');
 const {server,choose,manifestHash} = require('./festival-acceptance.cjs');
 
 const report = path.resolve(process.argv[2] || '.cache/festival-check');
-const theme = process.argv[3] || 'spring';
+const theme = process.argv[3] || 'pelican';
 const seconds = Number(process.argv[4] || '45');
 const churn = process.argv.includes('--churn');
 const cycle = churn ? 4 : 20;
 const uhd = process.argv.includes('--uhd');
 const egl = process.argv.includes('--egl');
 const viewport = uhd ? {width:3840, height:2160} : {width:1920, height:1080};
-assert(['spring', 'christmas', 'ice', 'courtyard'].includes(theme) && Number.isFinite(seconds) && seconds > 0);
+assert(['pelican', 'christmas', 'ice'].includes(theme) && Number.isFinite(seconds) && seconds > 0);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function check() {
@@ -65,7 +65,7 @@ async function check() {
             if (round && round % cycle === 0) {
                 await page.mouse.move(27, 38 + round);
                 await click('dinner');
-                const other=theme === 'spring' ? 'christmas':'spring';
+                const other=theme === 'pelican' ? 'christmas':'pelican';
                 await click(other);
                 await ready(other);
                 await click(theme);

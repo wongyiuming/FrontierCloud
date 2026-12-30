@@ -162,32 +162,22 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; }
     --field: #031427a6;
     --primary: linear-gradient(115deg, #85cfff, #d7fbff 48%, #90d7f7);
 }
-:root:not([data-mode="off"]):is([data-theme="spring"], [data-theme="courtyard"]) {
-    --accent: #ffda96;
-    --accent-ink: #3b1307;
-    --focus: #fff1ad;
-    --muted: #ebcfc6;
-    --line: #e5a16d99;
-    --surface: #351018;
-    --text: #fff6df;
-    --edge: #f0b65e94;
-    --metal: #ffcd73;
-    --glint: #f4bb657d;
-    --shade: #1b080e;
-    --glass: #310910e0;
-    --shine: #bc2a2099;
-    --field: #1a050c94;
-    --primary: linear-gradient(115deg, #ecac53, #ffe3a0 48%, #eba74a);
-}
-:root:not([data-mode="off"])[data-theme="courtyard"] {
-    --accent: #ffdfac;
-    --muted: #ead2bf;
-    --surface: #341715;
-    --metal: #f5c285;
-    --shade: #1d0c13;
-    --glass: #2b0f14e8;
-    --shine: #a9482685;
-    --primary: linear-gradient(115deg, #edb078, #ffebbc 48%, #f2bd75);
+:root:not([data-mode="off"])[data-theme="pelican"] {
+    --accent: #9ff3eb;
+    --accent-ink: #381407;
+    --focus: #ffedb9;
+    --muted: #c4e5e6;
+    --line: #a6e5e78c;
+    --surface: #0c3846;
+    --text: #fffaf0;
+    --edge: #d1fffb9c;
+    --metal: #ffb48f;
+    --glint: #ffc7a578;
+    --shade: #a2deeb;
+    --glass: #073444ec;
+    --shine: #26999b70;
+    --field: #03263799;
+    --primary: linear-gradient(115deg, #ff9375, #ffd2a1 55%, #ffab80);
 }
 :root[data-mode="off"] :is(#portal-stills, #portal-scene),
 :root[data-mode="off"]:not([data-dinner]) #portal-tools,
@@ -213,8 +203,7 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; }
 #portal-stills img { display: none; object-fit: cover; }
 :root:not([data-mode="off"]):not([data-dinner])[data-theme="christmas"] #still-christmas,
 :root:not([data-mode="off"]):not([data-dinner])[data-theme="ice"] #still-ice,
-:root:not([data-mode="off"]):not([data-dinner])[data-theme="spring"] #still-spring,
-:root:not([data-mode="off"]):not([data-dinner])[data-theme="courtyard"] #still-courtyard { display: block; }
+:root:not([data-mode="off"]):not([data-dinner])[data-theme="pelican"] #still-pelican { display: block; }
 .portal-status, .portal-reload { text-align: center; }
 .portal-status button { margin: 1rem auto; display: block; }
 #portal-title.portal-login-title {
@@ -288,10 +277,6 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; }
         linear-gradient(150deg, #ffffff05 55%, var(--shine) 180%),
         var(--glass);
     box-shadow: inset 0 1px 0 #ffffff20, 0 1.5rem 5rem #0005;
-}
-:root:not([data-mode="off"]):is([data-theme="spring"], [data-theme="courtyard"]) :is(#portal-panel, .portal-status) {
-    border-radius: .95rem;
-    box-shadow: inset 0 0 0 5px #420b12ad, inset 0 0 0 6px #f7c46b40, 0 1.5rem 5rem #10010575;
 }
 :root:not([data-mode="off"]) :is(#portal-panel, .portal-status) .brand {
     display: flex;
@@ -387,8 +372,7 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; }
 /* Keep the selected style identical before and after the shell starts. */
 :root[data-theme="christmas"] #portal-tools button[data-action="christmas"],
 :root[data-theme="ice"] #portal-tools button[data-action="ice"],
-:root[data-theme="spring"] #portal-tools button[data-action="spring"],
-:root[data-theme="courtyard"] #portal-tools button[data-action="courtyard"] {
+:root[data-theme="pelican"] #portal-tools button[data-action="pelican"] {
     border-color: var(--metal);
     background: #ffffff10;
     color: var(--accent);

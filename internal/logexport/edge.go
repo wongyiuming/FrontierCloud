@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
 )
 
 // ListenEdge accepts best-effort datagrams on the private Web/Nginx volume.

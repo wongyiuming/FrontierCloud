@@ -14,7 +14,7 @@ const {PNG} = require('pngjs');
 const {choose, portal, observePortal} = require('../scripts/festival-acceptance.cjs');
 const folder = process.env.FC_PAINT_EVIDENCE || '.cache/portal-paint';
 const viewport = {width:1366,height:768};
-const themes = ['christmas', 'ice', 'spring', 'courtyard'];
+const themes = ['christmas', 'ice', 'pelican'];
 const controls = ['off', ...themes];
 const refs = {};
 const samples = [];
@@ -37,7 +37,7 @@ const listener = createServer(async (req, res) => {
     let body;
     choose(current !== 'off');
     portal({setHeader:(k,v) => res.setHeader(k,v), end:html => { body = html; }},
-        current === 'off' ? 'spring' : current);
+        current === 'off' ? 'pelican' : current);
     revision = Number(body.match(/data-revision="([0-9]+)"/)[1]);
     // The inline still images follow the head. Split inside the first
     // image regardless of the size of the preceding styles and scripts.

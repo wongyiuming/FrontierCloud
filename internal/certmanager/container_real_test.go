@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/caddyserver/certmagic"
-	"github.com/wongyiuming/fronitercloud/internal/certificate"
+	"github.com/wongyiuming/frontiercloud/internal/certificate"
 	"go.uber.org/zap"
 )
 

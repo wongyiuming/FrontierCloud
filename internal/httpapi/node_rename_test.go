@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/fronitercloud/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/node"
 	"strings"
 	"testing"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func TestNodeOwnedRenameAuthenticatesUpstreamPreservesIDsAndRefundsRenamedUpload(t *testing.T) {

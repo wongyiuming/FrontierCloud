@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/certificate"
+	"github.com/wongyiuming/frontiercloud/internal/certificate"
 )
 
 func ipFixture(t *testing.T, host string) (options, *mockCA, *Serving) {

@@ -3,8 +3,8 @@ package security
 import (
 	"context"
 	"errors"
-	"github.com/wongyiuming/fronitercloud/internal/portpolicy"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/portpolicy"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 	"net/netip"
 	"os"
 	"slices"

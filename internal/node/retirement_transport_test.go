@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/wongyiuming/fronitercloud/internal/protocol"
+	"github.com/wongyiuming/frontiercloud/internal/protocol"
 	"net/http"
 	"testing"
 	"time"

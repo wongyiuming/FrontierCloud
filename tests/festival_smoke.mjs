@@ -11,7 +11,7 @@ const shell = new Script(readFileSync(new URL('../static/js/portal-shell.js', im
     {filename:'static/js/portal-shell.js'});
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const status = '/api/v1/media/festival-renderer';
-const themes = ['christmas', 'ice', 'spring', 'courtyard'];
+const themes = ['christmas', 'ice', 'pelican'];
 const files = Object.fromEntries(['portal.js','render.js','worker.js','festival.css',
     ...themes.flatMap(theme => [theme + '.wasm', theme + '.webp'])].map(name => [name, 'b'.repeat(64)]));
 const manifest = Buffer.from(JSON.stringify({version:2,files}));
@@ -53,8 +53,8 @@ function page(mode = 'on') {
     for (const name of [...themes,'pause','dinner','retry']) {
         controls[name] = elements['[data-action="' + name + '"]'] = new Element();
     }
-    root.dataset = {mode, revision:mode === 'unknown' ? '' : '4', preferred:'spring'};
-    if (mode !== 'off') root.dataset.theme = 'spring';
+    root.dataset = {mode, revision:mode === 'unknown' ? '' : '4', preferred:'pelican'};
+    if (mode !== 'off') root.dataset.theme = 'pelican';
     const reduced = Object.assign(new EventTarget(), {matches:false});
     const document = Object.assign(new EventTarget(), {
         currentScript:{nonce:'fixture'}, hidden:false, documentElement:root,
@@ -136,7 +136,7 @@ test('unknown revision and untrusted responses cannot start downloads from a loc
     assert.deepEqual(tab.requests.map(req => req.url), [status]);
     assert.equal(tab.workers.length, 0);
     assert.equal(tab.root.dataset.mode, 'unknown');
-    assert.equal(tab.root.dataset.theme, 'spring');
+    assert.equal(tab.root.dataset.theme, 'pelican');
     tab.timer(1000)();
     await tab.reply(setting());
     assert.match(tab.requests.at(-1).url, /manifest/);
@@ -161,7 +161,7 @@ test('late status across suspension and older disable cannot replace a newer rev
     await tab.reply(setting(5, false));
     assert.equal(tab.root.dataset.revision, '6');
     assert.equal(tab.root.dataset.mode, 'on');
-    assert.equal(tab.root.dataset.theme, 'spring');
+    assert.equal(tab.root.dataset.theme, 'pelican');
 });
 
 test('contradictory disabled responses cannot uncover a lightweight panel', async () => {
@@ -170,7 +170,7 @@ test('contradictory disabled responses cannot uncover a lightweight panel', asyn
         tab.open();
         await tab.reply({...setting(5, false), ...extra});
         assert.equal(tab.root.dataset.mode, 'on');
-        assert.equal(tab.root.dataset.theme, 'spring');
+        assert.equal(tab.root.dataset.theme, 'pelican');
         assert.equal(tab.root.dataset.revision, '4');
         assert.equal(tab.requests.length, 1);
         tab.timer(1000)();
@@ -219,7 +219,7 @@ test('disable cancels the package and rendering timers, retaining only core prop
     tab.timer(1000)();
     await tab.reply({...setting(5, false), preparing:true});
     assert.equal(tab.root.dataset.mode, 'preparing');
-    assert.equal(tab.root.dataset.theme, 'spring');
+    assert.equal(tab.root.dataset.theme, 'pelican');
     assert.ok(themes.every(theme => tab.controls[theme].isConnected));
     assert.equal(tab.requests.at(-1).url, status);
     tab.timer(1000)();
@@ -237,7 +237,7 @@ test('a hidden lightweight tab covers its snapshot and checks again before anima
     const expiry = tab.timer(2500);
     tab.document.dispatchEvent(new Event('freeze'));
     assert.equal(tab.root.dataset.mode, 'unknown');
-    assert.equal(tab.root.dataset.theme, 'spring');
+    assert.equal(tab.root.dataset.theme, 'pelican');
     tab.advance(60000);
     tab.document.dispatchEvent(new Event('resume'));
     expiry();
@@ -258,7 +258,7 @@ test('mismatched manifest and missing packages leave a themed core with bounded 
     await tab.reply(setting());
     await tab.reply(Buffer.concat([manifest, Buffer.from(' ')]));
     assert.equal(tab.workers.length, 0);
-    assert.equal(tab.root.dataset.theme, 'spring');
+    assert.equal(tab.root.dataset.theme, 'pelican');
     tab.timer(1000)();
     assert.equal(tab.requests.at(-1).options.cache, 'reload');
     await tab.reply(manifest);
@@ -266,7 +266,7 @@ test('mismatched manifest and missing packages leave a themed core with bounded 
 });
 
 test('an incomplete version 2 package cannot start even with a matching digest', async () => {
-    for (const name of ['ice.wasm', 'ice.webp', 'courtyard.wasm', 'courtyard.webp']) {
+    for (const name of themes.flatMap(theme => [theme + '.wasm', theme + '.webp'])) {
         const tab = page();
         const partial = Buffer.from(JSON.stringify({version:2, files:{...files, [name]:undefined}}));
         tab.open();
@@ -274,7 +274,7 @@ test('an incomplete version 2 package cannot start even with a matching digest',
         await tab.reply(partial);
         assert.equal(tab.workers.length, 0, name);
         assert.equal(tab.scene.children.length, 0);
-        assert.equal(tab.root.dataset.theme, 'spring');
+        assert.equal(tab.root.dataset.theme, 'pelican');
     }
 });
 
@@ -286,7 +286,7 @@ test('a correctly hashed legacy controller cannot load during a rolling upgrade'
     await tab.reply(legacy);
     assert.equal(tab.workers.length, 0);
     assert.equal(tab.scene.children.length, 0);
-    assert.equal(tab.root.dataset.theme, 'spring');
+    assert.equal(tab.root.dataset.theme, 'pelican');
     tab.window.dispatchEvent(new Event('online'));
     await tab.reply(setting());
     await tab.reply(manifest);
@@ -326,7 +326,7 @@ test('a hidden tab outliving the old deadline still rechecks and recovers in pla
     assert.equal(first.stopped, true);
     assert.equal(tab.scene.dataset.engine, 'still');
     assert.notEqual(tab.scene.hidden, true);
-    assert.equal(tab.root.dataset.theme, 'spring');
+    assert.equal(tab.root.dataset.theme, 'pelican');
     tab.hidden(false);
     tab.document.dispatchEvent(new Event('resume'));
     tab.window.dispatchEvent(new Event('online'));
@@ -359,7 +359,7 @@ test('a queued old expiry cannot cancel a successful renewal', async () => {
     tab.advance(55000);
     tab.timer(55000)();
     assert.equal(tab.workers[0].stopped, true);
-    assert.equal(tab.root.dataset.theme, 'spring');
+    assert.equal(tab.root.dataset.theme, 'pelican');
     tab.window.dispatchEvent(new Event('online'));
     await tab.reply(setting());
     assert.equal(tab.workers.length, 2);
@@ -465,15 +465,15 @@ test('a late still decode cannot override a newer choice or a disable', async ()
     const tab = page();
     await tab.start();
     let finish;
-    tab.document.querySelector('#still-courtyard').decode = () => new Promise(resolve => { finish = resolve; });
-    tab.controls.courtyard.click();
-    assert.equal(tab.root.dataset.theme, 'spring');
+    tab.document.querySelector('#still-christmas').decode = () => new Promise(resolve => { finish = resolve; });
+    tab.controls.christmas.click();
+    assert.equal(tab.root.dataset.theme, 'pelican');
     tab.controls.ice.click();
     await settle();
     finish();
     await settle();
     assert.equal(tab.root.dataset.theme, 'ice');
-    tab.controls.courtyard.click();
+    tab.controls.christmas.click();
     tab.timer(15000)();
     await tab.reply(setting(5, false));
     finish();

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // Download owns a shared mutation lease. Archive bytes are emitted directly to

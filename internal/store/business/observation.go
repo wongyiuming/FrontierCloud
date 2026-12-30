@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func (r *Repository) RecordObservations(ctx context.Context, client string, addresses []string, outcome string) error {

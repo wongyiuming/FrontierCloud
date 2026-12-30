@@ -4,8 +4,8 @@ import (
 	"context"
 	"sync"
 
-	"github.com/wongyiuming/fronitercloud/internal/node"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // Hold the same shared filesystem lease as ordinary media reads through

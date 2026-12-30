@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/config"
 )
 
 func TestPeerIngressNavigationRequiresActiveSelection(t *testing.T) {

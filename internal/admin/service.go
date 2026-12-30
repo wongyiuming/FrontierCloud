@@ -9,7 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/wongyiuming/fronitercloud/internal/logsafe"
+	"github.com/wongyiuming/frontiercloud/internal/logsafe"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -19,8 +19,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/wongyiuming/fronitercloud/internal/config"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 type Error struct {

@@ -23,7 +23,6 @@
             program,
             camera: gl.getUniformLocation(program, 'camera'),
             clock: gl.getUniformLocation(program, 'clock'),
-            spine: gl.getUniformLocation(program, 'spine[0]'),
         };
     }
 
@@ -51,7 +50,7 @@
         const yieldFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
         const shaders = [], bindings = [], decoder = new TextDecoder();
         const camera = new Float32Array(4), clock = new Float32Array(4);
-        let memory, split, count, bones, api;
+        let memory, split, count, api;
         let width = 0, height = 0;
         const floats = (ptr, size) => new Float32Array(memory.buffer, ptr, size);
 
@@ -95,7 +94,6 @@
             gl.useProgram(item.program);
             gl.uniform4fv(item.camera, camera);
             gl.uniform4fv(item.clock, clock);
-            if (item.spine && bones) gl.uniform3fv(item.spine, bones);
         }
 
         const scene = {
@@ -118,7 +116,7 @@
                 gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(memory.buffer, ptr, length), gl.STATIC_DRAW);
                 gl.bindVertexArray(null);
             },
-            camera(magnification, x, y, yaw, event, time, lunar) {
+            camera(magnification, x, y, yaw, event, time, sceneId) {
                 if (camera[1] !== Math.fround(x) || camera[2] !== Math.fround(y) || clock[3] !== Math.fround(yaw)) redraw = true;
                 camera[0] = magnification;
                 camera[1] = x;
@@ -126,11 +124,8 @@
                 camera[3] = width / height;
                 clock[0] = time;
                 clock[1] = event;
-                clock[2] = lunar;
+                clock[2] = sceneId;
                 clock[3] = yaw;
-            },
-            pose(ptr, size) {
-                bones = floats(ptr, size * 3);
             },
             pass(id, start, length) {
                 if (id === 0) {

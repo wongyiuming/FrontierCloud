@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/protocol"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/protocol"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // This process-local observation is never authority to select an ingress. A

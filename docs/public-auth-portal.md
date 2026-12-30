@@ -41,7 +41,7 @@ session, challenge and resource credentials. Do not expose raw media templates.
    Nginx and the browser together. Keep the public and administrator
    credentials separate. Start with the lightweight portal and session gates.
 3. Extend the existing admin account and site views. Keep renderer state
-   independent of maintenance and public authorization. Build all four optional
+   independent of maintenance and public authorization. Build all three optional
    Rust scenes as separate assets. Restrict their use to the new portal.
 4. Check the resulting route contract, migration, authorization, cache
    retirement, proxy, browser, scene and build behavior in isolation.
@@ -166,8 +166,8 @@ legacy backup containing only the original JSON requires its matching
 database. Never edit follower data or discard a damaged file to reset the
 choice.
 
-The core template, nonce-protected layout and four verified stills are
-independent of the optional animation package. All four stills travel inline
+The core template, nonce-protected layout and three verified stills are
+independent of the optional animation package. All three stills travel inline
 so an existing local theme preference works before first paint, including
 on an offline switch. The response stays within the 8 MiB public page cap.
 Use matched Web and Nginx builds at every entrance. During a staged

@@ -19,7 +19,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/wongyiuming/fronitercloud/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
 )
 
 const directory = ".owner-control"

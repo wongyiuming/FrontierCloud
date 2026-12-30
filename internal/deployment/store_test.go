@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/wongyiuming/fronitercloud/internal/config"
-	"github.com/wongyiuming/fronitercloud/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
 )
 
 func fixture(t *testing.T) config.Config {

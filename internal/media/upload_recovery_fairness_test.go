@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // Only the deliberately slow read is injected. Rotation, expiry, capacity

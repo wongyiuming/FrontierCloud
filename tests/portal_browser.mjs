@@ -25,7 +25,7 @@ const origin = 'https://master.test';
 const ingress = 'https://entry.test';
 const home = origin + '/api/v1/media';
 const evidence = process.env.FC_PORTAL_EVIDENCE;
-const themes = ['christmas', 'ice', 'spring', 'courtyard'];
+const themes = ['christmas', 'ice', 'pelican'];
 if (evidence) await mkdir(evidence, {recursive: true});
 
 function code(secret, offset = 0) {
@@ -435,15 +435,15 @@ async function checkThemed(operator) {
     const desktop = entry.viewportSize();
     for (const [width,height] of [[320,568], [390,449], [761,650]]) {
         await entry.setViewportSize({width,height});
-        const fits = await entry.evaluate(() => {
+        const fits = await entry.evaluate(count => {
             const buttons = [...document.querySelectorAll('#portal-tools button:not([hidden])')];
             const panel = document.querySelector('#portal-panel').getBoundingClientRect();
             const row = buttons.map(button => button.getBoundingClientRect());
-            return row.length === 6 && row.every(r => r.width >= 44 && r.height >= 44 && r.top === row[0].top &&
+            return row.length === count && row.every(r => r.width >= 44 && r.height >= 44 && r.top === row[0].top &&
                 r.left >= 0 && r.right <= innerWidth && (r.bottom <= panel.top || r.right <= panel.left));
-        });
+        }, themes.length + 2);
         assert.ok(fits, 'Scene controls must fit on one row clear of the form at ' + width + 'px');
-        for (const name of ['极光圣诞', '冰晶圣诞', '锦鲤新春', '新春庄园']) {
+        for (const name of ['极光圣诞', '冰晶圣诞', '鹈鹕骑单车']) {
             assert.ok(await entry.getByRole('button', {name, exact:true}).isVisible());
         }
     }

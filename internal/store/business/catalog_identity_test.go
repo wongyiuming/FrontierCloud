@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
-	"github.com/wongyiuming/fronitercloud/internal/store/sqlite"
+	"github.com/wongyiuming/frontiercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store/sqlite"
 )
 
 func catalogIdentities(n int) []store.MediaObject {

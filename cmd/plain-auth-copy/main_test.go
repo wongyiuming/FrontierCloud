@@ -16,10 +16,10 @@ import (
 
 	"github.com/pquerna/otp/totp"
 	"github.com/redis/go-redis/v9"
-	"github.com/wongyiuming/fronitercloud/internal/karaoke"
-	"github.com/wongyiuming/fronitercloud/internal/store/schema"
-	"github.com/wongyiuming/fronitercloud/internal/store/sqlite"
-	"github.com/wongyiuming/fronitercloud/migrations"
+	"github.com/wongyiuming/frontiercloud/internal/karaoke"
+	"github.com/wongyiuming/frontiercloud/internal/store/schema"
+	"github.com/wongyiuming/frontiercloud/internal/store/sqlite"
+	"github.com/wongyiuming/frontiercloud/migrations"
 )
 
 func newPlain16(t *testing.T, src string) *sql.DB {

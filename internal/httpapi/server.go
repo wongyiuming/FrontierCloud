@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/fronitercloud/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/network"
 )
 
 const dependencyTimeout = 2 * time.Second

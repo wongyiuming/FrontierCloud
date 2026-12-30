@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"github.com/wongyiuming/fronitercloud/internal/resourceinventory"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/resourceinventory"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 	"os"
 )
 

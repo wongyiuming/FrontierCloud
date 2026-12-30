@@ -2,7 +2,7 @@ package business
 
 import (
 	"context"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // RecoverySamples reads existing identities only; it never registers a missing

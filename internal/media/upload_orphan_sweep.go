@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/wongyiuming/fronitercloud/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
 )
 
 // Caller owns the exclusive volume lease. Only unfinished staging names with

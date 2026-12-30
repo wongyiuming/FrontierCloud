@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/certificate"
-	"github.com/wongyiuming/fronitercloud/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/certificate"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
 )
 
 const Directory = "/run/frontiercloud-tls"

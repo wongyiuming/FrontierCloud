@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func TestLegacyModeRejectsUnacknowledgedChange(t *testing.T) {

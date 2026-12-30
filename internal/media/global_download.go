@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func (d *Download) RemoteSingle() (store.GlobalMedia, bool) {

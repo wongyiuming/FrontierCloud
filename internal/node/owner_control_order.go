@@ -3,7 +3,7 @@ package node
 import (
 	"context"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // Take the node-local control fence before any media-volume mutation lock.

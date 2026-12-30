@@ -3,7 +3,7 @@ package httpapi
 import (
 	"context"
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 	"os"
 	"path/filepath"
 	"testing"

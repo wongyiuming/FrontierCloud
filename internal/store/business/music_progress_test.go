@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
-	"github.com/wongyiuming/fronitercloud/internal/store/sqlite"
+	"github.com/wongyiuming/frontiercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store/sqlite"
 )
 
 func progressUser(t testing.TB, db *sqlite.Store, id, name string) store.KaraokeUser {

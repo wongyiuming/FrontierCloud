@@ -3,7 +3,7 @@ package resourceinventory
 import (
 	"context"
 	"errors"
-	"github.com/wongyiuming/fronitercloud/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
 	"os"
 	"testing"
 )

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func (r *Repository) checkOwnedRename(ctx context.Context, q queryer, relationship, old, target string) error {

@@ -11,9 +11,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/certificate"
-	"github.com/wongyiuming/fronitercloud/internal/certmanager"
-	"github.com/wongyiuming/fronitercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/certificate"
+	"github.com/wongyiuming/frontiercloud/internal/certmanager"
+	"github.com/wongyiuming/frontiercloud/internal/config"
 )
 
 // Compose runs this bounded certificate process in its own container.

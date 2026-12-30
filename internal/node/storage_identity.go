@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/wongyiuming/fronitercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // InitializeStorage is local bootstrap, not remote promotion. Follower remains

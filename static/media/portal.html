@@ -19,7 +19,7 @@
       const data = document.documentElement.dataset;
       try {
         const value = localStorage.getItem('portal.festival.theme');
-        if (['christmas', 'ice', 'spring', 'courtyard'].includes(value)) data.preferred = value;
+        if (['christmas', 'ice', 'pelican'].includes(value)) data.preferred = value;
       } catch { /* Site storage is optional. */ }
       if (data.mode === 'off' && (document.hidden || performance.now() >= 2500)) data.mode = 'unknown';
       if (data.mode !== 'off') data.theme = data.preferred;
@@ -30,15 +30,13 @@
   <div id="portal-stills" aria-hidden="true">
     <img id="still-christmas" decoding="sync" alt="" src="data:image/webp;base64,{{PORTAL_CHRISTMAS}}">
     <img id="still-ice" decoding="sync" alt="" src="data:image/webp;base64,{{PORTAL_ICE}}">
-    <img id="still-spring" decoding="sync" alt="" src="data:image/webp;base64,{{PORTAL_SPRING}}">
-    <img id="still-courtyard" decoding="sync" alt="" src="data:image/webp;base64,{{PORTAL_COURTYARD}}">
+    <img id="still-pelican" decoding="sync" alt="" src="data:image/webp;base64,{{PORTAL_PELICAN}}">
   </div>
   <div id="portal-scene" aria-hidden="true"></div>
   <div id="portal-tools" role="group" aria-label="节日场景">
     <button type="button" data-action="christmas" aria-label="极光圣诞">极光<span class="season">圣诞</span></button>
     <button type="button" data-action="ice" aria-label="冰晶圣诞">冰晶<span class="season">圣诞</span></button>
-    <button type="button" data-action="spring" aria-label="锦鲤新春">锦鲤<span class="season">新春</span></button>
-    <button type="button" data-action="courtyard" aria-label="新春庄园"><span class="season">新春</span>庄园</button>
+    <button type="button" data-action="pelican">鹈鹕骑单车</button>
     <button type="button" data-action="pause">暂停动画</button>
     <button type="button" data-action="dinner" hidden>背景版</button>
   </div>

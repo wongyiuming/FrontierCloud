@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/wongyiuming/fronitercloud/internal/protocol"
-	"github.com/wongyiuming/fronitercloud/internal/publicproxy"
+	"github.com/wongyiuming/frontiercloud/internal/protocol"
+	"github.com/wongyiuming/frontiercloud/internal/publicproxy"
 )
 
 // PublicIngressSigner uses one existing paired relationship without exporting
