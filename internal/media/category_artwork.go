@@ -53,7 +53,11 @@ func (s *Service) DirectoryArtwork(ctx context.Context, name string, include boo
 	if err != nil {
 		return CategoryArtwork{}, err
 	}
-	return CategoryArtwork{Cover: artwork.Cover, MetadataTracks: artwork.Tracks}, nil
+	tracks, err := s.catalogTransports(ctx, cloneTracks(artwork.Tracks))
+	if err != nil {
+		return CategoryArtwork{}, err
+	}
+	return CategoryArtwork{Cover: artwork.Cover, MetadataTracks: tracks}, nil
 }
 func (s *Service) categoryArtwork(ctx context.Context, name string, include bool) (directoryArtwork, error) {
 	if !categoryShape(name, "music") {
@@ -86,7 +90,7 @@ func (s *Service) categoryArtwork(ctx context.Context, name string, include bool
 	artwork := directoryArtwork{}
 	remaining := 8
 	collect := func(directory string) (bool, error) {
-		tracks, err := s.Catalog(ctx, "music", directory, "", include)
+		tracks, err := s.catalogTracks(ctx, "music", directory, "", include)
 		if err != nil {
 			return false, err
 		}

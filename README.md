@@ -141,8 +141,34 @@ Send the single-use pairing package to the Master administrator over a private
 channel. The administrator completes pairing, enables the storage node, and
 allocates capacity. Upload a file to each configured destination (local,
 Direct, or Relay), play it from the user page, and check the Range requests.
-Direct clients must be able to reach the storage hostname. The Master proxies
-Relay requests. A network failure does not change the selected transport.
+Direct clients must be able to reach the storage hostname. The selected public
+ingress proxies Relay reads. A network failure does not change the policy.
+
+### Changing the public ingress or read transport
+
+Keep the Master admin URL available throughout the change. Record the current
+public URL and each owner's non-ingress policy. These are separate settings.
+The selected ingress always reads its own media locally.
+
+1. On a paired HTTPS storage node, set `FOLLOWER_INGRESS_ORIGIN` in `.env` to
+   its verified public origin, for example `https://storage.example.org` on
+   port 443. Recreate the affected services at the installed version. Wait for
+   the heartbeat and check the ingress candidate in the Master's AdminGUI. Advertising a
+   candidate leaves the active site unchanged.
+2. Before moving the public site, save a non-ingress policy for the Master.
+   For Direct, set `MASTER_RESOURCE_ORIGIN` on the Master to its verified
+   client-facing HTTPS origin, for example `https://site.example.org`.
+   Recreate the affected services and verify the policy is applied. A saved
+   choice alone does not establish a working media route.
+3. Select the public ingress. Use the new URL and sign in there. Cookies
+   belong to the host that issued them. Check the account, listening position
+   and playback from each owner. A fresh directory request should report
+   the effective transport. Verify the actual destination and Range response.
+4. To change only the media path, save the owner's non-ingress policy and
+   wait for its acknowledgement. Pairing and recording placement are separate.
+   If a change fails, use the Master admin URL to reselect the original ingress
+   and restore the previous policies. Confirm playback before removing any
+   candidate configuration.
 
 ## Offline build
 

@@ -204,6 +204,8 @@ class Storage:
         del web["ports"]
         web.update(cpus="0.5", mem_limit="160m", memswap_limit="160m")
         web["environment"].update(GOMAXPROCS="1", GOMEMLIMIT="96MiB", SSL_CERT_FILE="/certs/ca.pem")
+        if self.host == "s1.fixture.test":
+            web["environment"]["FOLLOWER_INGRESS_ORIGIN"] = self.origin
         web["volumes"].append(f"{self.work}/ca.pem:/certs/ca.pem:ro")
         targets = {"/var/lib/frontiercloud-certificate": "private", "/run/frontiercloud-tls": "published",
                    "/run/frontiercloud-host-security": "../monitor"}

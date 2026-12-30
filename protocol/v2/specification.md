@@ -287,7 +287,12 @@ A retired diagnostics endpoint returns 410 before processing the body.
 Catalog requests use `GET /api/v1/media/catalog/categories?media_type=music`
 or `media_type=video`. For `GET /api/v1/media/catalog/media` include the media
 type, a returned directory `path` and a `playback_session_id`. Respect returned
-resource identities, transport and media URLs. `GET` and `HEAD` on
+resource identities, transport and media URLs. For a public track, `transport`
+describes the read route at catalog time. The selected ingress reads its own
+media as `Local`. Other owners use their effective `Direct` or `Relay` policy.
+An absent transport does not authorize a fallback. Use the supplied URL for
+each new read. The server resolves the current route again when serving it.
+`GET` and `HEAD` on
 `/api/v1/media/stream` accept `file_path` or `resource_id`. The browser can
 request byte ranges for playback. With an explicit Master resource origin,
 a signed redirect may target `/api/v1/media/master-direct/{resource}`. This
