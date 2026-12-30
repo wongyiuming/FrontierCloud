@@ -11,9 +11,15 @@
     let verification = null;
     const sessionCSRF = readCSRF();
     let covered = false;
-    // The server admitted this very document. Later confirmations never
-    // extend the absolute expiry of the public session.
+    // Short-lived media authorization is independent of the login's idle deadline.
     let confirmedAt = Date.now();
+    const pollInterval = 20000;
+    let activeUntil = 0;
+    function markActivity() {
+        // Allow a transient failure to recover on the next poll. A stale
+        // action must not turn idle polls into indefinite renewal attempts.
+        activeUntil = Date.now() + 2 * pollInterval;
+    }
     function canReuse() {
         const age = Date.now() - confirmedAt;
         return !!scope && !covered && !away && !signal.aborted && !!sessionCSRF &&
@@ -85,7 +91,14 @@
         if (pending) return pending;
         const check = verification = new AbortController();
         const timeout = setTimeout(() => check.abort(), 10000);
-        pending = fetch(statusURL, {credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: check.signal})
+        const options = {credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: check.signal};
+        const deadline = activeUntil;
+        const renew = deadline > Date.now() && sessionCSRF && sessionCSRF === readCSRF();
+        if (renew) {
+            options.method = 'POST';
+            options.headers = {'X-Karaoke-CSRF': sessionCSRF};
+        }
+        pending = fetch(statusURL, options)
             .then(async response => {
                 if (response.status === 401) return {authenticated: false};
                 if (!response.ok) throw new Error();
@@ -98,6 +111,7 @@
                     retire();
                     return false;
                 }
+                if (renew && activeUntil === deadline) activeUntil = 0;
                 confirmedAt = Date.now();
                 if (covered && !document.hidden) {
                     covered = false;
@@ -154,16 +168,30 @@
         away = true;
         cover();
     });
+    // Coalesce input and real playback into the existing status checks.
+    // Leaving a page open, polling or downloading ahead is not activity.
+    for (const type of ['pointerdown', 'keydown', 'wheel']) {
+        document.addEventListener(type, () => { if (!document.hidden) markActivity(); }, {capture:true, passive:true});
+    }
+    document.addEventListener('timeupdate', event => {
+        const media = event.target;
+        if (!media.paused && !media.ended && !media.seeking && media.currentTime > 0) markActivity();
+    }, true);
     window.addEventListener('pageshow', event => {
         away = false;
+        if (!document.hidden) markActivity();
         if (event.persisted) changed();
+        else if (!document.hidden) void verify();
     });
     document.addEventListener('visibilitychange', () => {
         if (signal.aborted || away) return;
         // Keep the player alive under the cover. A poll started before this
         // transition, even if successful, cannot uncover a restored page.
         if (document.hidden) cover();
-        else changed();
+        else {
+            markActivity();
+            changed();
+        }
     });
     function linkAccount() {
         const entry = document.getElementById('personal-entry');
@@ -172,5 +200,5 @@
     document.addEventListener('DOMContentLoaded', linkAccount, {once: true});
     window.addEventListener('music-resume-ready', linkAccount);
     if (document.hidden) cover();
-    const poll = setInterval(() => { if (!away) void verify(); }, 20000);
+    const poll = setInterval(() => { if (!away) void verify(); }, pollInterval);
 })();

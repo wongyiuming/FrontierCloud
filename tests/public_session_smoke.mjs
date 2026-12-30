@@ -25,10 +25,55 @@ function fixture() {
     });
     const location = {pathname:'/api/v1/media/music', search:'', protocol:'https:',
         replace: target => navigations.push(target), reload: () => navigations.push('reload')};
+    let now = Date.now();
+    const clock = class extends Date { static now() { return now; } };
     const fetch = (url, options) => new Promise(resolve => requests.push({url, options, resolve}));
     vm.runInNewContext(source, {window, document, location, sessionStorage, fetch, navigator:{},
-        Event, AbortController, AbortSignal, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {}});
-    return {window, document, cache, requests, navigations, controls, session:window.FrontierPublicSession};
+        Date:clock, Event, AbortController, AbortSignal, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {}});
+    return {window, document, cache, requests, navigations, controls, advance:ms => { now += ms; }, session:window.FrontierPublicSession};
+}
+{
+    const {session, window, document, requests, advance} = fixture();
+    async function expectStatus(renew, result = status()) {
+        const check = session.verify();
+        assert.equal(requests.length, 1);
+        const request = requests.shift();
+        assert.equal(request.options.method || 'GET', renew ? 'POST' : 'GET');
+        assert.equal(request.options.headers?.['X-Karaoke-CSRF'], renew ? 'first' : undefined);
+        request.resolve(result);
+        return check;
+    }
+    window.dispatchEvent(new Event('pageshow'));
+    await expectStatus(true);
+    await expectStatus(false);
+    document.dispatchEvent(new Event('pointerdown'));
+    document.dispatchEvent(new Event('keydown'));
+    assert.equal(requests.length, 0, 'input is batched with status checks');
+    assert.equal(await expectStatus(true, new Response(null, {status:503})), false);
+    await expectStatus(true);
+    await expectStatus(false);
+    document.dispatchEvent(new Event('wheel'));
+    await expectStatus(true, new Response(null, {status:503}));
+    advance(60000);
+    await expectStatus(false);
+    document.hidden = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    document.dispatchEvent(new Event('wheel'));
+    await expectStatus(false);
+    document.hidden = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await expectStatus(true);
+    document.currentTime = 20;
+    document.paused = true;
+    document.dispatchEvent(new Event('timeupdate'));
+    await expectStatus(false);
+    document.paused = false;
+    document.dispatchEvent(new Event('timeupdate'));
+    await expectStatus(true);
+    document.cookie = '__Host-karaoke_csrf=other';
+    document.dispatchEvent(new Event('pointerdown'));
+    await expectStatus(false, status('B'));
+    assert.equal(session.signal.aborted, true);
 }
 {
     const {cache, document, requests, navigations, session} = fixture();
