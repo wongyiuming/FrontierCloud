@@ -57,7 +57,7 @@ func (c *recordingTestCache) SaveSession(_ context.Context, key, user, csrf, fp,
 func (c *recordingTestCache) Session(_ context.Context, key string) (map[string]string, error) {
 	return c.sessions[key], nil
 }
-func (c *recordingTestCache) UseSession(_ context.Context, key, user, csrf, fp, proof string) (bool, error) {
+func (c *recordingTestCache) UseSession(_ context.Context, key, user, csrf, fp, proof string, _ bool) (bool, error) {
 	v := c.sessions[key]
 	return v != nil && v["user_id"] == user && v["csrf"] == csrf && v["password_fp"] == fp && v["mfa"] == proof, nil
 }

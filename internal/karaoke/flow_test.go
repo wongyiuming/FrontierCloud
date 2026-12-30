@@ -534,10 +534,13 @@ func TestPasswordSessionProofAndRevocation(t *testing.T) {
 	fp := CredentialFingerprint(user.PasswordHash, current.SessionEpoch)
 	check := func(proof string, want bool) {
 		t.Helper()
-		valid, err := a.cache.UseSession(ctx, key, user.ID, session.CSRF, fp, proof)
+		valid, err := a.cache.UseSession(ctx, key, user.ID, session.CSRF, fp, proof, false)
 		if err != nil || valid != want {
 			t.Fatal("incorrect cached session validity", err)
 		}
+	}
+	if u, err := a.RenewSession(ctx, session, session.CSRF); err != nil || u.ID != user.ID || u.SessionProof != "password" {
+		t.Fatal("password session failed to renew", err)
 	}
 	check("password", true)
 	check("totp", false)
@@ -556,6 +559,48 @@ func TestPasswordSessionProofAndRevocation(t *testing.T) {
 	}
 	check("password", false)
 	a.active(session.Token, false)
+	if _, err := a.RenewSession(ctx, session, session.CSRF); err == nil {
+		t.Fatal("revoked generation renewed")
+	}
+}
+
+func TestPublicIdleSession(t *testing.T) {
+	a := newAuthFixture(t)
+	ctx := t.Context()
+	_, login := a.enroll(a.login())
+	s := login.Session
+	key := SessionPrefix + hash(s.Token)
+	client := a.cache.client
+	const lifetime = 90 * 24 * time.Hour
+	assertDeadline := func(minimum, maximum time.Duration) {
+		t.Helper()
+		ttl, err := client.PTTL(ctx, key).Result()
+		if err != nil || ttl < minimum || ttl > maximum {
+			t.Fatal("unexpected idle deadline", ttl, err)
+		}
+	}
+	assertDeadline(lifetime-10*time.Second, lifetime)
+	// Age an existing credential without changing either system clock.
+	for _, remaining := range []time.Duration{7 * 24 * time.Hour, time.Minute} {
+		if ok, err := client.Expire(ctx, key, remaining).Result(); err != nil || !ok {
+			t.Fatal("could not shorten fixture lifetime", err)
+		}
+		a.active(s.Token, true)
+		if _, err := a.RenewSession(ctx, s, "wrong"); err == nil {
+			t.Fatal("renewal without write proof")
+		}
+		assertDeadline(remaining-10*time.Second, remaining)
+		if user, err := a.RenewSession(ctx, s, s.CSRF); err != nil || user.ID != a.user.ID || user.SessionProof != "totp" {
+			t.Fatal("valid session failed to renew", err)
+		}
+		assertDeadline(lifetime-10*time.Second, lifetime)
+	}
+	if err := client.Expire(ctx, key, 0).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.RenewSession(ctx, s, s.CSRF); err == nil || client.Exists(ctx, key).Val() != 0 {
+		t.Fatal("expired session recreated")
+	}
 }
 
 func TestPublicExpiryMissingProofAndCacheOutage(t *testing.T) {

@@ -49,6 +49,7 @@ func RegisterKaraokeAccounts(router *gin.Engine, service *karaoke.Service, publi
 	g.POST("/recover", a.recover)
 	g.POST("/reset", a.reset)
 	g.GET("/status", a.status)
+	g.POST("/status", a.renew)
 	g.GET("/profile", a.profile)
 	g.GET("/listening-position", a.listeningPosition)
 	g.POST("/listening-position", a.saveListeningPosition)
@@ -120,15 +121,22 @@ func (a *KaraokeAccounts) cookies(c *gin.Context, s karaoke.Session, clear bool)
 		http.SetCookie(c.Writer, &http.Cookie{Name: v.name, Value: v.value, Path: "/", MaxAge: age, HttpOnly: v.private, Secure: a.public.settings.TLSEnabled, SameSite: http.SameSiteLaxMode})
 	}
 }
-func (a *KaraokeAccounts) current(c *gin.Context, mutation, optional bool) (*store.KaraokeUser, bool) {
+func (a *KaraokeAccounts) sessionCookies(c *gin.Context, mutation bool) (karaoke.Session, bool) {
 	name, csrf := a.cookieNames()
 	token, _ := c.Cookie(name)
 	cookie, _ := c.Cookie(csrf)
 	if len(c.Request.CookiesNamed(name)) > 1 || mutation && (len(c.Request.CookiesNamed(csrf)) > 1 || len(c.Request.Header.Values("X-Karaoke-CSRF")) > 1) {
 		detail(c, 403, "卡拉OK请求校验失败")
+		return karaoke.Session{}, false
+	}
+	return karaoke.Session{Token: token, CSRF: cookie}, true
+}
+func (a *KaraokeAccounts) current(c *gin.Context, mutation, optional bool) (*store.KaraokeUser, bool) {
+	session, ok := a.sessionCookies(c, mutation)
+	if !ok {
 		return nil, false
 	}
-	user, err := a.service.CurrentUser(c.Request.Context(), token, cookie, c.GetHeader("X-Karaoke-CSRF"), mutation, optional)
+	user, err := a.service.CurrentUser(c.Request.Context(), session.Token, session.CSRF, c.GetHeader("X-Karaoke-CSRF"), mutation, optional)
 	if err != nil {
 		karaokeError(c, err)
 		return nil, false

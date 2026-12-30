@@ -628,12 +628,23 @@
         };
         return navigator.locks ? navigator.locks.request('fc:public:flow', {signal}, read) : read();
     }
+    // Reuse the account status check on entry and on return. Polls alone
+    // must never renew a session, including during a presentation.
+    async function accountStatus(renew) {
+        if (!renew || !sessionCSRF || sessionCSRF !== currentCSRF()) return request('/status');
+        try {
+            return await request('/status', 'POST', undefined, true);
+        } catch (error) {
+            if (error.status !== 401 && error.status !== 403) throw error;
+            return request('/status');
+        }
+    }
     async function start(preferred, message) {
         if (retired || waitingForSite || dining) return;
         dispose();
         scope = flowCSRF = sessionCSRF = '';
         const signal = active.signal;
-        // Only the initial GET sequence can be resumed. A completed panel
+        // Only the initial status sequence can be resumed. A completed panel
         // retires this marker in dispose(), including any input or proof step.
         const read = bootstrapRead = {preferred, message};
         function unavailable(detail, transient) {
@@ -642,7 +653,8 @@
         }
         statusPanel('正在确认登录状态…');
         try {
-            const status = await request('/status');
+            if (preferred === 'account') sessionCSRF = currentCSRF();
+            const status = await accountStatus(preferred === 'account' && !document.hidden);
             if (signal.aborted) return;
             if (status.available === false || typeof status.authenticated !== 'boolean') return unavailable('账号服务暂不可用。', true);
             if (!status.authenticated) clearBusinessState();
@@ -681,12 +693,12 @@
         statusPanel('正在确认登录状态…');
         syncControls();
     }
-    async function checkSession() {
+    async function checkSession(renew = false) {
         if (retired || dining || checking || (!scope && !suspended) || document.hidden) return;
         const signal = active.signal;
         const attempt = checking = {};
         try {
-            const status = await request('/status');
+            const status = await accountStatus(renew && step === 'account');
             if (signal.aborted || checking !== attempt) return;
             if (status.available === false || typeof status.authenticated !== 'boolean') throw new Error();
             if (scope ? !status.authenticated || status.scope !== scope : status.authenticated) {
@@ -701,7 +713,7 @@
             }
         } catch {
             if (signal.aborted || checking !== attempt || !suspended) return;
-            statusPanel('暂时无法确认登录状态。', checkSession);
+            statusPanel('暂时无法确认登录状态。', () => checkSession(true));
         } finally {
             if (checking === attempt) checking = null;
         }
@@ -732,7 +744,7 @@
         } else if (bootstrapRead) {
             start(bootstrapRead.preferred, bootstrapRead.message);
         } else if (suspended) {
-            checkSession();
+            checkSession(true);
         }
     });
     if (waitingForSite) {

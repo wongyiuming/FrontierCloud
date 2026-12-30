@@ -337,7 +337,7 @@ func (s *Service) ActiveSessionDigest(ctx context.Context, digest string) (bool,
 	if _, err := hex.DecodeString(digest); err != nil {
 		return false, nil
 	}
-	user, err := s.resolveSession(ctx, digest, "", "", false, true)
+	user, err := s.resolveSession(ctx, digest, "", "", sessionCheck{optional: true})
 	return user != nil, err
 }
 
@@ -348,14 +348,27 @@ func (s *Service) CurrentUser(ctx context.Context, token, cookieCSRF, supplied s
 		}
 		return nil, &Error{Status: 401, Detail: "请先登录"}
 	}
-	return s.resolveSession(ctx, hash(token), cookieCSRF, supplied, mutation, optional)
+	return s.resolveSession(ctx, hash(token), cookieCSRF, supplied, sessionCheck{mutation: mutation, optional: optional})
 }
-func (s *Service) resolveSession(ctx context.Context, digest, cookieCSRF, supplied string, mutation, optional bool) (*store.KaraokeUser, error) {
+
+// RenewSession keeps the credential and its scope stable across tabs and playback.
+func (s *Service) RenewSession(ctx context.Context, session Session, supplied string) (*store.KaraokeUser, error) {
+	if !sessionToken.MatchString(session.Token) {
+		return nil, &Error{Status: 401, Detail: "请先登录"}
+	}
+	return s.resolveSession(ctx, hash(session.Token), session.CSRF, supplied, sessionCheck{renew: true})
+}
+
+type sessionCheck struct {
+	mutation, optional, renew bool
+}
+
+func (s *Service) resolveSession(ctx context.Context, digest, cookieCSRF, supplied string, check sessionCheck) (*store.KaraokeUser, error) {
 	if err := s.RequireIdentityAuthority(ctx); err != nil {
 		return nil, err
 	}
 	unauth := func(detail string) (*store.KaraokeUser, error) {
-		if optional {
+		if check.optional {
 			return nil, nil
 		}
 		return nil, &Error{Status: 401, Detail: detail}
@@ -373,7 +386,7 @@ func (s *Service) resolveSession(ctx context.Context, digest, cookieCSRF, suppli
 	if len(value["csrf"]) != 32 || proof == "" || value["user_id"] == "" || value["password_fp"] == "" || value["generation"] == "" {
 		return unauth("登录已失效")
 	}
-	if mutation && (cookieCSRF == "" || supplied == "" || subtle.ConstantTimeCompare([]byte(cookieCSRF), []byte(supplied)) != 1 || subtle.ConstantTimeCompare([]byte(cookieCSRF), []byte(value["csrf"])) != 1) {
+	if (check.mutation || check.renew) && (cookieCSRF == "" || supplied == "" || subtle.ConstantTimeCompare([]byte(cookieCSRF), []byte(supplied)) != 1 || subtle.ConstantTimeCompare([]byte(cookieCSRF), []byte(value["csrf"])) != 1) {
 		return nil, &Error{Status: 403, Detail: "请求校验失败"}
 	}
 	user, err := s.repo.UserByID(ctx, value["user_id"])
@@ -384,9 +397,6 @@ func (s *Service) resolveSession(ctx context.Context, digest, cookieCSRF, suppli
 		if err := s.cache.Delete(ctx, key); err != nil {
 			return nil, unavailable()
 		}
-		if optional {
-			return nil, nil
-		}
 		return unauth("登录已失效")
 	}
 	state, err := s.repo.AuthState(ctx, user.ID)
@@ -396,7 +406,7 @@ func (s *Service) resolveSession(ctx context.Context, digest, cookieCSRF, suppli
 	if state.SessionProof() != proof {
 		return unauth("登录已失效")
 	}
-	valid, err := s.cache.UseSession(ctx, key, user.ID, value["csrf"], CredentialFingerprint(user.PasswordHash, state.Epoch), proof)
+	valid, err := s.cache.UseSession(ctx, key, user.ID, value["csrf"], CredentialFingerprint(user.PasswordHash, state.Epoch), proof, check.renew)
 	if err != nil {
 		return nil, unavailable()
 	}

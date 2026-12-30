@@ -50,6 +50,16 @@ func completedLogin(path string, status int, body []byte) bool {
 		result["step"] == "complete" && validHex(result["scope"], 32)
 }
 
+// A renewal may only return the public credentials already sent upstream.
+func renewedCookie(req *http.Request, status int, cookie *http.Cookie) bool {
+	if req.Method != http.MethodPost || req.URL.Path != accountPrefix+"status" || status != http.StatusOK ||
+		(cookie.Name != "__Host-karaoke_session" && cookie.Name != "__Host-karaoke_csrf") {
+		return false
+	}
+	sent, err := req.Cookie(cookie.Name)
+	return err == nil && sent.Value != "" && cookie.Value == sent.Value && cookie.MaxAge > 0
+}
+
 func responseCookie(path, name string, loginComplete bool) bool {
 	if name == "__Host-karaoke_flow" {
 		return preSessionRoute(path) || path == accountPrefix+"rebind"

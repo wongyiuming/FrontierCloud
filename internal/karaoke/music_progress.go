@@ -34,7 +34,7 @@ func (s *Service) SaveMusicProgress(ctx context.Context, user store.KaraokeUser,
 	lock := s.sessionWriteLock(session.Token)
 	lock.Lock()
 	defer lock.Unlock()
-	active, err := s.cache.UseSession(ctx, SessionPrefix+hash(session.Token), user.ID, session.CSRF, CredentialFingerprint(user.PasswordHash, user.SessionEpoch), user.SessionProof)
+	active, err := s.cache.UseSession(ctx, SessionPrefix+hash(session.Token), user.ID, session.CSRF, CredentialFingerprint(user.PasswordHash, user.SessionEpoch), user.SessionProof, false)
 	if err != nil {
 		return empty, unavailable()
 	}

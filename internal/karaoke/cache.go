@@ -8,7 +8,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const SessionTTL = 7 * 86400
+const SessionTTL = 90 * 86400
 const CaptchaTTL = 300
 const SessionPrefix = "karaoke:v3:session:"
 const captchaPrefix = "karaoke:v3:captcha:"
@@ -25,7 +25,7 @@ type Cache interface {
 	ReserveLogin(context.Context, string, bool) (int64, error)
 	SaveSession(context.Context, string, string, string, string, string) error
 	Session(context.Context, string) (map[string]string, error)
-	UseSession(context.Context, string, string, string, string, string) (bool, error)
+	UseSession(context.Context, string, string, string, string, string, bool) (bool, error)
 	Delete(context.Context, string) error
 	RevokeUser(context.Context, string) error
 }
@@ -67,6 +67,7 @@ local g=redis.call('GET',KEYS[2]) or '0'
 if redis.call('HGET',KEYS[1],'mfa') ~= ARGV[4] or redis.call('HGET',KEYS[1],'user_id') ~= ARGV[1]
     or redis.call('HGET',KEYS[1],'csrf') ~= ARGV[2] or redis.call('HGET',KEYS[1],'password_fp') ~= ARGV[3]
     or redis.call('HGET',KEYS[1],'generation') ~= g then return 0 end
+if ARGV[6] == '1' then return redis.call('EXPIRE',KEYS[1],ARGV[5]) end
 return 1`)
 
 func userGeneration(id string) string { return "karaoke:user-generation:" + id }
@@ -170,10 +171,11 @@ func (c *RedisCache) Session(ctx context.Context, key string) (map[string]string
 	defer cancel()
 	return c.client.HGetAll(ctx, key).Result()
 }
-func (c *RedisCache) UseSession(ctx context.Context, key, id, csrf, fp, proof string) (bool, error) {
+func (c *RedisCache) UseSession(ctx context.Context, key, id, csrf, fp, proof string, renew bool) (bool, error) {
 	ctx, cancel := cacheContext(ctx)
 	defer cancel()
-	v, err := sessionUse.Run(ctx, c.client, []string{key, userGeneration(id)}, id, csrf, fp, proof, SessionTTL).Int()
+	// Refresh only the existing, verified key in the same atomic operation.
+	v, err := sessionUse.Run(ctx, c.client, []string{key, userGeneration(id)}, id, csrf, fp, proof, SessionTTL, renew).Int()
 	return v == 1, err
 }
 func (c *RedisCache) Delete(ctx context.Context, key string) error {

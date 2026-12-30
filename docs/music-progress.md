@@ -6,7 +6,7 @@ Use a full public session on the selected HTTPS origin. Nginx passes the
 account subpath unchanged and disables caching. The signed public proxy
 allows exactly these methods and forwards the session. A POST also needs
 the matching Origin, CSRF cookie and `X-Karaoke-CSRF` header. Neither
-operation issues cookies or extends the absolute session lifetime.
+operation issues cookies or resets the public session's idle timeout.
 
 Both enrolled and eligible password-only users can resume playback.
 Voluntary enrollment revokes the earlier password sessions and their

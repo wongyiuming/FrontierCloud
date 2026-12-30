@@ -367,6 +367,7 @@
         try {
             if (!task.scope) {
                 const response = await fetch('/api/v1/karaoke/account/status', {
+                    method:'POST', headers:{'X-Karaoke-CSRF':task.cookie},
                     signal:AbortSignal.any([signal, AbortSignal.timeout(5000)]), credentials:'same-origin',
                     redirect:'error', cache:'no-store',
                 });

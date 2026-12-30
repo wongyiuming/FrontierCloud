@@ -18,7 +18,9 @@ minutes. SQLite generation 16 has no separate factor lifecycle.
 | GET /, /api/v1/media with either slash form, refresh, brand, standards, essential static assets | Anonymous shell, no business preload | Missing assets 404 |
 | GET /auth, /auth/register, /auth/2fa, /auth/recover | Anonymous shell, server challenge controls the step | Invalid flow returns to login |
 | GET /account, music, video, category, lyrics and karaoke pages | Full public session before rendering | Safe same-origin login return |
-| GET status and human challenge, POST registration, login, factor and recovery | Purpose-bound pre-session, write CSRF and origin, no media access | 400/401/403, 429 with retry delay |
+| GET account status | Anonymous or full session. Read only | Anonymous state on expiry |
+| POST account status | Full public session, matching origin and CSRF proof | 401/403, no renewal |
+| GET human challenge, POST registration, login, factor and recovery | Purpose-bound pre-session, write CSRF and origin, no media access | 400/401/403, 429 with retry delay |
 | GET catalog, metadata, covers, lyrics, karaoke context and lists | Full public session and object visibility | 401/403 or private 404 |
 | GET and HEAD streams, downloads and ranges | Full public session and owner policy. Browser redirects also require a holder | 401/403, no redirect to HTML |
 | POST playback and active diagnostics, POST/PUT/DELETE recording actions and account changes | Full public session and write controls, owner or fresh proof as needed | 401/403, no replay |
@@ -63,6 +65,7 @@ flow step, write proof, rate limit, error and administrative operation.
 | GET `/static/{asset}`, `/media-access.js` | Application assets only. The worker contains no session data. Raw HTML templates under `/static/media/` are unavailable. The separate festival prefix requires an enabled, versioned package. |
 | GET `/auth`, `/auth/register`, `/auth/2fa`, `/auth/recover` | Public portal shells with no-store responses. The server chooses the permitted step. |
 | GET `K/account/status`, `K/account/flow` and captcha endpoints | Public session check or flow-bound pre-session proof. No user directory. |
+| POST `K/account/status` | Full public session and write proof. Resets the [90-day idle timeout](public-authentication.md#public-session-lifetime) and renews both cookies. |
 | POST `K/account/register`, `login`, `verify`, `cancel`, `recover`, `reset` under that account prefix | Flow proof and allowed transition. Registration never signs in. Only a completed password login for an eligible account or successful required factor verification issues business credentials. |
 | GET `/account`, `M/music`, `M/video`, their `/category` pages, `M/lyrics`, `/karaoke` and `/karaoke/` | Full session, otherwise a 303 to login. Canonical karaoke navigation follows authorization. |
 | GET `M/catalog/categories`, `M/catalog/media`, `M/catalog/artwork`, `M/cover`, `M/metadata`, `M/lyrics/content`, `K/context`, `K/lyrics` | Full session, object policy and applicable ingress lease. No anonymous ETag, title, path or redirect. |

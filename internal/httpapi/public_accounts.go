@@ -261,6 +261,24 @@ func (a *KaraokeAccounts) reset(c *gin.Context) {
 }
 
 func (a *KaraokeAccounts) status(c *gin.Context) { a.identity(c, true) }
+
+// A status poll is read-only. Only activity with a valid write proof moves
+// the Redis deadline and reissues the existing pair of persistent cookies.
+func (a *KaraokeAccounts) renew(c *gin.Context) {
+	session, ok := a.sessionCookies(c, true)
+	if !ok || !a.writeOrigin(c) {
+		return
+	}
+	user, err := a.service.RenewSession(c.Request.Context(), session, c.GetHeader("X-Karaoke-CSRF"))
+	if err != nil {
+		karaokeError(c, err)
+		return
+	}
+	c.Set("karaoke_user_id", user.ID)
+	a.cookies(c, session, false)
+	c.JSON(http.StatusOK, gin.H{"available": true, "authenticated": true, "scope": karaoke.SessionScope(session.Token)})
+}
+
 func (a *KaraokeAccounts) profile(c *gin.Context) {
 	if c.Request.URL.RawQuery != "" {
 		invalid(c, "query", "profile")

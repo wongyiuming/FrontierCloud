@@ -38,9 +38,13 @@ const listener = createServer(async (req, res) => {
     portal({setHeader:(k,v) => res.setHeader(k,v), end:html => { body = html; }},
         current === 'off' ? 'spring' : current);
     revision = Number(body.match(/data-revision="([0-9]+)"/)[1]);
-    // Pause inside the inline scene payload, after the head, and before
-    // the inline shell. Never modify the page CSS or application logic.
-    const stops = [32000, body.indexOf('<body>'), body.lastIndexOf('<script')];
+    // The inline still images follow the head. Split inside the first
+    // image regardless of the size of the preceding styles and scripts.
+    const headEnd = body.indexOf('<body>');
+    const image = body.indexOf('data:image/webp;base64,', headEnd);
+    const imageEnd = body.indexOf('"', image);
+    assert.ok(image > headEnd && imageEnd > image);
+    const stops = [headEnd, Math.floor((image + imageEnd) / 2), body.lastIndexOf('<script')];
     let offset = 0;
     for (const stop of stops) {
         assert.ok(stop > offset);
@@ -103,6 +107,9 @@ async function capture(browser, url, theme, run) {
         await cdp.send('Page.startScreencast', {format:'png',everyNthFrame:1});
         await Promise.race([initial, wait(1000)]);
     }
+    // The about:blank baseline has already arrived. CDP and Node wall
+    // clocks can differ by milliseconds, so use event order for membership.
+    const navigationFrame = frames.length;
     const start = Date.now();
     await page.goto(url + '/auth');
     await page.waitForSelector('#portal-panel');
@@ -127,10 +134,10 @@ async function capture(browser, url, theme, run) {
         save(file,frame);
         return {file, elapsedMs:+(stamps[index]-start).toFixed(1), ...classify(frame)};
     });
-    const visible = sequence.filter(frame => frame.elapsedMs >= 0);
+    const visible = sequence.slice(navigationFrame);
     const anomalies = visible.filter(frame => frame.label !== theme);
     const result = {theme, run, started:beijing(start), dom, trace, sequence, errors,
-        observed:visible.length, anomalies:anomalies.length,
+        navigationFrame, observed:visible.length, anomalies:anomalies.length,
         light:visible.filter(frame => frame.label === 'off').length};
     samples.push(result);
     save('paint.json',JSON.stringify({browser:browser.version(), viewport, samples}, null, 2));

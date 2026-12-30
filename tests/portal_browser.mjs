@@ -5,7 +5,7 @@ import {randomBytes} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {createInterface} from 'node:readline';
-import {checkDeletion, checkRegistrationPolicy, checkUHD} from './portal_scenarios.mjs';
+import {checkDeletion, checkRegistrationPolicy, checkSessionReopen, checkUHD} from './portal_scenarios.mjs';
 
 const require = createRequire(import.meta.url);
 const {chromium} = require(process.env.FC_PLAYWRIGHT_MODULE || 'playwright');
@@ -31,12 +31,13 @@ function code(secret, offset = 0) {
     return new TOTP({secret}).generate({timestamp: Date.now() + offset * 30000});
 }
 
-const browser = await chromium.launch({
+const launchOptions = {
     headless: true, executablePath: process.env.FC_CHROME_EXECUTABLE || undefined,
     ignoreDefaultArgs: ['--disable-back-forward-cache'],
     args: ['--disable-background-networking', '--no-proxy-server', '--ignore-certificate-errors',
         '--host-resolver-rules=MAP master.test ' + address + ', MAP entry.test ' + entry + ', MAP * ~NOTFOUND'],
-});
+};
+const browser = await chromium.launch(launchOptions);
 const context = await browser.newContext({ignoreHTTPSErrors: true, viewport: {width: 1440, height: 900}});
 context.setDefaultTimeout(8000);
 const paths = [], errors = [];
@@ -97,7 +98,9 @@ const lightweight = () => assert.deepEqual(paths.filter(path => path.includes('/
 try {
     const scenario = process.env.FC_PORTAL_SCENARIO || 'standard';
     if (scenario === 'standard') await standard();
-    else if (scenario === 'registration-policy') {
+    else if (scenario === 'session-reopen') {
+        await checkSessionReopen(page, ingress, {chromium, launchOptions, username, password, account, captcha, code, scan});
+    } else if (scenario === 'registration-policy') {
         const admin = await browser.newContext({ignoreHTTPSErrors:true});
         admin.setDefaultTimeout(12000);
         admin.on('page', tab => tab.on('pageerror', error => errors.push(error.name)));
