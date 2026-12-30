@@ -76,6 +76,36 @@ func TestPortDetectorRechecksExposureAndDeduplicates(t *testing.T) {
 	}
 }
 
+func TestPacketRecheckCannotRecoverFailedCapture(t *testing.T) {
+	now := time.Unix(1000, 0)
+	monitor := NewExposureMonitor(time.Minute)
+	monitor.Update(now, Exposure{}, nil)
+	reads, records := 0, 0
+	fail := true
+	d := NewPortDetector(monitor, NewAttemptDeduplicator(time.Minute, 10),
+		func(context.Context) (Exposure, error) { reads++; return Exposure{}, nil },
+		func(context.Context, netip.Addr) (bool, error) {
+			// Reconciliation finished between the initial lookup and the recheck.
+			if fail {
+				monitor.Update(now, Exposure{}, errors.New("capture update failed"))
+			}
+			return false, nil
+		},
+		func(context.Context, netip.Addr, uint16) error { records++; return nil }, nil, nil)
+	d.now = func() time.Time { return now }
+	if err := d.Observe(context.Background(), detectorPacket(1)); !errors.Is(err, ErrExposureUnknown) {
+		t.Fatalf("packet while capture unavailable: %v", err)
+	}
+	if reads != 0 || records != 0 || monitor.Status(now).State != "unavailable" {
+		t.Fatal("a packet re-enabled failed capture")
+	}
+	fail = false
+	monitor.Update(now, Exposure{}, nil)
+	if err := d.Observe(context.Background(), detectorPacket(2)); err != nil || reads != 1 || records != 1 {
+		t.Fatalf("after periodic recovery: reads=%d records=%d err=%v", reads, records, err)
+	}
+}
+
 func TestPortDetectorDoesNotRetryAmbiguousRecordedAttempt(t *testing.T) {
 	now := time.Unix(1000, 0)
 	monitor := NewExposureMonitor(time.Minute)

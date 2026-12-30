@@ -900,20 +900,31 @@ function securityButton(label, className, handler) {
 }
 
 function renderSecurityList(data) {
-    $('legalApiCount').textContent = String(data.legal_api_count ?? 0);
-    $('activeBanCount').textContent = String(data.active_ban_count ?? 0);
-    $('whitelistCount').textContent = String(data.whitelist_count ?? 0);
-    $('securitySummary').textContent = `首次超过阈值封禁 24 小时；第二次触犯永久封禁`;
+    const validCount = (value, minimum = 0) => Number.isSafeInteger(value) && value >= minimum;
+    const validEntry = entry => typeof entry?.ip === 'string' && entry.ip && validCount(entry.attack_count);
+    const page = data?.pagination;
+    if (!validCount(data?.active_ban_count) || !validCount(data.whitelist_count) || !validCount(data.legal_api_count) ||
+        !validCount(data.threshold) || !validCount(page?.total) || !validCount(page.page, 1) || !validCount(page.pages, 1) ||
+        !Array.isArray(data.events) || !data.events.every(event => validEntry(event) && validCount(event.ban_count)) ||
+        !Array.isArray(data.whitelist) || !data.whitelist.every(validEntry) || !Array.isArray(data.port_whitelist)) {
+        throw new Error('IP 安全统计数据无效');
+    }
+    $('legalApiCount').textContent = String(data.legal_api_count);
+    $('activeBanCount').textContent = String(data.active_ban_count);
+    $('whitelistCount').textContent = String(data.whitelist_count);
+    $('securitySummary').textContent = data.threshold === 0
+        ? 'HTTPS 404/405 和 TCP 443 连接不计入自动封禁'
+        : `HTTP 路由错误阈值 ${data.threshold} 次，TCP 443 连接不计入自动封禁`;
 
     const banList = $('banList');
     banList.innerHTML = '';
-    if (!data.events?.length) {
+    if (!data.events.length) {
         const empty = document.createElement('div');
         empty.className = 'security-empty';
         empty.textContent = '当前页没有非白名单 IP';
         banList.appendChild(empty);
     }
-    for (const event of data.events || []) {
+    for (const event of data.events) {
         const row = document.createElement('div');
         row.className = `security-row ${event.status || ''}${event.active ? ' active' : ''}${event.whitelisted ? ' whitelisted' : ''}`;
         const main = document.createElement('div');
@@ -924,13 +935,13 @@ function renderSecurityList(data) {
         const meta = document.createElement('div');
         meta.className = 'security-meta';
         const statuses = {
-            active: '当前封禁',
+            active: '临时封禁',
             observed: '攻击观察中（未封禁）',
             history: '历史封禁过',
             permanent: '已永久封禁',
         };
         const lastAttack = event.last_attack_at || '无攻击时间';
-        meta.textContent = `${statuses[event.status] || event.status} · 攻击 ${event.attack_count || 0} 次 · 最近攻击 ${lastAttack} · 累计封禁 ${event.ban_count || 0} 次`;
+        meta.textContent = `${statuses[event.status] || event.status} · 攻击 ${event.attack_count} 次 · 最近攻击 ${lastAttack} · 累计封禁 ${event.ban_count} 次`;
         const path = document.createElement('div');
         path.className = 'security-path';
         if (event.banned_at) meta.textContent += ` · 最近封禁 ${event.banned_at}`;
@@ -975,16 +986,16 @@ function renderSecurityList(data) {
         banList.appendChild(row);
     }
 
-    renderPortRules(data.port_whitelist || []);
+    renderPortRules(data.port_whitelist);
     const whitelistList = $('whitelistList');
     whitelistList.innerHTML = '';
-    if (!data.whitelist?.length) {
+    if (!data.whitelist.length) {
         const empty = document.createElement('div');
         empty.className = 'security-empty';
         empty.textContent = '当前页没有白名单 IP';
         whitelistList.appendChild(empty);
     }
-    for (const entry of data.whitelist || []) {
+    for (const entry of data.whitelist) {
         const row = document.createElement('div');
         row.className = 'security-row whitelisted';
         const main = document.createElement('div');
@@ -995,7 +1006,7 @@ function renderSecurityList(data) {
         const meta = document.createElement('div');
         meta.className = 'security-meta';
         const lastAttack = entry.last_attack_at || '无攻击时间';
-        meta.textContent = `白名单 · 攻击 ${entry.attack_count || 0} 次 · 最近攻击 ${lastAttack} · ${entry.note || '无备注'}`;
+        meta.textContent = `白名单 · 攻击 ${entry.attack_count} 次 · 最近攻击 ${lastAttack} · ${entry.note || '无备注'}`;
         main.append(ip, meta);
         if (entry.protected_by) {
             meta.textContent = '系统保护 · 已配对存储节点';
@@ -1017,36 +1028,67 @@ function renderSecurityList(data) {
         whitelistList.appendChild(row);
     }
 
-    securityPage = data.pagination?.page || 1;
-    securityPages = data.pagination?.pages || 1;
-    $('securityPageInfo').textContent = `第 ${securityPage} / ${securityPages} 页，共 ${data.pagination?.total || 0} 个 IP（含白名单）`;
+    securityPage = page.page;
+    securityPages = page.pages;
+    $('securityPageInfo').textContent = `第 ${securityPage} / ${securityPages} 页，共 ${page.total} 个 IP（含白名单）`;
     $('securityPrev').disabled = securityPage <= 1;
     $('securityNext').disabled = securityPage >= securityPages;
 }
 
-let hostPortsLoading = false;
-async function loadHostPorts() {
-    if (hostPortsLoading || !$('hostPorts').open) return;
-    hostPortsLoading = true;
+function showHostPolicy(state) {
+    let result = '未确认';
+    if (state === 'healthy') result = '正常';
+    if (state === 'unavailable') result = '不可用';
+    if (state === 'stale') result = '状态已过期';
+    $('hostPolicyStatus').textContent = '主站本机防火墙同步' + result;
+}
+
+async function loadHostPorts(force) {
+    const status = $('hostMonitorStatus');
     const result = $('hostPortsResult');
     try {
-        const report = await api('/api/v1/media/admin/security/host-ports');
-        const when = report.checked_at ? new Date(report.checked_at).toLocaleString() : '';
-        if (report.state !== 'healthy') {
-            result.textContent = [report.state === 'stale' ? '检测结果已过期' : '检测不可用', when].filter(Boolean).join(' · ');
+        const report = await readHostPorts('/api/v1/media/admin/security/host-ports', force);
+        if (report === undefined) return;
+        // The Master determines freshness against its own clock.
+        const checked = typeof report?.checked_at === 'string' ? Date.parse(report.checked_at) : NaN;
+        const when = Number.isFinite(checked) ? new Date(checked).toLocaleString() : '';
+        if (report?.state !== 'healthy' || !when) {
+            showHostPolicy();
+            const reason = report?.state === 'stale' ? '报告已过期' : '报告不可用';
+            status.textContent = `主站端口监测未确认（${reason}）`;
+            result.textContent = [reason, when].filter(Boolean).join(' · ');
             return;
         }
-        const rows = ['ipv4', 'ipv6'].flatMap(family => (report[family] || []).map(
-            entry => [family.toUpperCase(), entry.Protocol.toUpperCase(), entry.Destination, entry.Port].join('  ')
-        ));
-        result.textContent = ['最近检测 ' + when, '宿主机自身地址（系统保护）', ...(report.self_ips || []), ...(rows.length ? rows : ['未检测到监听或映射端口'])].join('\n');
+        const rows = [];
+        for (const family of ['ipv4', 'ipv6']) {
+            const ports = report[family] === undefined ? [] : report[family];
+            if (!Array.isArray(ports)) throw new Error('端口报告格式无效');
+            for (const port of ports) {
+                if (!['tcp', 'udp'].includes(port?.Protocol) || typeof port.Destination !== 'string' || !port.Destination ||
+                    !Number.isInteger(port.Port) || port.Port < 1 || port.Port > 65535) throw new Error('端口报告格式无效');
+                rows.push([family.toUpperCase(), port.Protocol.toUpperCase(), port.Destination, port.Port].join('  '));
+            }
+        }
+        const {self_ips: addresses = []} = report;
+        if (!Array.isArray(addresses) || !addresses.every(ip => typeof ip === 'string' && ip.trim())) {
+            throw new Error('主站地址格式无效');
+        }
+        showHostPolicy(report.policy_state);
+        if (report.capture_state === 'healthy' && addresses.length) {
+            status.textContent = '主站端口监测正常（不含其他节点）';
+        } else {
+            const reason = report.capture_state === 'stale' ? '采集已过期' : '采集状态不可用';
+            status.textContent = `主站端口监测未确认（${reason}）`;
+        }
+        result.textContent = ['最近检测 ' + when,
+            ...(addresses.length ? ['宿主机自身地址（系统保护）', ...addresses] : ['主站地址不可用']),
+            ...(rows.length ? rows : ['未检测到监听或映射端口'])].join('\n');
     } catch (error) {
+        showHostPolicy();
+        status.textContent = '主站端口监测未确认（读取失败）';
         result.textContent = '读取端口状态失败：' + error.message;
-    } finally {
-        hostPortsLoading = false;
     }
 }
-$('hostPorts').addEventListener('toggle', loadHostPorts);
 
 // Each list owns its current request. Polls yield to operator actions,
 // and a response already being decoded cannot undo a newer selection.
@@ -1069,11 +1111,12 @@ function createListReader() {
 }
 
 const readSecurity = createListReader();
+const readHostPorts = createListReader();
 const readNetwork = createListReader();
 
 async function loadSecurityStatus(force = false) {
     if (document.hidden && !force) return;
-    void loadHostPorts();
+    void loadHostPorts(force);
     try {
         const params = new URLSearchParams({
             sort_order: $('securityIpOrder').value,
@@ -1086,8 +1129,12 @@ async function loadSecurityStatus(force = false) {
         if (ip) params.set('ip', ip);
         if (status) params.set('status', status);
         const data = await readSecurity(`/api/v1/media/admin/security/blocks?${params}`, force);
-        if (data) renderSecurityList(data);
+        if (data !== undefined) renderSecurityList(data);
     } catch (error) {
+        for (const id of ['legalApiCount', 'activeBanCount', 'whitelistCount', 'portRuleCount']) $(id).textContent = '未知';
+        for (const id of ['banList', 'whitelistList', 'portRuleList']) $(id).replaceChildren();
+        $('securityPrev').disabled = $('securityNext').disabled = true;
+        $('securityPageInfo').textContent = 'IP 列表不可用';
         $('securitySummary').textContent = `加载失败：${error.message}`;
     }
 }

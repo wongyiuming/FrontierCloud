@@ -114,9 +114,6 @@ const context = {
 };
 vm.createContext(context);
 vm.runInContext(fs.readFileSync('static/js/admin.js', 'utf8'), context);
-element('hostPorts').open = true;
-await element('hostPorts').ontoggle();
-assert.equal(element('hostPortsResult').textContent, '检测不可用');
 element('hostPorts').open = false;
 for (const view of ['public', 'webrtc']) {
     const list = makeElement();
@@ -208,10 +205,15 @@ assert.equal(activeProbe.options.headers['X-Admin-Activity'], 'active');
 {
     const previous = {fetch: context.fetch, renderSecurityList: context.renderSecurityList,
         renderNetworkObservations: context.renderNetworkObservations};
-    const seen = [], pending = [];
-    context.fetch = (url, options) => new Promise(resolve => pending.push({url, signal: options.signal,
-        finish: value => resolve(Response.json({value, view: 'public', items: [],
-            pagination: {page: value, pages: 10, total: 10}}))}));
+    const seen = [], pending = [], monitors = [];
+    context.fetch = (url, options) => new Promise(resolve => {
+        if (url.endsWith('/host-ports')) {
+            monitors.push({signal: options.signal, finish: state => resolve(Response.json({state}))});
+            return;
+        }
+        pending.push({url, signal: options.signal, finish: value => resolve(Response.json({value, view: 'public', items: [],
+            pagination: {page: value, pages: 10, total: 10}}))});
+    });
     context.renderSecurityList = data => seen.push(['security', data.value]);
     context.renderNetworkObservations = data => seen.push(['network', data.value]);
     for (const name of ['securityIpFilter', 'networkPublicIp', 'networkWebrtcIp', 'usersQuery']) element(name).value = '';
@@ -219,9 +221,13 @@ assert.equal(activeProbe.options.headers['X-Admin-Activity'], 'active');
     const poll = context.loadSecurityStatus();
     await context.loadSecurityStatus();
     assert.equal(pending.length, 1, 'a periodic poll must not replace another active request');
+    assert.equal(monitors.length, 1);
     element('securityIpFilter').value = '192.0.2.123';
     const security = context.loadSecurityStatus(true);
     assert.equal(pending.length, 2, 'a manual filter must supersede a background poll');
+    assert.equal(monitors.length, 2);
+    assert.equal(monitors[0].signal.aborted, true);
+    monitors[1].finish('stale');
     assert(pending[1].url.includes('ip=192.0.2.123'));
     const observations = context.loadNetworkObservations();
     element('networkPublicIp').value = '192.0.2.124';
@@ -236,9 +242,11 @@ assert.equal(activeProbe.options.headers['X-Admin-Activity'], 'active');
         pending[i].finish(2);
     }
     await Promise.all([security, network, filtered]);
+    monitors[0].finish('unavailable');
     for (const i of [0, 2, 4]) pending[i].finish(1);
     await Promise.all([poll, observations, users]);
     assert.deepEqual(seen, [['security', 2], ['network', 2]]);
+    assert.match(element('hostMonitorStatus').textContent, /报告已过期/);
     assert.match(element('usersPageInfo').textContent, /2 .*10/);
     Object.assign(context, previous);
 }
@@ -292,22 +300,96 @@ vm.runInContext(`
     renderSecurityList({
         legal_api_count: 21,
         active_ban_count: 1,
+        whitelist_count: 1,
+        port_whitelist: [],
+        pagination: {page: 1, pages: 1, total: 2},
         threshold: 5,
         ban_seconds: 86400,
         events: [{
-            ip: '203.0.113.9', trigger_count: 6, status: 'active', active: true,
+            ip: '203.0.113.9', attack_count: 6, ban_count: 1, status: 'active', active: true,
             whitelisted: false, banned_at: '2026-08-15T00:00:00',
             expires_at: '2026-08-16T00:00:00', last_method: 'GET', last_path: '/etc/passwd',
         }],
-        whitelist: [{ip: '198.51.100.4', created_at: '2026-08-15T00:00:00', note: 'office'}],
+        whitelist: [{ip: '198.51.100.4', attack_count: 0, created_at: '2026-08-15T00:00:00', note: 'office'}],
     });
 `, context);
 assert.equal(element('legalApiCount').textContent, '21');
 assert.equal(element('activeBanCount').textContent, '1');
 assert.equal(element('banList').children.length, 1);
 assert.equal(element('whitelistList').children.length, 1);
+assert.match(element('securitySummary').textContent, /HTTP 路由错误阈值 5/);
+
+// The Master monitor and the durable ban list report independently, even with the details closed.
+{
+    const previous = context.fetch;
+    const list = {
+        active_ban_count: 2, legal_api_count: 21, whitelist_count: 1, threshold: 0,
+        events: [], whitelist: [], port_whitelist: [], pagination: {page: 1, pages: 1, total: 0},
+    };
+    const snapshot = {
+        state: 'healthy', checked_at: new Date().toISOString(), self_ips: ['192.0.2.1'],
+        ipv4: [{Protocol: 'tcp', Port: 443, Destination: '0.0.0.0/0'}],
+    };
+    const healthy = {...snapshot, capture_state: 'healthy', policy_state: 'healthy'};
+    async function refresh(monitor, blocks = list) {
+        context.fetch = async url => {
+            const value = url.endsWith('/host-ports') ? monitor : blocks;
+            if (value instanceof Error) throw value;
+            return value instanceof Response ? value : Response.json(value);
+        };
+        await context.loadSecurityStatus(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    for (const monitor of [null, {}, {state: 'unavailable'}, {state: 'stale'}, snapshot,
+        {...snapshot, capture_state: 'unavailable'}, {...snapshot, capture_state: 'stale'},
+        {...healthy, checked_at: 'invalid'}, {...healthy, ipv4: [{}]}, {...healthy, self_ips: []}, new Error('offline')]) {
+        await refresh(monitor);
+        assert.match(element('hostMonitorStatus').textContent, /主站端口监测未确认/);
+        assert.equal(element('activeBanCount').textContent, '2');
+        assert.match(element('securitySummary').textContent, /HTTPS 404\/405.*TCP 443.*不计入/);
+    }
+    await refresh(snapshot, {...list, active_ban_count: 0});
+    assert.equal(element('activeBanCount').textContent, '0');
+    assert.match(element('hostMonitorStatus').textContent, /未确认/);
+    assert.equal(element('hostPolicyStatus').textContent, '主站本机防火墙同步未确认');
+    assert.match(element('hostPortsResult').textContent, /TCP.*443/);
+    for (const [state, expected] of [['healthy', '正常'], ['unavailable', '不可用'], ['stale', '状态已过期'], [undefined, '未确认']]) {
+        await refresh({...healthy, policy_state: state});
+        assert.equal(element('hostPolicyStatus').textContent, '主站本机防火墙同步' + expected);
+        assert.match(element('hostMonitorStatus').textContent, /主站端口监测正常/);
+        assert.equal(element('activeBanCount').textContent, '2');
+    }
+    await refresh({...healthy, capture_state: 'unavailable'});
+    assert.match(element('hostMonitorStatus').textContent, /监测未确认/);
+    assert.equal(element('hostPolicyStatus').textContent, '主站本机防火墙同步正常');
+    await refresh({...healthy, state: 'stale'});
+    assert.match(element('hostPolicyStatus').textContent, /未确认/);
+    for (const blocks of [new Response('not JSON'), {}, null, {...list, active_ban_count: -1},
+        {...list, active_ban_count: '0'}, {...list, events: [{ip: '203.0.113.9', attack_count: 3}]},
+        {...list, whitelist: [{ip: '198.51.100.4', attack_count: null}]},
+        new Response('', {status: 503}), new Error('offline')]) {
+        await refresh(healthy, blocks);
+        assert.match(element('hostMonitorStatus').textContent, /主站端口监测正常.*不含其他节点/);
+        assert.equal(element('activeBanCount').textContent, '未知');
+        assert.equal(element('whitelistCount').textContent, '未知');
+        assert.equal(element('legalApiCount').textContent, '未知');
+        assert.match(element('securitySummary').textContent, /加载失败/);
+        assert.equal(element('banList').children.length, 0);
+        assert.equal(element('securityNext').disabled, true);
+    }
+    await refresh(healthy);
+    assert.equal(element('activeBanCount').textContent, '2');
+    assert.equal(element('whitelistCount').textContent, '1');
+    assert.match(element('securitySummary').textContent, /HTTPS/);
+    assert.match(element('hostPortsResult').textContent, /192\.0\.2\.1/);
+    context.fetch = previous;
+}
 
 const adminHtml = fs.readFileSync('static/media/admin.html', 'utf8');
+assert.match(adminHtml, /<summary><span id="hostMonitorStatus"/);
+assert.match(adminHtml, /当前策略封禁 IP（含永久）/);
+assert.match(adminHtml, /id="hostPolicyStatus"[^>]*>主站本机防火墙同步未确认/);
+assert.match(adminHtml, /<option value="active">临时封禁<\/option>/);
 assert(adminHtml.includes('id="currentProgress"'));
 assert(adminHtml.includes('id="totalProgress"'));
 assert(!adminHtml.includes('Artplayer'));

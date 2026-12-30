@@ -31,6 +31,13 @@ services:
     pull_policy: never
     entrypoint: [/app/frontiercloud-host-security]
     command: [watch]
+    healthcheck:
+      test: [CMD, /app/frontiercloud-host-security, healthcheck]
+      interval: 15s
+      start_interval: 3s
+      start_period: 45s
+      timeout: 3s
+      retries: 2
     network_mode: host
     user: "0:0"
     cap_drop: [ALL]
@@ -165,6 +172,7 @@ services:
       media-init: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
       certificate-agent: {condition: service_started}
+      host-port-monitor: {condition: service_started}
     volumes:
       - host_port_status:/run/frontiercloud-host-security:ro
       - ${DATA_DIRECTORY:-./plain-data}:/app/data:z
