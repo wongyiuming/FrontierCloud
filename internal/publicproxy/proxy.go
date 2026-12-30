@@ -122,7 +122,8 @@ var routes = [...]route{
 	{http.MethodGet, "/api/v1/karaoke/context", false},
 	{http.MethodGet, "/api/v1/karaoke/lyrics", false},
 	{http.MethodGet, "/api/v1/karaoke/account/captcha", false},
-	{http.MethodGet, "/api/v1/karaoke/account/status", false},
+	{http.MethodGet, accountPrefix + "status", false},
+	{http.MethodPost, accountPrefix + "status", false},
 	{http.MethodGet, recordingsPath, false},
 	{http.MethodPost, "/api/v1/karaoke/account/register", false},
 	{http.MethodPost, "/api/v1/karaoke/account/login", false},
@@ -855,7 +856,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if karaokeAccountRoute(item.path) {
 		loginComplete := completedLogin(item.path, resp.StatusCode, controlBody)
 		for _, cookie := range resp.Cookies() {
-			if responseCookie(item.path, cookie.Name, loginComplete) && cookie.Domain == "" && cookie.Path == "/" && cookie.Secure && cookie.SameSite == http.SameSiteLaxMode && cookie.HttpOnly == (cookie.Name != "__Host-karaoke_csrf") && len(cookie.Value) <= 256 {
+			if (responseCookie(item.path, cookie.Name, loginComplete) || renewedCookie(out, resp.StatusCode, cookie)) && cookie.Domain == "" && cookie.Path == "/" && cookie.Secure && cookie.SameSite == http.SameSiteLaxMode && cookie.HttpOnly == (cookie.Name != "__Host-karaoke_csrf") && len(cookie.Value) <= 256 {
 				http.SetCookie(w, cookie)
 			}
 		}

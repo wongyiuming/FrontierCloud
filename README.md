@@ -28,6 +28,11 @@ separate from the database and media.
 An administrator login grants no public session. The optional festival
 scenes start disabled. See [access and settings](docs/public-auth-portal.md).
 
+Public users can close and reopen the browser without signing in again
+if the same profile retains the site's cookies and the session is valid.
+[Active use renews the 90-day idle timeout](docs/public-authentication.md#public-session-lifetime).
+Sign out before handing a shared device to someone else.
+
 Anyone with access to the disk or a backup can read the files. Restrict access
 to the host, snapshots, and backups. Never serve the data directory as a
 static website.
@@ -281,6 +286,10 @@ not need to allowlist the user or the entire port.
   policy synchronization by digest. Older Masters do not recognize this
   request. Confirm that all nodes have synchronized their policies before
   admitting traffic.
+- A still-valid seven-day public session can renew under the new policy
+  without a database migration. If you roll back to the seven-day build,
+  it rejects sessions with more than seven days remaining. Affected users
+  must sign in again.
 - To roll back, stop storage first, then the Master. Restore the previous
   version across all nodes. For recovery, stop the services and restore a
   complete snapshot from a single point in time with the matching software

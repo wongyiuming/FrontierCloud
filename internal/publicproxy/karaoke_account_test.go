@@ -152,6 +152,31 @@ func TestLoginSessionCookiesRequireCompletedResponse(t *testing.T) {
 	}
 }
 
+func TestRenewalForwardsOnlyExistingCredentials(t *testing.T) {
+	const path = accountPrefix + "status"
+	req := incoming(http.MethodPost, path, nil)
+	req.Header.Set("Cookie", "__Host-karaoke_session=old; __Host-karaoke_csrf=proof; admin=secret")
+	for _, name := range []string{"__Host-karaoke_session", "__Host-karaoke_csrf", "admin"} {
+		sent, err := req.Cookie(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent.MaxAge = 90 * 86400
+		if renewedCookie(req, 200, sent) != (name != "admin") || renewedCookie(req, 403, sent) {
+			t.Fatal("incorrect renewal cookie policy", name)
+		}
+		req.Method = http.MethodGet
+		if renewedCookie(req, 200, sent) {
+			t.Fatal("read-only poll forwarded renewal")
+		}
+		req.Method = http.MethodPost
+		sent.Value = "different"
+		if renewedCookie(req, 200, sent) {
+			t.Fatal("renewal switched identity")
+		}
+	}
+}
+
 func TestListeningPositionProxy(t *testing.T) {
 	const path = accountPrefix + "listening-position"
 	for _, method := range []string{http.MethodGet, http.MethodPost} {

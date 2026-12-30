@@ -1494,7 +1494,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "__Host-karaoke_session",
-        "description": "HTTPS public session issued after password verification and the second factor required for that account. Accounts registered with optional enrollment can sign in with a password until they bind an authenticator."
+        "description": "HTTPS public session issued after password verification and the second factor required for that account. Accounts registered with optional enrollment can sign in with a password until they bind an authenticator. The session expires 90 days after login or the last successful POST to /api/v1/karaoke/account/status."
       },
       "AdminSession": {
         "type": "apiKey",
@@ -2412,10 +2412,65 @@
             "description": "Dependency unavailable"
           }
         },
-        "summary": "Read minimal session status",
+        "summary": "Read minimal session status without renewing the session",
         "tags": [
           "KaraokeUsers"
         ]
+      },
+      "post": {
+        "operationId": "renew_public_session",
+        "summary": "Renew an active public session",
+        "description": "Send an empty body with the matching Origin and public CSRF proof. Success resets the Redis expiry and the Max-Age of both existing public cookies to 7776000 seconds. The session and scope stay the same.",
+        "tags": [
+          "KaraokeUsers"
+        ],
+        "security": [
+          {
+            "PublicSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PublicWriteCSRF"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The current session was renewed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "available": {
+                      "const": true
+                    },
+                    "authenticated": {
+                      "const": true
+                    },
+                    "scope": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "available",
+                    "authenticated",
+                    "scope"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing, expired or revoked"
+          },
+          "403": {
+            "description": "Invalid origin, CSRF proof or ingress"
+          },
+          "503": {
+            "description": "Authentication unavailable"
+          }
+        }
       }
     },
     "/api/v1/karaoke/context": {

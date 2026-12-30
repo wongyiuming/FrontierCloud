@@ -284,6 +284,12 @@ active playback diagnostics and recording changes, send the matching
 Origin and the `__Host-karaoke_csrf` cookie value in `X-Karaoke-CSRF`.
 A retired diagnostics endpoint returns 410 before processing the body.
 
+Use `GET /api/v1/karaoke/account/status` for read-only checks. To renew
+an active public session, send an empty `POST` to the same path with the
+session write proof. The Master resets the [90-day idle timeout](../../docs/public-authentication.md#public-session-lifetime).
+The selected ingress forwards the renewed session and CSRF cookies for
+its own host. The opaque scope stays unchanged.
+
 Catalog requests use `GET /api/v1/media/catalog/categories?media_type=music`
 or `media_type=video`. For `GET /api/v1/media/catalog/media` include the media
 type, a returned directory `path` and a `playback_session_id`. Respect returned

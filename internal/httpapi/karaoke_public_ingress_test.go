@@ -315,6 +315,27 @@ func TestKaraokeAccountThroughAuthenticatedPublicIngress(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"authenticated":true`) {
 		t.Fatalf("status: %d %s", w.Code, w.Body.String())
 	}
+	original := map[string]string{
+		"__Host-karaoke_session": cookies["__Host-karaoke_session"].Value,
+		"__Host-karaoke_csrf":    cookies["__Host-karaoke_csrf"].Value,
+	}
+	if len(w.Result().Cookies()) != 0 {
+		t.Fatal("idle status poll sent cookies")
+	}
+	if denied := call("POST", base+"/status", "", false); denied.Code != 403 || len(denied.Result().Cookies()) != 0 {
+		t.Fatal("renewal without CSRF", denied.Code)
+	}
+	renewed := call("POST", base+"/status", "", true)
+	if renewed.Code != 200 || renewed.Body.String() != w.Body.String() || len(renewed.Result().Cookies()) != 2 {
+		t.Fatal("renewal must preserve authenticated scope", renewed.Code)
+	}
+	for name, value := range original {
+		c := cookies[name]
+		if c == nil || c.Value != value || c.MaxAge != 90*86400 || !c.Secure || c.HttpOnly != (name == "__Host-karaoke_session") ||
+			c.Path != "/" || c.Domain != "" || c.SameSite != http.SameSiteLaxMode {
+			t.Fatal("invalid renewed cookie", name)
+		}
+	}
 	w = call(http.MethodGet, base+"/listening-position", "", false)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"position":null`) || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
 		t.Fatalf("listening position: %d", w.Code)
@@ -331,6 +352,12 @@ func TestKaraokeAccountThroughAuthenticatedPublicIngress(t *testing.T) {
 	}
 	if w = call(http.MethodPost, "/api/v1/karaoke/account/logout", "{}", true); w.Code != http.StatusOK || cookies["__Host-karaoke_csrf"] != nil || cookies["__Host-karaoke_session"] != nil {
 		t.Fatalf("logout: %d cookies %d", w.Code, len(cookies))
+	}
+	for name, value := range original {
+		cookies[name] = &http.Cookie{Name: name, Value: value}
+	}
+	if denied := call("POST", base+"/status", "", true); denied.Code != 401 || len(denied.Result().Cookies()) != 0 {
+		t.Fatal("logout followed by renewal", denied.Code)
 	}
 	ingress.Generation++
 	current.set(ingress)

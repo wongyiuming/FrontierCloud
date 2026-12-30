@@ -2,6 +2,107 @@
 // two loopback HTTPS origins, an isolated browser and disposable account data.
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+
+// Start a new browser process for every visit. Only the profile directory
+// survives between launches. Never import cookies or Playwright storage state.
+export async function checkSessionReopen(control, origin, {chromium, launchOptions, username, password, account, captcha, code, scan}) {
+    const profile = await mkdtemp(join(tmpdir(), 'fc-session-'));
+    const music = origin + '/api/v1/media/music';
+    const at = (tab, name) => tab.getByRole('heading', {name, exact:true}).waitFor();
+    const click = (tab, name) => tab.getByRole('button', {name, exact:true}).click();
+    async function visit(check) {
+        const context = await chromium.launchPersistentContext(profile, {...launchOptions, ignoreHTTPSErrors:true});
+        const browser = context.browser();
+        try {
+            context.setDefaultTimeout(15000);
+            const tab = context.pages()[0] || await context.newPage();
+            const errors = [];
+            tab.on('pageerror', error => errors.push(error.name));
+            const result = await check(tab);
+            assert.deepEqual(errors, []);
+            return result;
+        } finally {
+            await context.close();
+            assert.equal(browser.isConnected(), false);
+        }
+    }
+    async function expiries(tab) {
+        const cookies = await tab.context().cookies(origin);
+        return ['session', 'csrf'].map(kind => {
+            const cookie = cookies.find(c => c.name === '__Host-karaoke_' + kind);
+            assert.ok(cookie?.secure && cookie.httpOnly === (kind === 'session'));
+            assert.ok(Math.abs(cookie.expires - Date.now() / 1000 - 90 * 86400) < 60, 'Expected a persistent 90-day cookie');
+            return cookie.expires;
+        });
+    }
+    async function sameUser(tab) {
+        await at(tab, '个人中心');
+        assert.ok(await tab.locator('dd').first().innerText() === username);
+    }
+    try {
+        const issued = await visit(async tab => {
+            await tab.goto(origin + '/auth/register?return_to=%2Faccount');
+            await at(tab, '创建账号');
+            await captcha(tab);
+            await tab.fill('#username', username);
+            await tab.fill('#password', password);
+            await tab.fill('#confirm_password', password);
+            await click(tab, '注册');
+            await at(tab, '登录');
+            await tab.fill('#username', username);
+            await tab.fill('#password', password);
+            await click(tab, '登录');
+            await at(tab, '绑定验证器');
+            const seed = await scan(tab);
+            await tab.fill('#code', code(seed));
+            await click(tab, '确认绑定');
+            await at(tab, '保存恢复码');
+            await click(tab, '我已保存，继续');
+            await sameUser(tab);
+            return expiries(tab);
+        });
+
+        await control.goto(music);
+        await at(control, '登录');
+        await delay(2200); // Move past cookie timestamp granularity with the signed-in browser closed.
+        await visit(async tab => {
+            await expiries(tab);
+            let challenged = false;
+            tab.on('request', request => {
+                const path = new URL(request.url()).pathname;
+                if (path.startsWith('/auth') || path === account + '/login' || path === account + '/verify') challenged = true;
+            });
+            const [renewal] = await Promise.all([
+                tab.waitForResponse(r => r.url() === origin + account + '/status' && r.request().method() === 'POST'),
+                tab.goto(music),
+            ]);
+            assert.equal(renewal.status(), 200);
+            await renewal.finished();
+            await tab.locator('#categoryGrid a').first().waitFor();
+            assert.equal(await tab.evaluate(() => window.publicMediaReady), true);
+            const renewed = await expiries(tab);
+            assert.ok(renewed.every((expiry, i) => expiry > issued[i]), 'Both cookies must renew on return');
+            await tab.click('#personal-entry');
+            await sameUser(tab);
+            assert.equal(challenged, false);
+            await click(tab, '退出登录');
+            await click(tab, '确认退出登录');
+            await tab.waitForURL(origin + '/api/v1/media');
+        });
+        await visit(async tab => {
+            await tab.goto(music);
+            await at(tab, '登录');
+            assert.equal(await tab.evaluate(async path => (await fetch(path + '/profile')).status, account), 401);
+        });
+        console.error('Ingress 2FA, independent profile denial, browser restart, 90-day renewal and post-logout restart passed');
+    } finally {
+        await rm(profile, {recursive:true, force:true, maxRetries:5});
+    }
+}
 
 export async function checkUHD(page, origin, {account, paths, evidence, PNG}) {
     page.setDefaultTimeout(40000);

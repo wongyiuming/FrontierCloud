@@ -217,7 +217,8 @@
   {
     "path": "/api/v1/karaoke/account/status",
     "methods": [
-      "GET"
+      "GET",
+      "POST"
     ]
   },
   {

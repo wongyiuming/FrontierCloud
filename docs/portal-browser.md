@@ -64,7 +64,16 @@ voluntary enrollment, rejection of the earlier session on the other
 origin, password changes, deletion and the default mandatory flow.
 Do not point this fixture at a deployed account service.
 
+Use `session-reopen` to check persistent login through the selected ingress.
+The scenario enrolls a disposable account, closes the browser and starts
+a new process with the same temporary profile. Check access to music and
+the same account without another login, renewed expiry on both cookies,
+denial in a separate profile and denial after signing out and restarting.
+This covers browser restarts without waiting 90 days or testing vehicle
+storage policies.
+
 ```bash
+FC_PORTAL_SCENARIO=session-reopen go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
 FC_PORTAL_SCENARIO=registration-policy go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
 FC_PORTAL_SCENARIO=deletion go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
 FC_PORTAL_SCENARIO=deletion-inverse go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
