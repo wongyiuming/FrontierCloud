@@ -242,6 +242,30 @@ func TestKaraokeAccountHTTPRealRedisCaptchaSessionCSRFRevocationAndAdmin(t *test
 	if ttl, err := cache.TTL(ctx, sessionKey).Result(); err != nil || ttl.Seconds() < float64(karaoke.SessionTTL-10) {
 		t.Fatal("session TTL", ttl, err)
 	}
+	if err := cache.Expire(ctx, sessionKey, time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "https://master.test"+base+"/status", nil)
+	r.Header.Set("Origin", "https://other.test")
+	r.Header.Set("X-Karaoke-CSRF", cookies["__Host-karaoke_csrf"].Value)
+	for _, c := range cookies {
+		r.AddCookie(c)
+	}
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, r)
+	if w.Code != 403 || len(w.Result().Cookies()) != 0 {
+		t.Fatal("cross-origin renewal", w.Code)
+	}
+	if ttl, err := cache.TTL(ctx, sessionKey).Result(); err != nil || ttl <= 0 || ttl > time.Minute {
+		t.Fatal("rejected request extended the session", ttl, err)
+	}
+	w = perform("POST", base+"/status", "", "", true)
+	if w.Code != 200 || cookies["__Host-karaoke_session"].Value != oldToken || len(w.Result().Cookies()) != 2 {
+		t.Fatal("direct renewal", w.Code)
+	}
+	if ttl, err := cache.TTL(ctx, sessionKey).Result(); err != nil || ttl < 90*24*time.Hour-10*time.Second {
+		t.Fatal("renewal did not extend the session", ttl, err)
+	}
 	w = perform("GET", "/api/v1/karaoke/account/captcha/"+id, "", "", false)
 	if w.Code != 404 {
 		t.Fatal("captcha replay image", w.Code)

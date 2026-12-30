@@ -46,7 +46,8 @@ telemetry or client-side persistent storage.
 
 | Method and suffix | Required context and body | Success |
 | --- | --- | --- |
-| GET `/status` | Anonymous or full session | `available`, `authenticated`, and an opaque `scope` for an authenticated browser |
+| GET `/status` | Anonymous or full session | `available`, `authenticated`, and an opaque `scope` for an authenticated browser. Leaves expiry unchanged |
+| POST `/status` | Full public session, matching origin and CSRF proof, empty body | Renews the existing session and both cookies. Returns `available: true`, `authenticated: true` and the same `scope` |
 | GET `/flow` | Anonymous, or the existing flow cookie | New or resumed `step`, flow `csrf` and `expires_at`. Only a live enrollment includes a new `secret` and local PNG `qr` |
 | GET `/captcha?purpose=register` | Flow. Other purposes are `login` and `recover` | `challenge`, `image_url`, `audio_url` |
 | GET `/captcha/:challenge` | Same flow and current challenge | PNG, or WAV with `?audio=1` |
@@ -156,15 +157,28 @@ A network failure is insufficient evidence to infer logout.
   first enrollments. Keep the authority clock synchronized. TOTP is
   susceptible to phishing. See the
   [NIST authenticator guidance](https://pages.nist.gov/800-63-4/sp800-63b.html).
-- Completing login issues a new random session and paired CSRF value.
-  The absolute Redis and cookie lifetime is seven days without refresh on
-  use. Every check requires an active account, a matching password fingerprint
-  and credential epoch, and the correct session marker (`password` for
-  eligible accounts or `totp` for enrolled accounts). Password changes,
-  completed factor replacement, recovery, bans, deletion and forced
-  sign-out invalidate earlier sessions and pending challenges. Unbanning
-  never restores an old session. Session scope is a non-authorizing value
-  for browser isolation. Legacy cookies without a proof marker grant nothing.
+
+## Public session lifetime
+
+Completing login issues a random session and a paired CSRF value. Both
+cookies and the Redis session expire after 90 days (7,776,000 seconds).
+Each successful `POST /status` restarts that interval without changing
+the session token, CSRF value or scope. The browser can resume after a
+full restart if it retains both cookies for the same host and the server
+still accepts the session. Administrator sessions follow their own policy.
+
+The browser requests renewal on opening or returning to an active page,
+and during interaction or playback. Idle `GET /status` polls, background
+display mode, media requests and bookmark writes alone never renew a
+session. Expired or revoked sessions require a new login.
+
+Every check requires an active account, a matching password fingerprint
+and credential epoch, and the correct session marker (`password` for
+eligible accounts or `totp` for enrolled accounts). Password changes,
+completed factor replacement, recovery, bans, deletion and forced
+sign-out invalidate earlier sessions and pending challenges. Unbanning
+never restores an old session. Session scope is a non-authorizing value
+for browser isolation. Legacy cookies without a proof marker grant nothing.
 
 ## Recovery and key custody
 
