@@ -81,10 +81,14 @@
             <div id="securityPanelBody" class="module-content security-body">
                 <div class="security-stats">
                     <span>合法 API <strong id="legalApiCount">-</strong></span>
-                    <span>当前封禁 <strong id="activeBanCount">-</strong></span>
+                    <span>当前策略封禁 IP（含永久） <strong id="activeBanCount">-</strong></span>
                     <span>永久白名单 <strong id="whitelistCount">-</strong></span>
                 </div>
-                <details id="hostPorts"><summary>主站监听与映射端口</summary><pre id="hostPortsResult"></pre></details>
+                <div id="hostPolicyStatus" role="status">主站本机防火墙同步未确认</div>
+                <details id="hostPorts">
+                    <summary><span id="hostMonitorStatus" role="status">主站端口监测未确认</span> · 监听与映射端口</summary>
+                    <pre id="hostPortsResult"></pre>
+                </details>
                 <form id="whitelistForm" class="whitelist-form">
                     <input id="whitelistIp" type="text" inputmode="text" autocomplete="off" placeholder="IPv4 或 IPv6">
                     <input id="whitelistNote" type="text" maxlength="255" autocomplete="off" placeholder="备注（可选）">
@@ -114,7 +118,7 @@
                     </select>
                     <select id="securityStatusFilter">
                         <option value="">全部状态</option>
-                        <option value="active">当前封禁</option>
+                        <option value="active">临时封禁</option>
                         <option value="observed">攻击观察中（未封禁）</option>
                         <option value="history">历史封禁过</option>
                         <option value="permanent">已永久封禁</option>
@@ -132,7 +136,7 @@
                 <div id="banList" class="security-list"></div>
                 <div class="security-pagination">
                     <button id="securityPrev" type="button">上一页</button>
-                    <span id="securityPageInfo">第 1 / 1 页</span>
+                    <span id="securityPageInfo">正在加载…</span>
                     <button id="securityNext" type="button">下一页</button>
                 </div>
                 <div class="security-section-title">永久白名单</div>
