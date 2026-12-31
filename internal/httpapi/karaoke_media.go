@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/media"
+	"github.com/wongyiuming/frontiercloud/internal/network"
 )
 
 // The peer verifier attests HTTPS before forwarding. Read-only media routes

@@ -10,9 +10,9 @@ import (
 	"io"
 	"os"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/filelease"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/fsutil"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/maintenance"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/fsutil"
+	"github.com/wongyiuming/frontiercloud/internal/maintenance"
 )
 
 const Manual = ".frontiercloud-maintenance"

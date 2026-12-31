@@ -1,9 +1,11 @@
 //! Optional portal renderer. No window, input, identity or network imports.
-#[cfg(feature = "christmas")]
+#[cfg(all(feature = "christmas", not(feature = "ice")))]
 mod christmas;
+#[cfg(feature = "ice")]
+mod ice;
 mod mesh;
-#[cfg(feature = "spring")]
-mod spring;
+#[cfg(feature = "pelican")]
+mod pelican;
 use mesh::*;
 
 #[link(wasm_import_module = "scene")]
@@ -17,12 +19,26 @@ extern "C" {
     );
     fn shader(index: u32, text: *const u8, length: usize);
     fn camera(scale: f32, cx: f32, cy: f32, theta: f32, mood: f32, t: f32, sky: f32);
-    #[cfg(feature = "spring")]
-    fn pose(values: *const V, count: usize);
     fn pass(stage: u32, first: usize, length: usize);
 }
 
-const SPRING: bool = cfg!(feature = "spring");
+#[cfg(feature = "pelican")]
+const GLSL: [&str; 5] = [
+    include_str!("pelican/geometry.vert"),
+    include_str!("pelican/geometry.frag"),
+    include_str!("screen.vert"),
+    include_str!("pelican/sky.frag"),
+    include_str!("pelican/finish.frag"),
+];
+#[cfg(feature = "ice")]
+const GLSL: [&str; 5] = [
+    include_str!("ice/geometry.vert"),
+    include_str!("ice/geometry.frag"),
+    include_str!("screen.vert"),
+    include_str!("ice/sky.frag"),
+    include_str!("ice/finish.frag"),
+];
+#[cfg(not(any(feature = "ice", feature = "pelican")))]
 const GLSL: [&str; 5] = [
     include_str!("geometry.vert"),
     include_str!("geometry.frag"),
@@ -31,13 +47,20 @@ const GLSL: [&str; 5] = [
     include_str!("finish.frag"),
 ];
 
+fn model() -> Mesh {
+    let mut m = Mesh::new();
+    #[cfg(all(feature = "christmas", not(feature = "ice")))]
+    christmas::model(&mut m);
+    #[cfg(feature = "ice")]
+    ice::model(&mut m);
+    #[cfg(feature = "pelican")]
+    pelican::model(&mut m);
+    m
+}
+
 #[no_mangle]
 pub extern "C" fn init() -> usize {
-    let mut m = Mesh::new();
-    #[cfg(feature = "christmas")]
-    christmas::model(&mut m);
-    #[cfg(feature = "spring")]
-    spring::model(&mut m);
+    let m = model();
     let mut light = Vec::new();
     let mut solids = Vec::with_capacity(m.indices.len());
     let mut moving = Vec::new();
@@ -73,15 +96,9 @@ pub extern "C" fn init() -> usize {
 #[no_mangle]
 pub extern "C" fn frame(seconds: f32, aspect: f32, dinner: bool, count: usize, stacked: bool) {
     let t = seconds.rem_euclid(180.);
-    #[cfg(feature = "spring")]
-    let phase = t * TAU / 180.;
-    let choir = if SPRING {
-        pulse(t, 54., 11.) + pulse(t, 138., 9.)
-    } else {
-        pulse(t, 36., 7.) + pulse(t, 125., 9.)
-    };
+    let choir = pulse(t, 36., 7.) + pulse(t, 125., 9.);
     let available = if dinner || stacked { 1. } else { 0.625 };
-    let width = if SPRING { 11.45 } else { 7.6 };
+    let width = 7.6;
     let scale = if !dinner && stacked {
         // Leave the controls and the start of the form free in a stacked layout.
         (aspect * 7.5 / width).min(0.347)
@@ -96,12 +113,14 @@ pub extern "C" fn frame(seconds: f32, aspect: f32, dinner: bool, count: usize, s
     };
     let yaw = if dinner { 0.0 } else { 0.013 };
     unsafe {
-        camera(scale, x, y, yaw, choir, t, SPRING as u8 as f32);
-        #[cfg(feature = "spring")]
-        {
-            let rig = spring::spine(phase);
-            pose(rig.as_ptr(), rig.len());
-        }
+        let scene = if cfg!(feature = "ice") {
+            2.
+        } else if cfg!(feature = "pelican") {
+            1.
+        } else {
+            0.
+        };
+        camera(scale, x, y, yaw, choir, t, scene);
         pass(0, 0, 0);
         pass(1, 0, count);
         pass(2, count, 0);
@@ -117,11 +136,7 @@ mod tests {
     use super::*;
     #[test]
     fn finite_geometry() {
-        let mut m = Mesh::new();
-        #[cfg(feature = "christmas")]
-        christmas::model(&mut m);
-        #[cfg(feature = "spring")]
-        spring::model(&mut m);
+        let m = model();
         assert!(m.vertices.len() > 15000);
         assert!(m.indices.iter().all(|&i| (i as usize) < m.vertices.len()));
         for a in &m.vertices {

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
 )
 
 func TestWatchSignalsOnlyWhileEdgeRuns(t *testing.T) {

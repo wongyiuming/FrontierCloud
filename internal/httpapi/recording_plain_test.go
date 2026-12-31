@@ -16,10 +16,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/karaoke"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/recording"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/karaoke"
+	"github.com/wongyiuming/frontiercloud/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/recording"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // Account authorization and business persistence are real in the always-on

@@ -4,20 +4,20 @@ import (
 	"context"
  "encoding/json"
  "net/netip"
- "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/portpolicy"
+ "github.com/wongyiuming/frontiercloud/internal/portpolicy"
  "os"
  "io"
 	"errors"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/logsafe"
+	"github.com/wongyiuming/frontiercloud/internal/logsafe"
 	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/security"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/security"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func SecurityMiddleware(service *security.Service, resolver *network.Resolver) gin.HandlerFunc {

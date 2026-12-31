@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
+	"github.com/wongyiuming/frontiercloud/internal/protocol"
 )
 
 func TestEndpointIPv6PreservesPrivateLANAndRejectsLocalTargets(t *testing.T) {

@@ -3,13 +3,13 @@ package media
 import (
 	"context"
 	"errors"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/logsafe"
+	"github.com/wongyiuming/frontiercloud/internal/logsafe"
 	"log/slog"
 	"os"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/filelease"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/fsutil"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/fsutil"
 )
 
 // Native RWMutex establishes Go's memory-order boundary; the OS lease protects

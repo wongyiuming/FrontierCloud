@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 type countedCatalogRepository struct {

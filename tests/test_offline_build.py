@@ -175,6 +175,8 @@ class OfflineKitTests(unittest.TestCase):
             self.assertEqual((destination / example).read_bytes(), self.files[example])
             contents = (destination / ("docker-compose" + suffix + ".yaml")).read_text(encoding="utf-8")
             self.assertNotIn("    build:", contents)
+            self.assertNotIn("FRONTIERCLOUD_WEB_IMAGE", contents)
+            self.assertNotIn("FRONTIERCLOUD_NGINX_IMAGE", contents)
             self.assertNotIn("docker.sock", contents)
             self.assertNotIn("image: redis:", contents)
             self.assertNotIn("image: coturn/", contents)

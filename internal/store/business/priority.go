@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func (r *Repository) priorityIdentity(ctx context.Context, q queryer) (store.NodeIdentity, error) {

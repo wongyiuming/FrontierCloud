@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/protocol"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 const IngressCandidateEdgePath = "/_fc_public_proxy/_candidate_probe"

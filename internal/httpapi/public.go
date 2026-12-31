@@ -19,14 +19,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/brand"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/logsafe"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/publicproxy"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/brand"
+	"github.com/wongyiuming/frontiercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/logsafe"
+	"github.com/wongyiuming/frontiercloud/internal/media"
+	"github.com/wongyiuming/frontiercloud/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/publicproxy"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 type Public struct {

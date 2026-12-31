@@ -1,4 +1,4 @@
-# Installing FrontierCloud-Gin-Plain
+# Installing frontiercloud
 
 Use a new project directory, a new empty data directory and new Docker volumes
 for **each** node. Keep the project name, data path and credentials separate

@@ -6,7 +6,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/node"
 )
 
 const handoffTTL = 60 * time.Second

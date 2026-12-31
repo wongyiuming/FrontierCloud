@@ -89,7 +89,8 @@ def check_portal_assets(admin, browser, base):
         manifest = guest.request.get(manifest_url)
         assert manifest.status == 200 and manifest_url.endswith(hashlib.sha256(manifest.body()).hexdigest()[:16])
         files = manifest.json()['files']
-        assert {'spring.wasm', 'christmas.wasm', 'worker.js'} <= files.keys()
+        scenes = {theme + ext for theme in ('christmas', 'ice', 'pelican') for ext in ('.wasm', '.webp')}
+        assert files.keys() == scenes | {'worker.js', 'portal.js', 'render.js', 'festival.css'}
         for name, digest in files.items():
             url = base + '/static/festival/' + name + '?v=' + digest[:16]
             response = guest.request.get(url)

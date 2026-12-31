@@ -2,8 +2,8 @@ package media
 
 import (
 	"context"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/resourceinventory"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/resourceinventory"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 	"os"
 	"testing"
 )

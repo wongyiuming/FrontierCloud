@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func issuedPlanEntry(t *testing.T, svc *Service, name string) DownloadEntry {

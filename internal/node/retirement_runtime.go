@@ -5,8 +5,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/deployment"
+	"github.com/wongyiuming/frontiercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/deployment"
 )
 
 // ValidateRetainedRuntime verifies the actual store selection and unseals the

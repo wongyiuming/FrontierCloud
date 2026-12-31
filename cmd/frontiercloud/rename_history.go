@@ -9,12 +9,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/maintenance"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	sqlitestore "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/frontiercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/maintenance"
+	"github.com/wongyiuming/frontiercloud/internal/media"
+	"github.com/wongyiuming/frontiercloud/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/store"
+	sqlitestore "github.com/wongyiuming/frontiercloud/internal/store/sqlite"
 )
 
 func drainRenameCommand(arguments []string, output io.Writer) error {

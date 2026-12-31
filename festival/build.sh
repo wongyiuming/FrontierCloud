@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 output=${1:-../static/festival}
 mkdir -p "$output"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}
-for scene in spring christmas; do
+for scene in pelican christmas ice; do
     cargo build --locked --offline --release --target wasm32-unknown-unknown --features "$scene"
     cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/lantern.wasm" "$output/$scene.wasm"
 done
@@ -18,7 +18,8 @@ cd "$output"
     # Version two delegates lifecycle and first paint to the core shell.
     printf '{"version":2,"files":{'
     comma=''
-    for file in portal.js worker.js render.js festival.css christmas.wasm spring.wasm christmas.webp spring.webp; do
+    for file in portal.js worker.js render.js festival.css christmas.wasm pelican.wasm ice.wasm \
+                christmas.webp pelican.webp ice.webp; do
         size=$(wc -c <"$file")
         test "$size" -gt 0 && test "$size" -le 8388608 || exit 1
         hash=$(sha256sum "$file")

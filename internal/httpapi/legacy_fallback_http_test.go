@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/media"
+	"github.com/wongyiuming/frontiercloud/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // Missing lyric links use the default file on both Standalone and Master.

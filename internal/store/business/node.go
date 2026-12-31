@@ -13,7 +13,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 var nodeIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/media"
+	"github.com/wongyiuming/frontiercloud/internal/media"
 )
 
 func plainUploadHash(payload string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(payload))) }

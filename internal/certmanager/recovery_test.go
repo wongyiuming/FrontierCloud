@@ -10,7 +10,7 @@ import (
 
 	"github.com/caddyserver/certmagic"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/certificate"
+	"github.com/wongyiuming/frontiercloud/internal/certificate"
 )
 
 func TestCAFailuresPreserveValidIdentityAndPersistBackoff(t *testing.T) {

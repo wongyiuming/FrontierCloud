@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/logsafe"
+	"github.com/wongyiuming/frontiercloud/internal/logsafe"
 	"io"
 	"log/slog"
 	"net/url"
@@ -17,8 +17,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 var ErrUnavailable = errors.New("录音存储节点暂不可用")

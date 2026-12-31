@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func TestOwnedAbsenceNeverDeletesCommittedOrUnknownAfterStat404(t *testing.T) {

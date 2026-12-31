@@ -16,9 +16,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/admin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/node"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/admin"
+	"github.com/wongyiuming/frontiercloud/internal/node"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func TestPortalRejectsAnonymousAndPartialRequestsBeforeLookup(t *testing.T) {
@@ -331,7 +331,7 @@ func testFestivalAdminAndFallback(t *testing.T, cache admin.Cache) {
 	}
 	manifest, _ := json.Marshal(pack)
 	write("manifest.json", manifest)
-	asset := "/static/festival/spring.wasm?v=" + pack.Files["spring.wasm"][:16]
+	asset := "/static/festival/pelican.wasm?v=" + pack.Files["pelican.wasm"][:16]
 	expect(call("GET", asset, "", false), 404)
 	results := make(chan int, 2)
 	start := time.Now()
@@ -357,11 +357,21 @@ func testFestivalAdminAndFallback(t *testing.T, cache admin.Cache) {
 	}
 	portal("on", digestHex(manifest))
 	expect(call("POST", setting, `{"enabled":true,"revision":1}`, true), 200)
-	w := call("GET", asset, "", false)
-	if w.Code != 200 || w.Header().Get("Content-Type") != "application/wasm" {
-		t.Fatal("invalid wasm response", w.Code)
+	for _, theme := range []string{"christmas", "ice", "pelican"} {
+		for ext, mime := range map[string]string{".wasm": "application/wasm", ".webp": "image/webp"} {
+			file := theme + ext
+			hash := pack.Files[file]
+			if len(hash) != 64 {
+				t.Fatal("missing scene asset", file)
+			}
+			path := "/static/festival/" + file + "?v=" + hash[:16]
+			w := call("GET", path, "", false)
+			if w.Code != 200 || w.Header().Get("Content-Type") != mime || w.Body.String() != file {
+				t.Fatal("unexpected scene asset", file, w.Code)
+			}
+			expect(call("GET", path+"0", "", false), 404)
+		}
 	}
-	expect(call("GET", asset+"0", "", false), 404)
 	// Simulate opening a pre-upgrade data root with an acknowledged choice,
 	// its matching SQLite audit and no checkpoint yet.
 	legacyChoice, err := os.ReadFile(filepath.Join(root, festivalStateFile))

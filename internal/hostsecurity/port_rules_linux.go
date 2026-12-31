@@ -4,7 +4,7 @@ package hostsecurity
 
 import (
 	"fmt"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/portpolicy"
+	"github.com/wongyiuming/frontiercloud/internal/portpolicy"
 	"net/netip"
 	"strconv"
 	"strings"

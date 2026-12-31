@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/migrations"
+	"github.com/wongyiuming/frontiercloud/migrations"
 )
 
 func TestInitializeFixedSchema(t *testing.T) {

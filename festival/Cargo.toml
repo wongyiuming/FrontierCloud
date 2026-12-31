@@ -9,7 +9,8 @@ crate-type = ["cdylib"]
 
 [features]
 christmas = []
-spring = []
+pelican = []
+ice = ["christmas"]
 
 [profile.release]
 lto = true

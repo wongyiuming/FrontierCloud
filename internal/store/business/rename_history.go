@@ -7,8 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/protocol"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/protocol"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // Offline-only history compaction, never recovery of a pending operation. The

@@ -5,14 +5,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/logsafe"
+	"github.com/wongyiuming/frontiercloud/internal/logsafe"
 	"log/slog"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 type GlobalDeleteResult struct {

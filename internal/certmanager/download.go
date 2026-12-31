@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/certificate"
+	"github.com/wongyiuming/frontiercloud/internal/certificate"
 )
 
 const downloadAlgorithm = "P256-HKDF-SHA256-AES256GCM"

@@ -2,7 +2,7 @@ package node
 
 import (
 	"errors"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func validMasterDirectOrigin(origin string) bool {

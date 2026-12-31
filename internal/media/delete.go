@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/logsafe"
+	"github.com/wongyiuming/frontiercloud/internal/logsafe"
 	"log/slog"
 	"os"
 	"path"
@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 var ErrRecovery = errors.New("media transaction requires recovery")

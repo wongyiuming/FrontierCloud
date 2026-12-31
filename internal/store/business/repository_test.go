@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	sqlitestore "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/frontiercloud/internal/store"
+	sqlitestore "github.com/wongyiuming/frontiercloud/internal/store/sqlite"
 )
 
 func database(t *testing.T) store.Store {

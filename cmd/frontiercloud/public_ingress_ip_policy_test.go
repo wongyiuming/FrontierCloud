@@ -11,13 +11,13 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/httpapi"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/publicproxy"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/security"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	storeSQLite "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/sqlite"
+	"github.com/wongyiuming/frontiercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/httpapi"
+	"github.com/wongyiuming/frontiercloud/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/publicproxy"
+	"github.com/wongyiuming/frontiercloud/internal/security"
+	"github.com/wongyiuming/frontiercloud/internal/store"
+	storeSQLite "github.com/wongyiuming/frontiercloud/internal/store/sqlite"
 )
 
 func TestMasterIngressSignedIPPolicyPersistsAcrossGeneration(t *testing.T) {

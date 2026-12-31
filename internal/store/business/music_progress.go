@@ -7,7 +7,7 @@ import (
 	"path"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 var _ store.MusicProgressRepository = (*Repository)(nil)

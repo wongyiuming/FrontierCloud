@@ -1,8 +1,8 @@
-# Plain edition, independent volumes and locally built images.
+# Plain edition. Use a pre-pulled image or the local source build.
 name: ${COMPOSE_PROJECT_NAME:-frontiercloud-plain-storage}
 
 x-storage-image: &storage-image
-  image: &web-image frontiercloud-plain-web:local
+  image: &web-image ${FRONTIERCLOUD_WEB_IMAGE:-frontiercloud-plain-web:local}
   pull_policy: never
   env_file:
     - path: .env

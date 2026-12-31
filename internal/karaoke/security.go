@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func (s *Service) LogoutAll(ctx context.Context, user store.KaraokeUser, info RequestInfo) error {

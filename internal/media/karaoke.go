@@ -2,7 +2,7 @@ package media
 
 import (
 	"context"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 	"os"
 	"path"
 	"strings"

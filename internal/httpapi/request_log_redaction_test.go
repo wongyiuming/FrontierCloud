@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/network"
 )
 
 func TestRequestAndErrorLogsDoNotPersistClientPaths(t *testing.T) {

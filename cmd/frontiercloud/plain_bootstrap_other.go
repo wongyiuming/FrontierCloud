@@ -6,8 +6,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/maintenance"
+	"github.com/wongyiuming/frontiercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/maintenance"
 )
 
 func preparePlainRuntime(context.Context, config.Config, *maintenance.Gate) error {

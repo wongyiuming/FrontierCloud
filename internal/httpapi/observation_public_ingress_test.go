@@ -13,10 +13,10 @@ import (
 	"testing"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/observation"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/publicproxy"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/observation"
+	"github.com/wongyiuming/frontiercloud/internal/publicproxy"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func TestRealObservationThroughSignedTLSPublicIngress(t *testing.T) {

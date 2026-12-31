@@ -8,11 +8,11 @@ import (
  "encoding/json"
  "sync/atomic"
  "sync"
- "github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/portpolicy"
+ "github.com/wongyiuming/frontiercloud/internal/portpolicy"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/logsafe"
+	"github.com/wongyiuming/frontiercloud/internal/logsafe"
 	"io"
 	"log/slog"
 	randv2 "math/rand/v2"
@@ -24,10 +24,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/config"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/filelease"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/config"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 type Service struct {

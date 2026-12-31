@@ -9,7 +9,7 @@ interfaces, deployment instructions and regression tests together.
 
 All frontend work MUST use HTML, CSS and native JavaScript. Keep native DOM rendering and Web APIs on every public and administrative page. Do not ship JSX, TSX, frontend frameworks or rendering engines.
 
-The sole exception is optional Rust compiled to WebAssembly for the two
+The sole exception is optional Rust compiled to WebAssembly for the three
 festival scenes on the public authentication and account portal. Forms,
 navigation and all other pages remain native. The default lightweight
 portal loads no festival code. No third-party scene engine is allowed.
@@ -29,7 +29,16 @@ code blocks in Markdown.
 
 The hosted source job has a three-minute limit, including 150 seconds for
 `scripts/test-ci-source.sh`. Go tests run in parallel in a separate job
-with a 15-minute limit.
+with a 15-minute limit. Both checks have read-only repository access.
+
+Only the separate 30-minute publish job can write packages. It requires
+both checks to pass on a push to the upstream `pre-release` or `main`
+branch. Pull requests, merge groups, forks and manual runs cannot publish.
+The job checks the branch head, verifies the Linux amd64 Web and Nginx
+images at `sha-<full-commit>`, then updates the branch tags in Nginx-first
+order. A superseded run can exit successfully without updating the tags.
+Check the published revision and digests before deploying. CI has no
+deployment step.
 
 ## Local checks
 

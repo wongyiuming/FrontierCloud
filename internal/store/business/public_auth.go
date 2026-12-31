@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 const authColumns = `a.revision,a.epoch,a.factor,a.seed,a.last_step,a.codes,a.grant_digest,a.grant_until,

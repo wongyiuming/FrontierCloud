@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/certificate"
+	"github.com/wongyiuming/frontiercloud/internal/certificate"
 )
 
 const (

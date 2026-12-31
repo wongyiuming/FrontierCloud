@@ -3,7 +3,7 @@ package business
 import (
 	"context"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // VerifyOwnerControlBinding observes only the repository's durable marker.

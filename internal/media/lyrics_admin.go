@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/search"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/search"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 	"golang.org/x/text/cases"
 )
 

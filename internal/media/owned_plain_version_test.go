@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func TestOwnedPlainVersionHoldsLeaseAndRejectsReplacement(t *testing.T) {

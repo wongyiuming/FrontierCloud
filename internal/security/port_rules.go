@@ -3,8 +3,8 @@ package security
 import (
 	"context"
 	"errors"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/portpolicy"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/portpolicy"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 	"net/netip"
 	"os"
 	"slices"

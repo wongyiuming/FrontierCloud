@@ -1,7 +1,7 @@
 package httpapi
 
 import (
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/network"
 	"net/http"
 )
 

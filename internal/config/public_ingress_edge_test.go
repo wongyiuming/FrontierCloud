@@ -4,7 +4,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/network"
+	"github.com/wongyiuming/frontiercloud/internal/network"
 )
 
 func TestPublicIngressEdgeTrustIsExplicitAndIndependent(t *testing.T) {

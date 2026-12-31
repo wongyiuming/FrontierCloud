@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func TestLyricRelationsAtomicReverseAndAutoPreservesExplicit(t *testing.T) {

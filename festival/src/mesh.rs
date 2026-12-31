@@ -79,17 +79,11 @@ pub const GLASS: f32 = 3.;
 #[cfg(feature = "christmas")]
 pub const PINE: f32 = 4.;
 pub const SILK: f32 = 5.;
-#[cfg(feature = "spring")]
-pub const SCALE: f32 = 6.;
 pub const HALO: f32 = 7.;
 pub const STAR: f32 = 8.;
 pub const WOOD: f32 = 9.;
-#[cfg(feature = "spring")]
-pub const PAPER: f32 = 10.;
 #[cfg(feature = "christmas")]
 pub const VELVET: f32 = 11.;
-#[cfg(feature = "spring")]
-pub const FIN: f32 = 12.;
 
 #[repr(C)]
 pub struct Vertex {
@@ -105,7 +99,7 @@ pub struct Vertex {
 
 impl Vertex {
     pub fn billboard(&self) -> bool {
-        self.mat == HALO || self.mat == STAR || matches!(self.mat as u32, 13 | 15 | 16)
+        self.mat == HALO || self.mat == STAR || self.mat == 13. || self.mat == 15.
     }
     pub fn fixed(&self) -> bool {
         self.motion == 0.
@@ -123,16 +117,8 @@ pub struct Mesh {
 impl Mesh {
     pub fn new() -> Self {
         Self {
-            vertices: Vec::with_capacity(if cfg!(feature = "spring") {
-                370000
-            } else {
-                250000
-            }),
-            indices: Vec::with_capacity(if cfg!(feature = "spring") {
-                1520000
-            } else {
-                400000
-            }),
+            vertices: Vec::with_capacity(250000),
+            indices: Vec::with_capacity(480000),
             motion: 0.,
             phase: 0.,
             seed: 18788771,
@@ -203,7 +189,7 @@ impl Mesh {
     pub fn panel(&mut self, p: V, x: V, y: V, c: V, material: f32) {
         self.quad(p - x - y, p + x - y, p + x + y, p - x + y, c, material)
     }
-    #[cfg(feature = "spring")]
+    #[cfg(feature = "pelican")]
     pub fn cuboid(&mut self, p: V, s: V, c: V, mat: f32) {
         let (a, b, d) = (X * s.x, Y * s.y, Z * s.z);
         for k in [1., -1.] {

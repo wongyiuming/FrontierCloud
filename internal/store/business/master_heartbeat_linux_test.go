@@ -4,9 +4,9 @@ package business_test
 
 import (
 	"context"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/ownerfence"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store/business"
+	"github.com/wongyiuming/frontiercloud/internal/ownerfence"
+	"github.com/wongyiuming/frontiercloud/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/store/business"
 	"maps"
 	"os"
 	"path/filepath"

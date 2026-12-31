@@ -9,8 +9,8 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/filelease"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 // PreparePublicIngressLease establishes the inode before native inventory pins

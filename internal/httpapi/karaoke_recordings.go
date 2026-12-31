@@ -7,8 +7,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/recording"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/store"
+	"github.com/wongyiuming/frontiercloud/internal/recording"
+	"github.com/wongyiuming/frontiercloud/internal/store"
 )
 
 func RegisterKaraokeRecordings(router *gin.Engine, accounts *KaraokeAccounts, manager *recording.Manager, volume *recording.Storage) {

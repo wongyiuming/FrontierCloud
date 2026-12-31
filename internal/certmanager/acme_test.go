@@ -26,7 +26,7 @@ import (
 	"time"
 
 	"github.com/caddyserver/certmagic"
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/certificate"
+	"github.com/wongyiuming/frontiercloud/internal/certificate"
 )
 
 // This fixture implements a local CA transport, not production ACME code.

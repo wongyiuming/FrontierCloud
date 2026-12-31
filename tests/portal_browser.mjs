@@ -25,6 +25,7 @@ const origin = 'https://master.test';
 const ingress = 'https://entry.test';
 const home = origin + '/api/v1/media';
 const evidence = process.env.FC_PORTAL_EVIDENCE;
+const themes = ['christmas', 'ice', 'pelican'];
 if (evidence) await mkdir(evidence, {recursive: true});
 
 function code(secret, offset = 0) {
@@ -63,7 +64,7 @@ async function screenshot(view, title, ...mask) {
     await view.evaluate(() => document.fonts.ready);
     const options = {fullPage:true, maskColor:'#314759', mask:mask.map(selector => view.locator(selector))};
     await view.screenshot({...options, path:evidence + '/' + title + '.png'});
-    if (['christmas-login', 'spring-login'].includes(title)) {
+    if (themes.some(theme => title === theme + '-login')) {
         await view.screenshot({...options, path:evidence + '/' + title + '.jpg', quality:90});
     }
 }
@@ -417,9 +418,11 @@ async function checkThemed(operator) {
     const user = '预发布' + randomBytes(5).toString('hex');
     const select = name => entry.click('#portal-tools [data-action=' + name + ']');
     async function capture(title, ...mask) {
-        for (const theme of ['christmas', 'spring']) {
+        for (const theme of themes) {
             await select(theme);
             await entry.locator('html[data-theme=' + theme + '] #portal-scene canvas.painted').waitFor({timeout: 20000});
+            const selected = entry.locator('#portal-tools [aria-pressed=true]');
+            assert.equal(await selected.getAttribute('data-action'), theme);
             if (evidence) {
                 await entry.waitForTimeout(1600);
                 await screenshot(entry, theme + '-' + title, ...mask);
@@ -428,6 +431,23 @@ async function checkThemed(operator) {
     }
     await entry.goto(ingress + '/auth?return_to=%2Faccount');
     await entry.waitForSelector('#username');
+    await entry.waitForSelector('#portal-tools [data-action=dinner]');
+    const desktop = entry.viewportSize();
+    for (const [width,height] of [[320,568], [390,449], [761,650]]) {
+        await entry.setViewportSize({width,height});
+        const fits = await entry.evaluate(count => {
+            const buttons = [...document.querySelectorAll('#portal-tools button:not([hidden])')];
+            const panel = document.querySelector('#portal-panel').getBoundingClientRect();
+            const row = buttons.map(button => button.getBoundingClientRect());
+            return row.length === count && row.every(r => r.width >= 44 && r.height >= 44 && r.top === row[0].top &&
+                r.left >= 0 && r.right <= innerWidth && (r.bottom <= panel.top || r.right <= panel.left));
+        }, themes.length + 2);
+        assert.ok(fits, 'Scene controls must fit on one row clear of the form at ' + width + 'px');
+        for (const name of ['极光圣诞', '冰晶圣诞', '鹈鹕骑单车']) {
+            assert.ok(await entry.getByRole('button', {name, exact:true}).isVisible());
+        }
+    }
+    await entry.setViewportSize(desktop);
     await capture('login');
     await entry.getByRole('button', {name:'注册账号'}).click();
     await entry.locator('.challenge img').waitFor();
@@ -462,7 +482,7 @@ async function checkThemed(operator) {
     assert.ok(!(await entry.content()).includes(user));
     await revokeDinner(entry, user, seed);
     await operator.bringToFront();
-    console.error('Public ingress registration, QR scan, factor and profile passed on both themes');
+    console.error('Public ingress registration, QR scan, factor and profile passed on all themes');
     return entry;
 }
 async function checkDisabled(entry) {

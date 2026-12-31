@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wongyiuming/FrontierCloud-Gin-Plain/internal/filelease"
+	"github.com/wongyiuming/frontiercloud/internal/filelease"
 )
 
 const syslogHeader = "<190>Jan  4 00:00:01 fcedge: "
