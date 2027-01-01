@@ -37,6 +37,69 @@ function fixture(kind = 'audio') {
     return {video, window, run, samples, emit: name => run("art._emit('" + name + "')")};
 }
 
+{
+    const {video, window, run} = fixture();
+    const surface = Object.assign(new EventTarget(), {
+        closest: () => null, getBoundingClientRect: () => ({top:0, height:100}),
+    });
+    window.surface = surface;
+    window.track = 1;
+    run(`
+        document.getElementById = () => window.surface;
+        playPrev = () => window.track--;
+        playNext = () => window.track++;
+        art.play = () => { video.paused = false; };
+        setTimeout = fn => window.pending = fn;
+        clearTimeout = () => { window.pending = null; };
+        initAudioGestureControl();
+    `);
+    const tap = () => surface.dispatchEvent(Object.assign(new Event('click'), {clientY:20}));
+    video.currentTime = 67;
+    tap();
+    window.pending();
+    assert.equal(video.paused, false);
+    assert.equal(video.currentTime, 67);
+    assert.equal(window.track, 1);
+    tap();
+    window.pending();
+    assert.equal(window.track, 2);
+    video.paused = true;
+    tap();
+    tap();
+    assert.equal(window.pending, null);
+    assert.equal(video.paused, true);
+    assert.equal(window.track, 1);
+}
+
+for (const kind of ['audio', 'video']) {
+    const {video, window, run} = fixture(kind);
+    run('playerPageBound = true; playPrev = () => window.track--; playNext = () => window.track++');
+    window.track = 1;
+    const press = (key, code = key) => window.dispatchEvent(Object.assign(
+        new Event('keydown', {cancelable:true}), {key, code}));
+    video.currentTime = 3;
+    press('ArrowLeft');
+    assert.equal(video.currentTime, 0);
+    press('ArrowRight');
+    assert.equal(video.currentTime, 5);
+    assert(video.paused);
+    video.paused = false;
+    video.currentTime = video.duration - 2;
+    press('ArrowRight');
+    assert.equal(video.currentTime, video.duration);
+    press('ArrowLeft');
+    assert.equal(video.currentTime, video.duration - 5);
+    assert.equal(video.paused, false);
+    window.isContentEditable = true;
+    assert.equal(press('ArrowRight'), true);
+    assert.equal(video.currentTime, video.duration - 5);
+    assert.equal(window.track, 1);
+    press('MediaTrackNext');
+    assert.equal(window.track, 2);
+    press('Unidentified', 'MediaTrackPrevious');
+    assert.equal(window.track, 1);
+}
+
 for (const kind of ['audio', 'video']) {
     const {video, emit, samples, window} = fixture(kind);
     emit('video:timeupdate');

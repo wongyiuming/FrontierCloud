@@ -6,6 +6,15 @@ receipt, the seek target and the first audible sample are separate observations.
 
 ## Player timeline
 
+On the audio gesture surface, a single tap resumes a paused track or
+skips to the next track during playback. A double tap still selects the
+previous track. The lower quarter retains direct seeking.
+
+In both players, the left and right arrow keys seek backward and forward
+by five seconds within the current item. The progress slider handles its
+own key events once. Volume and text inputs keep their native shortcuts.
+Dedicated media keys and Media Session track actions still change tracks.
+
 The player resolves the saved identity and content version in the current
 catalog. It keeps the saved integer milliseconds through the seek. Native
 audio waits for metadata and a completed seek. Continuous MP3 playback
