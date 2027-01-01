@@ -42,6 +42,7 @@ type Stage struct {
 	Bytes    int64
 	Digest   string
 	Head     []byte
+	mp3      *mp3Index
 	retain   bool
 	close    sync.Once
 	lease    func()
@@ -136,8 +137,9 @@ func (s *Service) stage(ctx context.Context, reader io.Reader, maximum int64, pr
 	}
 	digest := sha256.New()
 	head := &headWriter{}
+	index := &mp3Scanner{}
 	buffer := make([]byte, 64*1024)
-	total, err := io.CopyBuffer(io.MultiWriter(f, digest, head), io.LimitReader(&contextReader{ctx, reader}, maximum+1), buffer)
+	total, err := io.CopyBuffer(io.MultiWriter(f, digest, head, index), io.LimitReader(&contextReader{ctx, reader}, maximum+1), buffer)
 	if err == nil && total > maximum {
 		err = ErrUploadSize
 	}
@@ -158,6 +160,7 @@ func (s *Service) stage(ctx context.Context, reader io.Reader, maximum int64, pr
 	stage.Bytes = total
 	stage.Digest = hex.EncodeToString(digest.Sum(nil))
 	stage.Head = head.value
+	stage.mp3 = index.result()
 	return stage, nil
 }
 
@@ -379,7 +382,7 @@ func (s *Service) writeUploadJournal(ctx context.Context, journal uploadJournal)
 	return s.syncDirectory(".")
 }
 
-func (s *Service) finishUpload(ctx context.Context, journal uploadJournal) error {
+func (s *Service) finishUpload(ctx context.Context, journal uploadJournal, index *mp3Index) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -464,6 +467,10 @@ func (s *Service) finishUpload(ctx context.Context, journal uploadJournal) error
 	}
 	if completion != nil {
 		return completion
+	}
+	if index != nil && strings.EqualFold(path.Ext(journal.Object.Path), ".mp3") {
+		// The published file is a hard link to this same staged inode.
+		s.mp3.remember(staged, index)
 	}
 	// Remove and sync the replay intent BEFORE unlinking its staged hard link.
 	// A later media deletion must not be resurrected by an old upload journal.
@@ -557,7 +564,7 @@ func (s *Service) Publish(ctx context.Context, stage *Stage, filename, target, r
 		s.markRecovery()
 		return "", fmt.Errorf("%w: %v", ErrRecovery, err)
 	}
-	if err := s.finishUpload(ctx, journal); err != nil {
+	if err := s.finishUpload(ctx, journal, stage.mp3); err != nil {
 		s.markRecovery()
 		return "", fmt.Errorf("%w: %v", ErrRecovery, err)
 	}
@@ -645,7 +652,7 @@ func (s *Service) recoverUploads(ctx context.Context) error {
 		if err := s.verifyUploadBytes(ctx, journal); err != nil {
 			return fmt.Errorf("verify upload %s: %w", journal.ID, err)
 		}
-		if err := s.finishUpload(ctx, journal); err != nil {
+		if err := s.finishUpload(ctx, journal, nil); err != nil {
 			return fmt.Errorf("recover upload %s: %w", journal.ID, err)
 		}
 	}
