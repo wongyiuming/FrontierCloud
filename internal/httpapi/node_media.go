@@ -165,13 +165,17 @@ func RegisterNodeMedia(router *gin.Engine, settings config.Config, resolver *net
 		} else {
 			c.Header("X-Audit-Trace-ID", "")
 		}
+		playback := payload["public_playback"] == true
+		if playback && serveMP3Seek(c, volume, stream) {
+			return
+		}
 		contentType := mime.TypeByExtension(path.Ext(stream.Path))
 		if contentType == "" {
 			contentType = "application/octet-stream"
 		}
 		if n, ok := payload["e"].(json.Number); ok {
 			if expiry, err := n.Int64(); err == nil && expiry > 0 {
-				allowReadAhead(c, payload["public_playback"] == true, expiry)
+				allowReadAhead(c, playback, expiry)
 			}
 		}
 		c.Header("Content-Type", contentType)

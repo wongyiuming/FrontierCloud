@@ -315,7 +315,11 @@ func (p *Public) deliver(c *gin.Context, name, id string) {
 	stream := delivery.Stream
 	defer stream.File.Close()
 	noStore(c)
-	allowReadAhead(c, !c.GetBool("karaoke_no_store"), 0)
+	playback := !c.GetBool("karaoke_no_store")
+	if playback && serveMP3Seek(c, p.media, stream) {
+		return
+	}
+	allowReadAhead(c, playback, 0)
 	contentType := mime.TypeByExtension(path.Ext(stream.Path))
 	if contentType == "" {
 		contentType = "application/octet-stream"
@@ -328,6 +332,35 @@ func (p *Public) deliver(c *gin.Context, name, id string) {
 		return
 	}
 	http.ServeContent(c.Writer, c.Request, path.Base(stream.Path), stream.Info.ModTime(), stream.File)
+}
+
+const mp3SeekType = "application/vnd.frontiercloud.mp3-seek+json"
+
+// Negotiate a single anchor on the admitted file at its owner. The subsequent
+// Range request goes through normal playback admission independently.
+func serveMP3Seek(c *gin.Context, volume *media.Service, stream *media.Stream) bool {
+	if c.Request.Method != http.MethodGet || c.GetHeader("Range") != "" {
+		return false
+	}
+	kind, params, err := mime.ParseMediaType(c.GetHeader("Accept"))
+	if err != nil || kind != mp3SeekType {
+		return false
+	}
+	ms, err := strconv.ParseInt(params["ms"], 10, 64)
+	if err != nil || ms < 0 {
+		invalid(c, "header", "Accept")
+		return true
+	}
+	anchor, err := volume.MP3Seek(c.Request.Context(), stream, ms)
+	if err != nil {
+		internalError(c, err)
+	} else if anchor == nil {
+		c.Status(http.StatusNoContent)
+	} else {
+		c.Header("Content-Type", mp3SeekType)
+		c.JSON(http.StatusOK, anchor)
+	}
+	return true
 }
 
 // Hold the entry fence until any new capability or local read is admitted.

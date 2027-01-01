@@ -88,6 +88,7 @@ class BrowserSecurityContractTests(unittest.TestCase):
             }
             if kind == 'media':
                 expected['Traceparent'] = '$forwarded_traceparent'
+                expected['Accept'] = '$http_accept'
             declared = re.findall(r'proxy_set_header\s+(\S+)\s+([^;]+);', block)
             self.assertCountEqual(declared, expected.items(), kind)
 
