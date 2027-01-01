@@ -106,10 +106,60 @@ WHERE u.status = 'deleting' AND u.used_bytes <> 0
   AND NOT EXISTS (SELECT 1 FROM karaoke_recordings AS r WHERE r.user_id = u.user_id);
 ```
 
-Preserve the account and reconcile ownership, files and charges against a verified backup. Never
-clear a quota to force deletion. After reconciliation the sweep can finish
-without another user request. Verify the successful deletion audit entry
-and absence of the account before reporting completion.
+Preserve the account and reconcile ownership, files and charges against a
+verified backup. Never clear a quota to force deletion.
+
+### Reconcile recordings from retired members
+
+Use this offline operation only for an accepted deletion with no live
+recordings and a fully documented balance on retired storage members.
+It does not apply to an unavailable member still in the pool. For each
+archived file, verify the owner, recording ID, member ID, byte count and
+SHA-256 against the preserved storage database. Recompute the size and
+digest from the original bytes. Match the reservation and finalization
+on the Master to the same charge. Stop if any evidence is missing.
+
+Prepare a private JSON manifest for one account outside the application
+data tree. Use the exact current Master and user IDs. Include one entry
+per recording in `recordings`, each containing the fields shown below.
+The command checks these verified receipts against the live ledger.
+The archived files stay outside the deployment.
+
+```json
+{
+  "master_id": "<current Master ID>",
+  "user_id": "<pending account ID>",
+  "recordings": [{
+    "recording_id": "<recording ID>",
+    "storage_member_id": "<retired member ID>",
+    "size_bytes": 4096,
+    "sha256": "<lowercase SHA-256 of the preserved file>"
+  }]
+}
+```
+
+1. Take a consistent database backup, drain traffic and stop the Master
+   Web process. Preserve an offline rollback copy. Keep other writers
+   stopped. Run the following commands as the Web user with the original
+   data directory, secrets and settings. Mount the manifest read-only.
+2. Run `frontiercloud maintenance enter`. Review the pending operations
+   in the report. The account being reconciled should be pending.
+3. Run `frontiercloud reconcile-archived-recordings -manifest /evidence/manifest.json`.
+   Check the count and released bytes. Each receipt is audited as
+   `recording-archive-reconcile`. The transaction releases the exact
+   combined charge only if every receipt matches. It preserves storage
+   pool accounting, archived files and the pending deletion.
+4. Run `frontiercloud maintenance resume` and restart the original Web
+   service. The startup sweep finishes deletion. Verify a successful
+   deletion audit and the absence of the account and its credentials.
+   The maintenance receipt alone does not prove that deletion completed.
+
+If interrupted, inspect the account usage and receipts before proceeding.
+An uncommitted transaction rolls back. A committed reconciliation cannot
+be applied twice. If the balance is already settled, resume the service
+and verify the sweep. Preserve the backup for recovery under the normal
+data retention policy. Restoring an earlier database after new writes
+can discard subsequent changes.
 
 After physical cleanup the follower keeps a `deleted` ownership row to
 reject replay of an old upload ticket. For new deletions the same transaction
