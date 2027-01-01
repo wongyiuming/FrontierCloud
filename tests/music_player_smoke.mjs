@@ -201,6 +201,15 @@ for (const kind of ['audio', 'video']) {
         500 + (indexed.rangeStart - 96000) / 576;
     assert(Math.abs(indexed.localOffset - frames * .024) < 1e-6);
     assert.equal(plan(seek).localOffset, 0);
+    // The initial Info packet and 576 samples of encoder delay are not
+    // playable time. A hot seek and an owner anchor share the same origin.
+    bytes.set(Buffer.from('Info'), 36);
+    bytes.set(Buffer.from('LAME'), 44);
+    bytes[44 + 21] = 36;
+    const warm = plan(seek, bytes);
+    const warmFrames = warm.rangeStart <= 96000 ? warm.rangeStart / 192 :
+        500 + (warm.rangeStart - 96000) / 576;
+    assert.equal(warm.localOffset, ((warmFrames - 1) * 1152 - 576) / 48000);
     bytes[0] = 0;
     assert.equal(plan(seek, bytes).rangeStart, 0);
     // Unindexed MPEG-1, 48 kHz, 64 kb/s. Every frame after the first

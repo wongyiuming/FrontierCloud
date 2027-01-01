@@ -14,7 +14,7 @@ import (
 func TestResourceConditionalAndRangeAreBoundToPeerProof(t *testing.T) {
 	const master = "https://master.example"
 	for _, path := range []string{"/api/v1/media/stream?file_path=music%2Fsong.mp3", "/api/v1/karaoke/stream?media=track", recordingsPath + "/" + testPeerID + "/stream"} {
-		for _, name := range []string{"If-Range", "Range"} {
+		for _, name := range []string{"Accept", "If-Range", "Range"} {
 			v, _, _ := fixtureVerifier(t, master)
 			r := signedFixtureFor(t, master, http.MethodGet, path)
 			r.Header.Set(name, "tampered")

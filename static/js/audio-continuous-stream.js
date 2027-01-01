@@ -85,6 +85,7 @@
         if (!item) return;
         window.clearTimeout(item.timer);
         preloads.delete(key);
+        item.prefix?.abort();
         if (item.pending && !item.pending.locked) void item.pending.cancel().catch(() => {});
     }
 
@@ -111,9 +112,52 @@
         return size <= available;
     }
 
-    function bufferTrack(media, response) {
-        if (!canPreload(media) || response.status !== 200 || !response.body
-            || Number(response.headers.get('Content-Length')) !== media.size_bytes) return null;
+    // A resumed suffix can fill its regular page cache slot. Fetch the missing
+    // prefix only after playback has started AND the suffix has finished.
+    // A partial slot is never a playable cache hit.
+    async function completeTrack(media, item, start) {
+        const key = mediaSourceKey(media);
+        if (preloads.get(key) !== item || item.expires <= Date.now()) return;
+        item.prefix = new AbortController();
+        const headers = {Range: `bytes=0-${start - 1}`};
+        const etag = item.headers.get('ETag');
+        if (etag && !etag.startsWith('W/')) headers['If-Range'] = etag;
+        try {
+            const response = await (window.FrontierPublicSession || globalThis).fetch(media.url, {
+                credentials: 'same-origin', priority: 'low', headers, signal: item.prefix.signal,
+            });
+            const range = responseContentRange(response.headers);
+            const lifetime = audioPreloadLifetime(response.headers);
+            if (!lifetime || response.status !== 206 || range?.start !== 0 || range.end !== start - 1 ||
+                range.total !== item.bytes.length || (etag && response.headers.get('ETag') !== etag)) {
+                void response.body?.cancel().catch(() => {});
+                return;
+            }
+            const expires = Date.now() + lifetime;
+            if (expires < item.expires) {
+                item.expires = expires;
+                window.clearTimeout(item.timer);
+                item.timer = window.setTimeout(() => forgetPreload(key), lifetime);
+            }
+            const reader = response.body.getReader();
+            let filled = 0;
+            while (filled < start) {
+                const {value, done} = await reader.read();
+                if (done || filled + value.length > start) return;
+                item.bytes.set(value, filled);
+                filled += value.length;
+            }
+            if ((await reader.read()).done && item.expires > Date.now() && !item.prefix.signal.aborted) item.ready = true;
+        } catch {
+            // A speculative read must not interrupt the current stream.
+        } finally {
+            if (!item.ready && preloads.get(key) === item) forgetPreload(key);
+        }
+    }
+
+    function bufferTrack(media, response, start = 0, started) {
+        if (!canPreload(media) || response.status !== (start ? 206 : 200) || !response.body
+            || Number(response.headers.get('Content-Length')) !== media.size_bytes - start) return null;
         const lifetime = audioPreloadLifetime(response.headers);
         if (!lifetime) return null;
         const bytes = new Uint8Array(media.size_bytes);
@@ -123,7 +167,7 @@
         const discard = () => { if (preloads.get(key) === item) forgetPreload(key); };
         item.timer = window.setTimeout(discard, lifetime);
         const reader = response.body.getReader();
-        let offset = 0;
+        let offset = start;
         // The decoder can start immediately. Read-ahead and pending MSE
         // chunks share the same allocated bytes, without a second download.
         item.pending = new ReadableStream({
@@ -132,9 +176,16 @@
                     const {value, done} = await reader.read();
                     if (done) {
                         if (offset !== bytes.length) throw new Error('audio response length mismatch');
-                        item.ready = true;
                         item.pending = null;
                         controller.close();
+                        if (!start) item.ready = true;
+                        else {
+                            const headers = new Headers(item.headers);
+                            headers.delete('Content-Range');
+                            headers.set('Content-Length', String(bytes.length));
+                            item.headers = headers;
+                            void started.then(() => completeTrack(media, item, start), discard);
+                        }
                         return;
                     }
                     if (offset + value.byteLength > bytes.length) throw new Error('audio response length mismatch');
@@ -430,9 +481,7 @@
     }
 
     // The bitrate estimate is only a read-ahead hint. Locate a real MPEG
-    // frame and sum its predecessors' samples before using an offset. With
-    // no authorized complete buffer, decode from the start in bounded
-    // windows. In particular, a cold VBR resume never guesses by file size.
+    // frame and sum its predecessors' samples before using an offset.
     function indexedSeek(seek, bytes) {
         const start = {...seek, localOffset:0, rangeStart:0};
         if (!bytes || !(seek.duration > 0) || !(seek.totalBytes > 0)) return start;
@@ -440,19 +489,53 @@
         const rates = MPEG1_RATES;
         const high = MPEG1_KBPS;
         const low = [0,8,16,24,32,40,48,56,64,80,96,112,128,144,160];
-        let offset = id3v2Size(bytes), time = 0;
+        const first = id3v2Size(bytes);
+        let offset = first, time = 0, elapsedSamples = 0, frequency;
         while (offset < hint.rangeStart && time < hint.localOffset && time < seek.seekSeconds - 0.5) {
             const version = (bytes[offset + 1] >> 3) & 3;
             if (bytes[offset] !== 0xff || (bytes[offset + 1] & 0xe6) !== 0xe2 || version === 1) return start;
             const rate = rates[(bytes[offset + 2] >> 2) & 3] / (version === 3 ? 1 : version === 2 ? 2 : 4);
             const bitrate = (version === 3 ? high : low)[bytes[offset + 2] >> 4] * 1000;
-            if (!rate || !bitrate) return start;
+            if (!rate || !bitrate || (frequency && frequency !== rate)) return start;
+            frequency = rate;
             const samples = version === 3 ? 1152 : 576;
-            offset += Math.floor(samples * bitrate / (8 * rate)) + ((bytes[offset + 2] >> 1) & 1);
-            time += samples / rate;
+            const length = Math.floor(samples * bitrate / (8 * rate)) + ((bytes[offset + 2] >> 1) & 1);
+            elapsedSamples += samples;
+            if (offset === first) {
+                const mono = bytes[offset + 3] >>> 6 === 3;
+                const side = 4 + (bytes[offset + 1] & 1 ? 0 : 2)
+                    + (version === 3 ? (mono ? 17 : 32) : (mono ? 9 : 17));
+                const frame = bytes.subarray(offset, offset + length);
+                if (asciiAt(frame, side, 'Xing') || asciiAt(frame, side, 'Info')) {
+                    elapsedSamples = -encoderDelay(frame, side);
+                }
+            }
+            offset += length;
+            time = elapsedSamples / rate;
         }
         if (!(time > 0) || offset >= bytes.length) return start;
         return {...seek, rangeStart:offset, localOffset:time};
+    }
+
+    // Ask the authorized file owner for one frame boundary. An older owner
+    // may serve audio directly; consume that body without a second download.
+    async function resumeAnchor(media, seek, signal) {
+        const type = 'application/vnd.frontiercloud.mp3-seek+json';
+        const response = await (window.FrontierPublicSession || globalThis).fetch(media.url, {
+            credentials:'same-origin', signal,
+            headers:{Accept: type + ';ms=' + Math.round(seek.seekSeconds * 1000)},
+        });
+        if (response.status === 204) return;
+        if (!response.ok || response.headers.get('Content-Type')?.split(';')[0] !== type) return response;
+        const {offset, samples, rate, delay, bytes, duration_ms} = await response.json();
+        const origin = (samples - delay) / rate;
+        if (bytes !== seek.totalBytes || !Number.isSafeInteger(offset) || offset <= 0 || offset >= bytes ||
+            !(origin > 0 && origin < seek.seekSeconds) ||
+            (duration_ms && Math.abs(duration_ms / 1000 - seek.duration) > 1)) {
+            throw new Error('Audio seek metadata changed');
+        }
+        seek.rangeStart = offset;
+        seek.localOffset = origin;
     }
 
     // The LAME extension follows the optional Xing fields. Its first
@@ -661,7 +744,8 @@
             const key = mediaSourceKey(next);
             if (this.prefetch?.key === key) return;
             this.prefetch?.controller.abort();
-            if (!preloads.has(mediaSourceKey(media)) || !next || !canPreload(next)) return;
+            const rangeGranted = this.activeSegment.rangeStart && this.activeSegment.reuseUntil > Date.now();
+            if ((!preloads.has(mediaSourceKey(media)) && !rangeGranted) || !next || next === media || !canPreload(next)) return;
             // Speculation has lower network priority and never reports an
             // error over the currently playing song.
             const task = {key, controller: new AbortController()};
@@ -928,24 +1012,28 @@
             const key = mediaSourceKey(media);
             if (window.FrontierPublicSession && !window.FrontierPublicSession.canReuse()) keepPreloads(null, null);
             const resident = preloads.get(key);
-            let seek = null;
+            let seek = null, response;
             if (this.initialSeek && !this.initialSeekConsumed) {
                 this.initialSeekConsumed = true;
-                const bytes = !this.resume && resident?.ready && resident.expires > Date.now() ? resident.bytes : null;
+                const bytes = resident?.ready && resident.expires > Date.now() ? resident.bytes : null;
                 seek = indexedSeek(this.initialSeek, bytes);
+                // The owner retains one to two seconds of decoder pre-roll.
+                // Near the start or with a resident stream no network lookup is needed.
+                if (!bytes && seek.totalBytes > 0 && seek.seekSeconds > 2) {
+                    response = await resumeAnchor(media, seek, request.controller.signal);
+                }
             }
 
-            let response;
-            const headers = seek && !this.resume ? {Range: `bytes=${seek.rangeStart}-`} : undefined;
+            const headers = seek && (seek.rangeStart || !this.resume) ? {Range: `bytes=${seek.rangeStart}-`} : undefined;
             if (this.prefetch?.key === key && !headers) await this.prefetch.done;
             if (request.controller.signal.aborted) return false;
             keepPreloads(currentMediaList[currentIndex], currentMediaList[nextCompatibleIndex(currentIndex, 1)]);
             if (window.FrontierPublicSession && !window.FrontierPublicSession.canReuse()) keepPreloads(null, null);
             const cached = preloads.get(key);
-            if (cached && (cached.ready || (!headers && !cached.pending?.locked))) {
+            if (cached && (cached.ready || (!headers && cached.pending && !cached.pending.locked))) {
                 response = bufferedResponse(cached, seek?.rangeStart);
             } else {
-                response = await (window.FrontierPublicSession || globalThis).fetch(media.url, {
+                response ??= await (window.FrontierPublicSession || globalThis).fetch(media.url, {
                     credentials: 'same-origin', headers, signal: request.controller.signal,
                 });
                 if (!headers && !request.controller.signal.aborted) {
@@ -963,7 +1051,8 @@
 
             const responseLength = Number(response.headers.get('Content-Length') || 0);
             const range = responseContentRange(response.headers);
-            if ((range?.start || 0) !== (seek?.rangeStart || 0)) {
+            if ((range?.start || 0) !== (seek?.rangeStart || 0) ||
+                (seek?.rangeStart && range.total !== seek.totalBytes)) {
                 void response.body.cancel().catch(() => {});
                 throw new Error('Unexpected audio range');
             }
@@ -972,6 +1061,12 @@
             if (contentType && !['audio/mpeg', 'audio/mp3', 'application/octet-stream'].includes(contentType)) {
                 response.body.cancel?.().catch?.(() => {});
                 throw new Error('audio response format is incompatible');
+            }
+            // For a single-track loop, normal MSE lookahead already reads
+            // from byte zero after the suffix. Never race it with a prefix fill.
+            if (this.resume && seek?.rangeStart && !cached && nextCompatibleIndex(request.index, 1) !== request.index) {
+                const item = bufferTrack(media, response, seek.rangeStart, this.resume.result);
+                if (item) response = bufferedResponse(item, seek.rangeStart);
             }
 
             const start = this.bufferedEnd();
@@ -1013,14 +1108,14 @@
             let undecodedBytes = 0;
             let decodedEnd = start;
 
-            const frames = this.resume && seek && !seek.rangeStart ? new ResumeFrames(seek.seekSeconds) : null;
+            const frames = seek && (this.resume || seek.rangeStart) ? new ResumeFrames(seek.seekSeconds - seek.localOffset) : null;
             const flush = async (final = false) => {
                 if (!pendingBytes && !(final && frames?.tail.length)) return;
                 let merged = concatChunks(pending, pendingBytes);
                 pending = [];
                 pendingBytes = 0;
                 pendingSince = 0;
-                if (!presentationDuration(segment) || (firstAppend && seek && this.resume)) {
+                if (!presentationDuration(segment) || (firstAppend && seek && !seek.rangeStart && this.resume)) {
                     const estimate = estimateMp3Duration(merged, totalBytes, Boolean(this.resume && seek));
                     if (estimate > 0) {
                         if (this.resume && seek?.duration && Math.abs(estimate - seek.duration) > 1) {
@@ -1076,7 +1171,9 @@
                     // MiB after backpressure. Bound each individual MSE append.
                     let offset = 0;
                     while (offset < value.byteLength) {
-                        const threshold = firstAppend ? FIRST_APPEND_BYTES : APPEND_BATCH_BYTES;
+                        // High-bitrate pre-roll can span two startup batches.
+                        // Do not wait for the steady-state buffer before first sound.
+                        const threshold = firstAppend || (seek && this.resume) ? FIRST_APPEND_BYTES : APPEND_BATCH_BYTES;
                         const length = Math.min(threshold - pendingBytes, value.byteLength - offset);
                         if (!pendingBytes) pendingSince = Date.now();
                         pending.push(value.subarray(offset, offset + length));

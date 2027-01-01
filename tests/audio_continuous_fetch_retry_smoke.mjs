@@ -12,6 +12,7 @@ async function nativeFetch(input, init = {}) {
     const url = new URL(String(input), 'https://media.fixture.test');
     const range = new Headers(init.headers || {}).get('Range');
     requests.push({input: url.href, range});
+    if (url.searchParams.get('probe') === 'index') return new Response(null, {status:204});
 
     if (url.pathname !== '/api/v1/media/stream') {
         return new Response('{}', {
@@ -136,6 +137,12 @@ await context.fetch('/api/v1/media/catalog/categories', {credentials: 'same-orig
 assert.equal(requests.length, before + 1, 'non-media fetches must pass straight through the wrapper');
 assert.equal(requests.at(-1).range, null, 'non-media fetches must never receive Range retry headers');
 
+const metadata = await context.fetch('/api/v1/media/stream?probe=index', {
+    credentials: 'same-origin', headers: {Accept: 'application/vnd.frontiercloud.mp3-seek+json;ms=900000'},
+    signal: AbortSignal.timeout(1000),
+});
+assert.equal(metadata.status, 204, 'a missing seek index must not enter audio transfer retries');
+
 
 async function isolatedRetry(fetchImpl) {
     const box = {...context, fetch: fetchImpl, playerSwitchSequence: 1,
@@ -144,6 +151,25 @@ async function isolatedRetry(fetchImpl) {
     box.window = box;
     vm.runInNewContext(source, box);
     return box;
+}
+
+{
+    let attempts = 0;
+    const type = 'application/vnd.frontiercloud.mp3-seek+json';
+    const headers = {'Content-Type':type};
+    const lookup = await isolatedRetry(async (_, init) => {
+        assert.equal(init.headers.get('Range'), null);
+        if (++attempts === 1) return new Response(null, {status:503});
+        if (attempts === 2) return new Response(new ReadableStream({
+            start(controller) { controller.error(new Error('interrupted')); },
+        }), {headers});
+        return new Response('{"offset":123}', {headers});
+    });
+    const result = await lookup.fetch('/api/v1/media/stream', {
+        credentials:'same-origin', headers:{Accept:type + ';ms=10000'}, signal:AbortSignal.timeout(2000),
+    });
+    assert.equal((await result.json()).offset, 123);
+    assert.equal(attempts, 3);
 }
 
 let attempts = 0;

@@ -567,6 +567,54 @@ assert.equal(context.art.title, 'Second');
     }
 }
 
+// A partial resume is playable before the prefix arrives. Only a complete,
+// still-authorized pair of responses can become a reusable track.
+for (const outcome of ['complete', 'expired', 'replaced', 'denied', 'interrupted', 'revoked']) {
+    const {bufferTrack, bufferedResponse, keepPreloads} = windowObject.__preload;
+    const media = {url:'/track.mp3', media_id:'resume', size_bytes:5};
+    let start, signal;
+    const started = new Promise(resolve => { start = resolve; });
+    const headers = {'ETag':'"one"', 'X-Media-Read-Ahead':'300', 'Content-Length':'3', 'Content-Range':'bytes 2-4/5'};
+    windowObject.FrontierPublicSession = {
+        canReuse:() => true,
+        async fetch(url, options) {
+            assert.equal(url, media.url);
+            assert.equal(options.headers.Range, 'bytes=0-1');
+            assert.equal(options.headers['If-Range'], '"one"');
+            assert.equal(options.priority, 'low');
+            signal = options.signal;
+            if (outcome === 'denied') return new Response(null, {status:403});
+            if (outcome === 'revoked') {
+                windowObject['public-session-buffer-clear']();
+                assert(signal.aborted);
+            }
+            return new Response(new Uint8Array(outcome === 'interrupted' ? [1] : [1,2]), {
+                status:206, headers:{...headers, 'Content-Range':'bytes 0-1/5', 'Content-Length':'2',
+                    'X-Media-Read-Ahead':'10', ETag:outcome === 'replaced' ? '"two"' : '"one"'},
+            });
+        },
+    };
+    const item = bufferTrack(media, new Response(new Uint8Array([3,4,5]), {status:206,headers}), 2, started);
+    assert.deepEqual([...new Uint8Array(await new Response(bufferedResponse(item, 2).body).arrayBuffer())], [3,4,5]);
+    assert.equal(item.ready, false);
+    assert.equal(signal, undefined);
+    if (outcome === 'expired') item.expires = Date.now() - 1;
+    start();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(item.ready, outcome === 'complete');
+    if (item.ready) {
+        assert(item.expires <= Date.now() + 10000);
+        assert.equal(item.headers.get('Content-Range'), null);
+        assert.equal(item.headers.get('Content-Length'), '5');
+        assert.deepEqual([...new Uint8Array(await new Response(bufferedResponse(item).body).arrayBuffer())], [1,2,3,4,5]);
+    }
+    if (outcome === 'expired') assert.equal(signal, undefined);
+    if (outcome === 'revoked') assert(signal.aborted);
+    keepPreloads(null, null);
+    assert.equal(api.status().preload_bytes, 0);
+    delete windowObject.FrontierPublicSession;
+}
+
 // A catalog can arrive before the outstanding next-track fetch has even
 // received headers. Rebind that read, and cancel only a superseded source.
 for (const replace of [false, true]) {

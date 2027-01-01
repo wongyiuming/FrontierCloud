@@ -86,6 +86,9 @@ func (p *Public) registerMasterDirect(router *gin.Engine) error {
 			c.Header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length, ETag, Last-Modified, X-Media-Read-Ahead")
 		}
 		noStore(c)
+		if claim.PublicPlayback && serveMP3Seek(c, p.media, stream) {
+			return
+		}
 		allowReadAhead(c, claim.PublicPlayback, claim.ExpiresAt)
 		c.Header("ETag", "\""+claim.Revision+"\"")
 		c.Header("Referrer-Policy", "no-referrer")
