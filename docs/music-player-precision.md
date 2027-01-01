@@ -99,7 +99,8 @@ limit per audio response. It bounds click-to-first-output time at three
 seconds and target bytes through the first 400 ms of captured audio at
 512 KiB. It checks both sides of a second boundary, a five-second backward
 seek, a disconnected switch to a prefetched track, automatic advance and
-a single-track loop. The indexed fixture allows 2 ms of onset error. For
+a single-track loop. A 320 kb/s track exceeds 32 MiB and must leave only the
+next track in the page cache. The indexed fixture allows 2 ms of onset error. For
 the untagged fixture the encoder delay is unknown, so the tolerance is
 less than one 24 ms frame. Run the owner and admission tests separately
 with `go test ./internal/media ./internal/httpapi ./internal/publicproxy`.

@@ -40,7 +40,9 @@ function markerAnchor(file, ms) {
         duration = file.readUInt32BE(xing + 8) * 24;
         delay = file.readUInt16BE(xing + 120 + 21) >>> 4;
     }
-    const frames = Math.floor((ms - 1500) / 24);
+    // At 48 kHz the owner records every 41st frame. Leave at least
+    // one second for pre-roll, even across variable packet sizes.
+    const frames = Math.floor((ms - 1000) / (41 * 24)) * 41;
     // The Xing packet occupies file bytes but no decoded audio time.
     for (let i = duration ? -1 : 0; i < frames; i++) {
         assert.equal(file.readUInt16BE(offset), 0xfffb);
@@ -311,11 +313,19 @@ async function checkLong(page, first, position, bytesAtProbe, single) {
     if (!automatic) {
         await page.waitForFunction(() => frontierCloudContinuousAudio.status().prefetched_tracks > 0,
             null, {timeout: 4000});
+        if (anchors[0].bytes > 32 * 1024 * 1024) {
+            const retained = await page.evaluate(() => frontierCloudContinuousAudio.status().preload_bytes);
+            assert.equal(retained, files.get('/9.mp3').length, 'only the next track fits');
+        }
         if (position === 900001) {
-            const before = await page.evaluate(() => { art.pause(); return art.currentTime; });
+            // Waveform correlation may outlast the pre-roll. Put the paused
+            // clock back on the bookmark so five seconds always crosses it.
+            await page.evaluate(ms => { art.pause(); art.currentTime = ms / 1000; }, position);
+            await page.waitForFunction(ms => art.video.paused && !art.video.seeking &&
+                Math.round(art.confirmedTime * 1000) === ms, position);
             await page.keyboard.press('ArrowLeft');
             await page.waitForFunction(expected => art.video.paused && !art.video.seeking &&
-                Math.abs(art.confirmedTime - expected) < .002, before - 5, {timeout:4000});
+                Math.abs(art.confirmedTime - expected) < .002, position / 1000 - 5, {timeout:4000});
             assert.equal(anchors.length, 2);
             assert.equal(starts.filter(r => r.track === '/8.mp3').at(-1).offset, anchors[1].offset);
         }
@@ -354,6 +364,9 @@ try {
                 await run(browser, 'mp3', 1194980, target, other, true);
             }
         }
+        const oversized = markerTrack({mode:'mp3', durationMs, indexed:false, bitrate:'320k'});
+        assert(oversized.length > 32 * 1024 * 1024);
+        await run(browser, 'mp3', 900250, oversized, other);
     } else {
         for (const mode of rollover ? ['mp3'] : ['wav', 'mp3']) {
             const target = markerTrack({mode, durationMs});

@@ -1171,7 +1171,9 @@
                     // MiB after backpressure. Bound each individual MSE append.
                     let offset = 0;
                     while (offset < value.byteLength) {
-                        const threshold = firstAppend ? FIRST_APPEND_BYTES : APPEND_BATCH_BYTES;
+                        // High-bitrate pre-roll can span two startup batches.
+                        // Do not wait for the steady-state buffer before first sound.
+                        const threshold = firstAppend || (seek && this.resume) ? FIRST_APPEND_BYTES : APPEND_BATCH_BYTES;
                         const length = Math.min(threshold - pendingBytes, value.byteLength - offset);
                         if (!pendingBytes) pendingSince = Date.now();
                         pending.push(value.subarray(offset, offset + length));
