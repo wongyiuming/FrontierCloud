@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/netip"
 	"regexp"
 	"sort"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wongyiuming/frontiercloud/internal/logsafe"
 	"github.com/wongyiuming/frontiercloud/internal/network"
 	"github.com/wongyiuming/frontiercloud/internal/protocol"
 	"github.com/wongyiuming/frontiercloud/internal/store"
@@ -494,5 +496,15 @@ func (s *Service) DeleteUser(ctx context.Context, id string, info RequestInfo, a
 		}
 	}
 	complete, err := s.repo.FinishUserDeletion(ctx, id, a)
-	return true, complete, publicError(err)
+	if err != nil {
+		// Staging already committed and invalidated the session. A cleanup
+		// failure cannot undo acceptance or ask the owner to sign in again.
+		reason := logsafe.ErrorType(err)
+		if errors.Is(err, store.ErrRecordingUsageMismatch) {
+			reason = "recording_usage_mismatch"
+		}
+		slog.Warn("account deletion deferred", "error_type", reason)
+		return true, false, nil
+	}
+	return true, complete, nil
 }

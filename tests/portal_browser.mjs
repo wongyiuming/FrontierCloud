@@ -109,30 +109,31 @@ try {
         await checkRegistrationPolicy(page, operator, origin, ingress, {password, account, captcha, code, scan});
         await admin.close();
     } else {
-        assert.ok(['uhd', 'deletion', 'deletion-inverse'].includes(scenario), 'Unknown portal scenario');
-        const fixture = {password, account, captcha, code, scan};
+        assert.ok(['uhd', 'deletion', 'deletion-inverse', 'deletion-pending'].includes(scenario), 'Unknown portal scenario');
+        const pending = scenario === 'deletion-pending';
+        const fixture = {password, account, captcha, code, scan, pending};
         const deletion = scenario !== 'uhd';
         const inverse = scenario === 'deletion-inverse';
-        const deleted = [];
+        const owners = [];
         if (deletion) {
-            deleted.push(await checkDeletion(page, inverse ? ingress : origin, false, fixture));
+            owners.push(await checkDeletion(page, inverse ? ingress : origin, false, fixture));
             lightweight();
         }
         await enableScenes();
         await page.bringToFront();
         if (deletion) {
-            deleted.push(await checkDeletion(page, inverse ? origin : ingress, true, fixture));
+            owners.push(await checkDeletion(page, inverse ? origin : ingress, true, fixture));
             // Deletion tears down the page immediately. Confirm its final
             // state independently through the same administrator's list.
             await page.goto(home + '/admin');
-            for (const name of deleted) {
-                const total = await page.evaluate(async name => {
+            for (const name of owners) {
+                const rows = await page.evaluate(async name => {
                     const res = await fetch('/api/v1/media/admin/users?page=1&page_size=50&q=' +
                         encodeURIComponent(name), {cache:'no-store'});
                     if (!res.ok) throw new Error('Could not confirm final deletion');
-                    return (await res.json()).pagination.total;
+                    return (await res.json()).items.map(row => [row.status, row.used_bytes]);
                 }, name);
-                assert.equal(total, 0);
+                assert.deepEqual(rows, pending ? [['deleting', 4096]] : []);
             }
         } else await checkUHD(page, ingress, {account, paths, evidence, PNG});
     }

@@ -110,7 +110,7 @@ func (r *Repository) FinishUserDeletion(ctx context.Context, id string, a store.
 			return err
 		}
 		if v.Used != 0 {
-			return store.ErrAccountConflict
+			return store.ErrRecordingUsageMismatch
 		}
 		a.UserID, a.Result = id, "success"
 		if err := r.karaokeAudit(ctx, q, a); err != nil {
@@ -138,7 +138,10 @@ func (r *Repository) DeletingUsers(ctx context.Context, limit int) ([]string, er
 	if limit < 1 || limit > 500 {
 		limit = 20
 	}
-	rows, err := r.db.QueryContext(ctx, "SELECT user_id FROM karaoke_users WHERE status='deleting' ORDER BY updated_at,user_id LIMIT ?", limit)
+	// Recording cleanup runs independently and releases usage when it commits.
+	// Charged accounts cannot be finalized. Leave them out of the bounded
+	// batch until cleanup or reconciliation releases the last charge.
+	rows, err := r.db.QueryContext(ctx, "SELECT user_id FROM karaoke_users WHERE status='deleting' AND used_bytes=0 ORDER BY updated_at,user_id LIMIT ?", limit)
 	if err != nil {
 		return nil, err
 	}

@@ -155,14 +155,32 @@ func TestKaraokeRegistrationQuotaConcurrencyPasswordAndDurableDeletion(t *testin
 	if found, err := repo.StageUserDeletion(ctx, u.ID, current, store.KaraokeAudit{Action: "account-delete", IP: ip}); err != nil || !found {
 		t.Fatal(found, err)
 	}
-	if complete, err := repo.FinishUserDeletion(ctx, u.ID, store.KaraokeAudit{Action: "account-delete", IP: ip}); !errors.Is(err, store.ErrAccountConflict) || complete {
+	if complete, err := repo.FinishUserDeletion(ctx, u.ID, store.KaraokeAudit{Action: "account-delete", IP: ip}); !errors.Is(err, store.ErrRecordingUsageMismatch) || complete {
 		t.Fatal("unaccounted capacity erased", complete, err)
+	}
+	other := <-users
+	admin := store.KaraokeAudit{Action: "admin-user-delete", IP: ip}
+	if found, err := repo.StageUserDeletion(ctx, other.ID, nil, admin); err != nil || !found {
+		t.Fatal("stage next account", found, err)
+	}
+	if batch, err := repo.DeletingUsers(ctx, 1); err != nil || len(batch) != 1 || batch[0] != other.ID {
+		t.Fatal("unreconciled charge occupied a finalization slot", err)
+	}
+	if done, err := repo.FinishUserDeletion(ctx, other.ID, admin); err != nil || !done {
+		t.Fatal("finalize next account", done, err)
+	}
+	if batch, err := repo.DeletingUsers(ctx, 1); err != nil || len(batch) != 0 {
+		t.Fatal("unreconciled charge caused a futile retry", err)
 	}
 	if err := repo.MutateUser(ctx, u.ID, "unban", 0, store.KaraokeAudit{IP: ip}); !errors.Is(err, store.ErrAccountConflict) {
 		t.Fatal("deleting user resurrected", err)
 	}
-	if _, err := d.Exec("UPDATE karaoke_users SET used_bytes=0 WHERE user_id=?", u.ID); err != nil {
+	// Reverse only the synthetic charge introduced by this fixture.
+	if _, err := d.Exec("UPDATE karaoke_users SET used_bytes=used_bytes-? WHERE user_id=?", 2*1024*1024, u.ID); err != nil {
 		t.Fatal(err)
+	}
+	if batch, err := repo.DeletingUsers(ctx, 1); err != nil || len(batch) != 1 || batch[0] != u.ID {
+		t.Fatal("reconciled account did not rejoin the deletion queue", err)
 	}
 	for range 16 {
 		wg.Go(func() {
