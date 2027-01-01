@@ -266,7 +266,7 @@ class FrontierMediaPlayer {
             event.preventDefault();
             if (event.key === 'Home') this.currentTime = 0;
             else if (event.key === 'End') this.currentTime = this.duration;
-            else this.currentTime = Math.min(this.duration, Math.max(0, this.currentTime + (event.key === 'ArrowRight' ? 5 : -5)));
+            else this.seekWithArrow(event.key);
         });
         this.root.addEventListener('mousemove', () => this._showControls());
         this.root.addEventListener('mouseleave', () => this._scheduleControlsHide(500));
@@ -404,6 +404,11 @@ class FrontierMediaPlayer {
         }
     }
     pause() { this._pendingPlay = null; this._playRequested = false; this.video.pause(); }
+
+    seekWithArrow(key) {
+        const duration = this.duration;
+        if (duration > 0) this.currentTime = Math.min(duration, Math.max(0, this.currentTime + (key === 'ArrowRight' ? 5 : -5)));
+    }
 
     get url() { return this._url; }
     set url(value) {
@@ -1297,9 +1302,10 @@ function initAudioGestureControl() {
             clickTimer = null;
             playPrev();
         } else {
+            const singleClick = art?.video.paused ? requestPlayback : playNext;
             clickTimer = setTimeout(() => {
                 clickTimer = null;
-                playNext();
+                singleClick();
             }, 250);
         }
     }, true);
@@ -1738,11 +1744,15 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !document.getElementById('fullscreenLyrics')?.classList.contains('hidden')) {
         e.preventDefault();
         closeFullscreenLyrics();
-    } else if (e.key === 'ArrowRight' || e.key === 'MediaTrackNext' || e.code === 'MediaTrackNext') {
+    } else if (e.key === 'MediaTrackNext' || e.code === 'MediaTrackNext') {
         e.preventDefault();
         playNext();
-    } else if (e.key === 'ArrowLeft' || e.key === 'MediaTrackPrevious' || e.code === 'MediaTrackPrevious') {
+    } else if (e.key === 'MediaTrackPrevious' || e.code === 'MediaTrackPrevious') {
         e.preventDefault();
         playPrev();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (!art || e.target.isContentEditable || e.target.closest?.('input, select, textarea')) return;
+        e.preventDefault();
+        art.seekWithArrow(e.key);
     }
 });
