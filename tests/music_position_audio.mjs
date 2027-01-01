@@ -10,7 +10,7 @@ import {join} from 'node:path';
 const references = new WeakMap();
 const rate = 16000;
 
-export function markerTrack({durationMs, mode = 'wav', seed = 8, indexed = true}) {
+export function markerTrack({durationMs, mode = 'wav', seed = 8, indexed = true, bitrate = '128k'}) {
     assert(Number.isSafeInteger(durationMs) && durationMs > 0 && durationMs <= 3600000);
     assert(Number.isInteger(seed) && seed > 0 && seed < 256);
     assert(['wav', 'mp3'].includes(mode));
@@ -46,19 +46,19 @@ export function markerTrack({durationMs, mode = 'wav', seed = 8, indexed = true}
             : amplitude * Math.sin(Math.PI * (i % 32) / 16);
         pcm[i] = Math.round(carrier + noise);
     }
-    const result = mode === 'wav' ? wave : encodeMP3(wave, indexed);
+    const result = mode === 'wav' ? wave : encodeMP3(wave, indexed, bitrate);
     references.set(result, pcm);
     return result;
 }
 
-function encodeMP3(wave, indexed) {
+function encodeMP3(wave, indexed, bitrate) {
     // Use a seekable output to let FFmpeg write the complete Xing header.
     const dir = mkdtempSync(join(tmpdir(), 'fc-test-audio-'));
     try {
         const file = join(dir, 'marker.mp3');
         const run = spawnSync(process.env.FC_FFMPEG || 'ffmpeg', [
             '-v', 'error', '-i', 'pipe:0', '-ar', '48000', '-c:a', 'libmp3lame',
-            ...(indexed ? ['-q:a','4','-write_xing','1'] : ['-b:a','128k','-write_xing','0']), file,
+            ...(indexed ? ['-q:a','4','-write_xing','1'] : ['-b:a',bitrate,'-write_xing','0']), file,
         ], {input: wave, windowsHide: true});
         if (run.error) throw run.error;
         assert.equal(run.status, 0, run.stderr.toString());
@@ -89,6 +89,9 @@ export async function attachMarkerProbe(page) {
         HTMLMediaElement.prototype.play = function (...args) {
             if (!probe.attempts++) {
                 probe.playClockMs = Math.round(this.currentTime * 1000);
+                if (typeof art !== 'undefined' && art?.video === this) {
+                    probe.trackClockMs = Math.round(art.currentTime * 1000);
+                }
                 probe.seeking = this.seeking;
             }
             if (!context) probe.premature = true;

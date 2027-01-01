@@ -396,6 +396,18 @@ func TestClusterHTTPPairCatalogDirectRelayCapabilitiesAndGlobalStats(t *testing.
 	if publicRead.Code != 200 || publicRead.Body.String() != "ID33456789" {
 		t.Fatal("storage public read failed", publicRead.Code)
 	}
+	// This ten-byte fixture has no MP3 frames. A valid public playback
+	// request receives an empty seek result, never the file or its identity.
+	seek := httptest.NewRequest("GET", location, nil)
+	seek.Header.Set("Accept", seekAccept)
+	for _, want := range []int{http.StatusUnauthorized, http.StatusNoContent} {
+		out := httptest.NewRecorder()
+		storageRouter.ServeHTTP(out, seek)
+		if out.Code != want || out.Header().Get("X-Media-Object-ID") != "" || out.Header().Get("X-Media-Read-Ahead") != "" {
+			t.Fatal("storage seek authorization", out.Code, want)
+		}
+		seek.Header.Set(holderHeader, testHolder)
+	}
 	for _, header := range []string{"X-Media-Resource-ID", "X-Media-Owner-ID", "X-Media-Object-ID", "X-Media-Parent-Request-ID", "X-Audit-Trace-ID"} {
 		if publicRead.Header().Get(header) != "" {
 			t.Fatal("storage public identity header leaked", header)
@@ -413,6 +425,7 @@ func TestClusterHTTPPairCatalogDirectRelayCapabilitiesAndGlobalStats(t *testing.
 		t.Fatal(err)
 	}
 	serverRequest.Header.Set("X-Media-Capability", serviceToken)
+	serverRequest.Header.Set("Accept", seekAccept)
 	serverRead := httptest.NewRecorder()
 	storageRouter.ServeHTTP(serverRead, serverRequest)
 	if serverRead.Code != 200 || serverRead.Header().Get("X-Media-Resource-ID") != upload.MediaID || serverRead.Header().Get("X-Media-Object-ID") != upload.MediaID || serverRead.Header().Get("X-Media-Owner-ID") != upload.MemberID {
@@ -584,6 +597,14 @@ func TestClusterHTTPPairCatalogDirectRelayCapabilitiesAndGlobalStats(t *testing.
 	w = request(masterRouter, "GET", target, "")
 	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("X-Accel-Redirect"), "/_relay_media/follower.test/443/"+upload.MediaID+"/") || w.Body.Len() != 0 {
 		t.Fatal("Relay Nginx delegation", w.Code, w.Header(), w.Body.String())
+	}
+	relay := httptest.NewRequest("GET", "https://follower.test"+parsed.Path, nil)
+	relay.Header.Set("Accept", seekAccept)
+	relay.Header.Set("X-Media-Capability", strings.TrimPrefix(w.Header().Get("X-Accel-Redirect"), "/_relay_media/follower.test/443/"+upload.MediaID+"/"))
+	relayRead := httptest.NewRecorder()
+	storageRouter.ServeHTTP(relayRead, relay)
+	if relayRead.Code != http.StatusNoContent {
+		t.Fatal("storage relay seek", relayRead.Code)
 	}
 	if _, err = masterDB.Database().Exec("UPDATE node_relationships SET last_heartbeat=? WHERE relationship_id=?", time.Now().Unix()-120, relationID); err != nil {
 		t.Fatal(err)

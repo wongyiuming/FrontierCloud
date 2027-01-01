@@ -37,6 +37,7 @@ type Service struct {
 	plainIndexBytes  int
 	plainReadersOnce sync.Once
 	plainReaders     chan struct{}
+	mp3              mp3Cache
 	search           *search.Engine
 	recoveryRequired bool
 	nodes            store.NodeRepository

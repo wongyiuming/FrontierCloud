@@ -237,6 +237,29 @@ also bind `upload_id` and the original file's lowercase hexadecimal `sha256`.
 Recording tokens bind an owner and recording to `upload`, `stream` or
 `download`, with the size, content type and filename.
 
+### MP3 seek anchors
+
+An authorized public playback client can request a point in an MP3 with
+`GET /api/v1/media/stream` using the same media URL and
+`Accept: application/vnd.frontiercloud.mp3-seek+json;ms=900000`.
+The parameter is a nonnegative integer offset in milliseconds. Do not
+send a Range on this request. The public ingress signs and forwards
+Accept. Direct and Relay keep their usual admission and owner selection.
+
+The owner returns `200 application/vnd.frontiercloud.mp3-seek+json` with
+integer fields `offset` (byte position), `samples` (audio samples preceding
+this frame, excluding a leading Xing or Info packet), `rate` (Hz), `delay`
+(encoder delay in samples, zero if unknown), `bytes` (whole file size) and
+`duration_ms` (declared duration, zero if unknown). The frame's origin in
+seconds is `(samples - delay) / rate`. Request the actual audio separately
+with `Range: bytes=<offset>-`. The response grants no access to that read.
+Both requests must satisfy the normal playback policy.
+
+A `204` indicates no usable point. Read from the beginning in that case.
+If the owner returns ordinary audio instead, use that body directly.
+Authorization failures remain failures. HEAD and ordinary byte ranges
+retain their standard semantics.
+
 ## 9. Node routes
 
 Each handler verifies the role, relationship direction and resource ownership

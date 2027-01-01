@@ -342,7 +342,7 @@ func (s *Service) UploadMasterBody(ctx context.Context, id string, reader io.Rea
 		journal := uploadJournal{Format: "frontiercloud-master-upload", Version: 1, ID: stage.id, UploadSessionID: v.ID, Object: store.MediaObject{ID: v.MediaID, Path: v.Path, Kind: v.Kind}, Bytes: stage.Bytes, SHA256: stage.Digest, Audit: a}
 		stage.retain = true
 		if e = s.writeUploadJournal(held, journal); e == nil {
-			e = s.finishUpload(held, journal)
+			e = s.finishUpload(held, journal, stage.mp3)
 		}
 		if e != nil {
 			s.markRecovery()

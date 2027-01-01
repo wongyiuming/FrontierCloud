@@ -241,6 +241,15 @@ func TestCandidateControlHTTPRequiresPairAndDoesNotSelect(t *testing.T) {
 		if w := get(); w.Code != http.StatusPartialContent || w.Body.String() != "2345" || w.Header().Get("Content-Range") != "bytes 2-5/10" {
 			t.Fatalf("peer range read: %d %q", w.Code, w.Body)
 		}
+		seek := httptest.NewRequest(http.MethodGet, route, nil)
+		seek.Host, seek.TLS = "candidate.test", &tls.ConnectionState{}
+		withViewer(seek)
+		seek.Header.Set("Accept", seekAccept)
+		result := httptest.NewRecorder()
+		proxy.ServeHTTP(karaokeIngressRecorder{result}, seek)
+		if result.Code != http.StatusNoContent || result.Body.Len() != 0 {
+			t.Fatal("selected entry lost the MP3 seek request", result.Code)
+		}
 		checkSelectedEntryBrowser(t, proxy, masterRouter, route, "Relay")
 		if os.Getenv("FC_TEST_PUBLIC_ENTRY") == "1" {
 			checkSelectedStorageBrowser(t, transport, masterRouter, masterDB, masterPublic, probeMaster, selected)
@@ -286,6 +295,15 @@ func TestCandidateControlHTTPRequiresPairAndDoesNotSelect(t *testing.T) {
 		}
 		if w := read(testHolder); w.Code != 206 || w.Body.String() != "2345" {
 			t.Fatal("Master Direct", w.Code)
+		}
+		seek = httptest.NewRequest("GET", dest, nil)
+		seek.Header.Set("Origin", selected.PublicOrigin)
+		seek.Header.Set("Accept", seekAccept)
+		seek.Header.Set(holderHeader, testHolder)
+		result = httptest.NewRecorder()
+		masterRouter.ServeHTTP(result, seek)
+		if result.Code != http.StatusNoContent || result.Header().Get("Access-Control-Allow-Origin") != selected.PublicOrigin {
+			t.Fatal("Master Direct seek", result.Code)
 		}
 		checkSelectedEntryBrowser(t, proxy, masterRouter, route, "Direct")
 		if _, err := probeMaster.SelectPublicIngress(ctx, before.NodeID, selected.Generation, store.NodeAudit{}); err != nil {
@@ -425,7 +443,7 @@ func fixtureMediaRelay(master, owner http.Handler, object string) http.Handler {
 		}
 		read := httptest.NewRequestWithContext(r.Context(), r.Method, "https://relay-storage.test/internal/v1/media/"+object, nil)
 		read.Header.Set("X-Media-Capability", token)
-		for _, name := range []string{"Range", "If-Range", "If-None-Match", "If-Modified-Since"} {
+		for _, name := range []string{"Accept", "Range", "If-Range", "If-None-Match", "If-Modified-Since"} {
 			if value := r.Header.Get(name); value != "" {
 				read.Header.Set(name, value)
 			}

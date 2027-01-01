@@ -129,6 +129,16 @@
                     if (offset > 0) headers.set('Range', `bytes=${offset}-`);
                     if (offset > 0 && identity?.etag) headers.set('If-Range', identity.etag);
                     response = await transfer.read(() => nativeFetch(input, {...init, headers, signal: transfer.signal}));
+                    // A seek anchor is atomic. Retry an interrupted document
+                    // whole, without ever combining JSON bytes with audio.
+                    const seekType = 'application/vnd.frontiercloud.mp3-seek+json';
+                    if (headers.get('Accept')?.startsWith(seekType + ';')) {
+                        if (response.status === 204) return {response, transfer, metadata:true};
+                        if (response.status === 200 && response.headers.get('Content-Type')?.split(';')[0] === seekType) {
+                            const body = await transfer.read(() => response.arrayBuffer());
+                            return {response:new Response(body, {headers:response.headers}), transfer, metadata:true};
+                        }
+                    }
                     if (response.ok && response.body && !transfer.signal.aborted && generationIsCurrent(generation)) {
                         const range = contentRange(response.headers);
                         const total = range?.total || Number(response.headers.get('Content-Length'));
@@ -183,13 +193,18 @@
             if (callerSignal?.aborted) abort();
             else callerSignal?.addEventListener('abort', abort, {once: true});
             init = {...init, headers: requestHeaders(input, init), signal: controller.signal};
-            let first, transfer;
+            let first, transfer, metadata;
             const release = () => {
                 transfer?.release();
                 callerSignal?.removeEventListener('abort', abort);
             };
             try {
-                ({response: first, transfer} = await requestUntilReadable(input, init, initialOffset, generation));
+                ({response: first, transfer, metadata} = await requestUntilReadable(input, init, initialOffset, generation));
+                if (metadata) {
+                    release();
+                    if (controller.signal.aborted || !generationIsCurrent(generation)) throw stalePlaybackError();
+                    return first;
+                }
             } catch (error) {
                 release();
                 throw error;

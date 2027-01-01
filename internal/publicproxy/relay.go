@@ -143,6 +143,11 @@ func (h *Handler) serveRelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Host = h.public.Host
+	if r.URL.Path == "/api/v1/media/stream" {
+		for _, value := range r.Header.Values("Accept") {
+			out.Header.Add("Accept", value)
+		}
+	}
 	for _, name := range []string{"Origin", "Sec-Fetch-Site", "Range", "If-Range", "If-None-Match", "If-Modified-Since", "X-Media-Holder"} {
 		for _, value := range r.Header.Values(name) {
 			out.Header.Add(name, value)
