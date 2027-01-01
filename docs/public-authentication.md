@@ -81,12 +81,35 @@ the change to the account and its recordings. If another device first
 signs out everywhere or replaces the factor, the older deletion request
 fails without revoking a subsequent login.
 
-Deletion blocks sign-in as soon as the request is staged. Master reclaims
-recordings before finalizing the account. Standalone can finalize an empty
-account without recording privileges. Both paths require zero remaining
-recordings and zero charged bytes. The startup sweep retries incomplete
-work and repeats every 30 seconds. Preserve inconsistent inventory for
-reconciliation with a verified backup. Never clear a quota to force deletion.
+Deletion blocks sign-in as soon as the staging transaction commits. From
+that point a cleanup error returns HTTP 200 with `deleting` and the public
+endpoint expires both cookies. Only successful finalization returns
+`deleted`. A stale proof rejected before staging still returns HTTP 409.
+
+Master reclaims recordings before finalizing the account. Standalone can
+finalize an empty account without recording privileges. The startup sweep
+retries recording cleanup every 30 seconds. Accounts enter the finalization
+batch once usage reaches zero. The final transaction checks both the
+recording inventory and the charge before removing the account.
+
+If an account remains in `deleting`, compare its recorded usage with the
+remaining recording rows, including pending uploads and deletions. Check
+storage availability for outstanding objects. If the request encounters an
+empty inventory with nonzero usage, it logs `account deletion deferred`
+with error type `recording_usage_mismatch`. The sweep skips charged accounts,
+so check existing pending accounts at upgrade even without a new warning.
+This read-only query counts discrepancies without disclosing identities.
+
+```sql
+SELECT COUNT(*) FROM karaoke_users AS u
+WHERE u.status = 'deleting' AND u.used_bytes <> 0
+  AND NOT EXISTS (SELECT 1 FROM karaoke_recordings AS r WHERE r.user_id = u.user_id);
+```
+
+Preserve the account and reconcile ownership, files and charges against a verified backup. Never
+clear a quota to force deletion. After reconciliation the sweep can finish
+without another user request. Verify the successful deletion audit entry
+and absence of the account before reporting completion.
 
 After physical cleanup the follower keeps a `deleted` ownership row to
 reject replay of an old upload ticket. For new deletions the same transaction
