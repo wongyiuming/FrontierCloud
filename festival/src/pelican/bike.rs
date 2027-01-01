@@ -67,17 +67,26 @@ fn wheel(m: &mut Mesh, side: f32, center: V) {
         GOLD,
         16,
     );
-    for i in 0..24 {
-        let a = i as f32 * TAU / 24.;
+    // Leave daylight between the crossed spokes on small displays.
+    for i in 0..20 {
+        let a = i as f32 * TAU / 20.;
         let s = if i % 2 == 0 { 1. } else { -1. };
         let end = center + face(a) * 1.02;
         let start = center + face(a + s * 0.93) * 0.10 + Z * (s * 0.103);
-        m.rod(start, end, 0.008, rgb(0xacc1c8), GOLD);
+        m.rod(start, end, 0.01, rgb(0xacc1c8), GOLD);
         m.rod(end - face(a) * 0.058, end, 0.014, rgb(BRASS), GOLD);
+        if (side > 0. && i == 5) || (side < 0. && i == 15) {
+            let p = start.mix(end, 0.79);
+            m.orb(p, v(0.118, 0.054, 0.031), rgb(0xb05817), GOLD, 14);
+            m.orb(
+                p + Z * 0.016,
+                v(0.103, 0.041, 0.024),
+                rgb(0xffb52c),
+                LAMP,
+                14,
+            );
+        }
     }
-    // One amber spoke reflector gives the wheels a readable cadence.
-    let p = center + face(side * 1.72) * 0.84;
-    m.orb(p, v(0.107, 0.037, 0.031), rgb(0xff9c1a), GOLD, 14);
     m.anim(1, 0.);
     let range = if side > 0. {
         (0.49, 2.98)
@@ -194,36 +203,68 @@ fn frame(m: &mut Mesh) {
     }
 }
 
+// A continuous clockwise path. The shader moves the links by arc length in
+// pitches, so the pins travel at the same speed on the straights and bends.
+const CHAIN: f32 = 16.;
+const PITCH: f32 = 0.100_166_77; // 44 links at the given axle spacing.
+const SMALL: f32 = 10. * PITCH / TAU;
+const LARGE: f32 = 20. * PITCH / TAU;
+
+fn chain_row(m: &mut Mesh, p: V, out: V, distance: f32) {
+    for i in 0..=8 {
+        let (s, c) = (TAU * i as f32 / 8.).sin_cos();
+        let x = p + out * (0.03 * c) + Z * (0.021 * s);
+        let n = (out * (0.7 * c) + Z * s).unit();
+        m.point(x, n, rgb(RUBBER), CHAIN, distance / PITCH, c);
+    }
+}
+
+fn teeth(m: &mut Mesh, center: V, count: usize, radius: f32, angle: f32) {
+    for i in 0..count {
+        let ray = face(angle + TAU * i as f32 / count as f32);
+        let a = center + ray * (radius - 0.065);
+        let b = center + ray * (radius - 0.009);
+        m.frustum(a, b, 0.03, 0.016, rgb(CHROME), GOLD, 6);
+    }
+}
+
 fn drive(m: &mut Mesh) {
     let cog = CRANK + Z * 0.253;
     let hub = REAR + Z * 0.253;
-    for s in [-1., 1.] {
-        let a = hub + Y * (s * 0.15);
-        let b = cog + Y * (s * 0.312);
-        m.rod(a, b, 0.023, rgb(RUBBER), GOLD);
-        for i in 0..24 {
-            m.ball(
-                a.mix(b, i as f32 / 24.) + Z * 0.017,
-                0.012,
-                rgb(BRASS),
-                GOLD,
-                6,
-            );
+    let axis = cog - hub;
+    let slope = axis.y.atan2(axis.x);
+    let spread = ((SMALL - LARGE) / axis.length()).acos();
+    let top = slope + spread;
+    let bottom = slope - spread;
+    let span = (axis.dot(axis) - (LARGE - SMALL).powi(2)).sqrt();
+    let start = m.base();
+    chain_row(m, hub + face(top) * SMALL, face(top), 0.);
+    let mut distance = 0.;
+    for (center, r, from, to, steps) in [
+        (cog, LARGE, top, bottom, 32),
+        (hub, SMALL, bottom, top - TAU, 16),
+    ] {
+        distance += span;
+        for i in 0..=steps {
+            let a = (from - to) * i as f32 / steps as f32;
+            let out = face(from - a);
+            chain_row(m, center + out * r, out, distance + a * r);
         }
+        distance += (from - to) * r;
     }
-    m.orb(hub, v(0.171, 0.171, 0.04), rgb(RUBBER), GOLD, 20);
-    m.orb(hub + Z * 0.027, v(0.109, 0.109, 0.04), rgb(BRASS), GOLD, 20);
+    m.grid(start, 8, (m.base() - start) as usize / 9 - 1);
+    // Teeth meet the gaps between pins, including the crank's rest angle.
+    m.anim(7, -1.);
+    teeth(m, hub, 10, SMALL, top);
+    m.orb(hub, v(0.128, 0.128, 0.036), rgb(BRASS), GOLD, 24);
+    m.ball(hub + Z * 0.015, 0.075, rgb(RUBBER), GOLD, 16);
     m.anim(8, 0.);
-    rim(m, cog, 0.302, 0.045, RUBBER, GOLD);
-    rim(m, cog + Z * 0.023, 0.296, 0.029, BRASS, GOLD);
+    teeth(m, cog, 20, LARGE, top + span / LARGE - 0.44);
+    rim(m, cog, LARGE - 0.064, 0.032, BRASS, GOLD);
     for i in 0..5 {
-        tube(
-            m,
-            cog,
-            cog + face(i as f32 * TAU / 5.) * 0.293,
-            0.032,
-            BRASS,
-        );
+        let ray = face(i as f32 * TAU / 5.);
+        tube(m, cog, cog + ray * (LARGE - 0.064), 0.034, BRASS);
+        m.ball(cog + ray * 0.225 + Z * 0.026, 0.02, rgb(CHROME), GOLD, 8);
     }
     for s in [-1., 1.] {
         let p = CRANK + Z * (s * 0.315);
@@ -273,10 +314,26 @@ fn bars(m: &mut Mesh) {
         22,
     );
     m.ball(bell + Y * 0.136, 0.026, rgb(CHROME), GOLD, 12);
+    // A bowed brake housing joins the lever to the front fork.
+    let lever = v(1.38, 0.29, 0.384);
+    let tip = v(1.16, 0.25, 0.542);
+    tube(m, lever, tip, 0.023, CHROME);
+    m.ball(tip, 0.029, rgb(CHROME), GOLD, 10);
+    m.ball(lever, 0.049, rgb(BRASS), GOLD, 12);
+    let bow = v(2.31, 0.102, -0.043);
+    let anchor = v(1.321, -0.678, 0.12);
+    let mut last = lever;
+    for i in 1..=18 {
+        let t = i as f32 / 18.;
+        let pt = lever.mix(bow, t).mix(bow.mix(anchor, t), t);
+        m.rod(last, pt, 0.016, rgb(RUBBER), MATTE);
+        last = pt;
+    }
     let lamp = v(1.65, -0.35, 0.);
     tube(m, v(1.31, -0.65, 0.), lamp, 0.049, CHROME);
-    m.orb(lamp, v(0.259, 0.198, 0.18), rgb(RUBBER), GOLD, 32);
+    m.orb(lamp, v(0.259, 0.198, 0.18), rgb(ENAMEL), GOLD, 32);
     tube(m, lamp + X * 0.09, lamp + X * 0.168, 0.183, BRASS);
+    tube(m, lamp + X * 0.147, lamp + X * 0.168, 0.187, CHROME);
     m.orb(
         lamp + X * 0.164,
         v(0.091, 0.163, 0.163),
@@ -284,6 +341,35 @@ fn bars(m: &mut Mesh) {
         LAMP,
         24,
     );
+}
+
+// Cut the body and flap from rounded panels with raised leather piping.
+fn leather(m: &mut Mesh, p: V, half: V, r: f32, color: u32) {
+    let top = p + Z * half.z;
+    let back = p - Z * half.z;
+    let mut last = v(half.x, -half.y + r, 0.);
+    for (i, (x, y)) in [(1., 1.), (-1., 1.), (-1., -1.), (1., -1.)]
+        .into_iter()
+        .enumerate()
+    {
+        let corner = v(x * (half.x - r), y * (half.y - r), 0.);
+        for j in 0..=5 {
+            let a = (5 * i + j) as f32 * TAU / 20.;
+            let next = corner + face(a) * r;
+            m.tri(top, top + last, top + next, rgb(color), MATTE);
+            m.tri(back, back + next, back + last, rgb(color), MATTE);
+            m.quad(
+                top + last,
+                back + last,
+                back + next,
+                top + next,
+                rgb(color) * 0.86,
+                MATTE,
+            );
+            m.rod(top + last, top + next, 0.012, rgb(LEATHER), MATTE);
+            last = next;
+        }
+    }
 }
 
 fn satchel(m: &mut Mesh) {
@@ -303,8 +389,17 @@ fn satchel(m: &mut Mesh) {
         GLASS,
         18,
     );
-    m.cuboid(p, v(0.593, 0.357, 0.266), rgb(0xb55226), MATTE);
-    m.cuboid(p + Y * 0.199, v(0.613, 0.182, 0.28), rgb(0xeb8834), MATTE);
+    leather(m, p, v(0.593, 0.357, 0.266), 0.103, 0xa94720);
+    leather(m, p + Y * 0.17, v(0.613, 0.211, 0.28), 0.115, 0xe78232);
+    arc(
+        m,
+        p + Y * 0.297,
+        0.218,
+        (0.024, 0.05),
+        (0.32, PI - 0.32),
+        LEATHER,
+        MATTE,
+    );
     for s in [-1., 1.] {
         let strap = p + X * (s * 0.424);
         m.cuboid(strap, v(0.055, 0.391, 0.293), rgb(LEATHER), MATTE);
@@ -317,21 +412,24 @@ fn satchel(m: &mut Mesh) {
             MATTE,
         );
         m.ball(clasp + Z * 0.03, 0.017, rgb(BRASS), GOLD, 10);
+        for offset in [-0.263, 0.288] {
+            m.ball(strap + Z * 0.293 + Y * offset, 0.022, rgb(BRASS), GOLD, 10);
+        }
     }
     // Enamel envelope badge with a red wax seal.
-    let badge = p + Y * 0.149 + Z * 0.283;
-    m.panel(badge, X * 0.195, Y * 0.114, rgb(CREAM), MATTE);
+    let badge = p + Y * 0.161 + Z * 0.284;
+    m.panel(badge, X * 0.238, Y * 0.143, rgb(CREAM), MATTE);
     let seal = badge - Y * 0.038 + Z * 0.005;
     for s in [-1., 1.] {
         m.rod(
             seal,
-            badge + X * (s * 0.19) + Y * 0.11,
-            0.009,
+            badge + X * (s * 0.235) + Y * 0.14,
+            0.011,
             rgb(LEATHER),
             MATTE,
         );
     }
-    m.ball(seal, 0.038, rgb(ENAMEL), GOLD, 12);
+    m.ball(seal, 0.052, rgb(ENAMEL), GOLD, 16);
 }
 
 pub fn model(m: &mut Mesh) {
@@ -341,4 +439,16 @@ pub fn model(m: &mut Mesh) {
     drive(m);
     bars(m);
     satchel(m);
+}
+
+#[test]
+fn chain_closes_on_a_matching_pair_of_links() {
+    let spacing = (CRANK - REAR).length();
+    let tilt = ((LARGE - SMALL) / spacing).asin();
+    let straight = spacing * tilt.cos();
+    let front_wrap = LARGE * (PI + 2. * tilt);
+    let rear_wrap = SMALL * (PI - 2. * tilt);
+    let links = (straight * 2. + front_wrap + rear_wrap) / PITCH;
+    assert!((links - 44.).abs() < 0.0001);
+    assert_eq!(LARGE, 2. * SMALL);
 }

@@ -51,7 +51,7 @@ fn plume(m: &mut Mesh, root: V, tip: V, width: f32, depth: f32, color: u32) {
 }
 
 fn plumage(m: &mut Mesh) {
-    m.anim(1, 0.);
+    m.anim(12, 0.);
     for i in 0..5 {
         let spread = (i as f32 - 2.) / 2.;
         plume(
@@ -73,26 +73,47 @@ fn plumage(m: &mut Mesh) {
         44,
         MATTE,
         |t, a| {
-            let belly = (4. * t * (1. - t)).sqrt() * (1.46 - 0.99 * t);
-            let center = v(-0.75 + 0.94 * t * t, 0.01 + 2.31 * t, 0.);
+            let belly = (4. * t * (1. - t)).sqrt() * (1.53 - 1.04 * t - 0.14 * (PI * t * t).sin());
+            let center = v(
+                -0.73 + 0.94 * t * t - 0.09 * (TAU * t).sin(),
+                -0.044 + 2.62 * t,
+                0.,
+            );
             center + v(-belly * a.cos(), 0., 0.78 * belly * a.sin())
         },
         |t, a| rgb(0xb8cadd).mix(rgb(PLUME), (0.26 + t - 0.45 * a.cos()).clamp(0., 1.)),
     );
+    m.anim(13, 0.);
     for side in [-1., 1.] {
         let shoulder = v(-1.25, 1.18, 0.51 * side);
-        let wrist = v(0.92, 0.63, 0.61 * side);
-        plume(m, shoulder, wrist, 0.38, 0.31, 0x8199b0);
+        let wrist = v(0.98, 0.58, 0.59 * side);
+        plume(m, shoulder, wrist, 0.35, 0.28, 0x647f98);
         // The longest primary feathers hook over the grips.
         for i in 0..4 {
             let s = i as f32 / 3.;
             plume(
                 m,
                 v(0.04, 0.72 + s * 0.24, 0.69 * side),
-                v(1.04 + s * 0.26, 0.34 + 0.18 * s, (0.66 - 0.18 * s) * side),
+                v(1.015 + s * 0.24, 0.32 + 0.18 * s, (0.61 - 0.16 * s) * side),
                 0.112,
                 0.115,
                 [0x344762, 0x405974, 0x59758e, 0x728da3][i],
+            );
+        }
+        // Curl the leading edge of the wing around the leather handle.
+        for i in 0..3 {
+            let z = (0.46 + 0.082 * i as f32) * side;
+            let base = v(1.12, 0.52, z);
+            let tip = v(1.21, 0.405, z);
+            let shade = [0x3c5575, 0x334763, 0x283c5a][i];
+            plume(m, base - X * 0.18, tip, 0.079, 0.055, shade);
+            plume(
+                m,
+                tip + Y * 0.05,
+                tip - Y * 0.11 - X * 0.067,
+                0.04,
+                0.044,
+                shade,
             );
         }
         for i in 0..5 {
@@ -129,7 +150,7 @@ fn plumage(m: &mut Mesh) {
 }
 
 fn scarf(m: &mut Mesh) {
-    m.anim(1, 0.);
+    m.anim(12, 0.);
     m.orb(
         v(-0.17, 1.74, 0.),
         v(0.78, 0.238, 0.664),
@@ -187,14 +208,17 @@ fn bill(m: &mut Mesh) {
         58,
         MATTE,
         |t, a| {
-            let depth = 0.57 * (4. * t * (1. - t)).sqrt() * (1.36 - 0.81 * t) + 0.05 * (1. - t);
+            let depth = 0.72 * (4. * t * (1. - t)).sqrt() * (1.4 - 0.91 * t) + 0.05 * (1. - t);
             v(
                 0.485 + 2.31 * t,
                 seam(t) - 0.026 - depth * (1. - a.cos()) * 0.5,
                 width(t) * a.sin(),
             )
         },
-        |_, a| rgb(0xf07725).mix(rgb(0xffc24e), (1. + a.cos()) * 0.5),
+        |t, a| {
+            rgb(0xd9512f).mix(rgb(0xffbf51), (1. + a.cos()) * 0.5)
+                * (0.98 + 0.02 * (a * 13.).cos() * (t * PI).sin())
+        },
     );
     sweep(
         m,
@@ -379,7 +403,7 @@ fn head(m: &mut Mesh) {
 fn leg(m: &mut Mesh, side: f32) {
     let hip = v(-0.58, 0.24, 0.38 * side);
     let knee = v(0.12, -0.55, hip.z);
-    let heel = v(-0.23, -1.69, hip.z);
+    let heel = v(-0.34, -1.655, hip.z);
     let orange = rgb(0xff912f);
     m.anim(4, 0.);
     m.frustum(hip, knee, 0.107, 0.079, orange, MATTE, 20);
@@ -396,19 +420,20 @@ fn leg(m: &mut Mesh, side: f32) {
     m.frustum(knee, heel, 0.074, 0.067, orange, MATTE, 20);
     m.anim(6, 0.);
     m.orb(heel - Y * 0.044, v(0.145, 0.106, 0.11), orange, MATTE, 24);
-    let root = heel - Y * 0.09;
+    m.ball(heel, 0.078, orange, MATTE, 16);
+    let root = heel - Y * 0.091;
     for i in -1..=1 {
-        let tip = root + v(0.44 - 0.047 * (i as f32).abs(), -0.017, 0.174 * i as f32);
-        m.frustum(root, tip, 0.069, 0.037, orange, MATTE, 16);
-        m.ball(tip, 0.037, orange, MATTE, 16);
+        let tip = root + v(0.575 - 0.073 * (i as f32).abs(), -0.008, 0.205 * i as f32);
+        m.frustum(root, tip, 0.058, 0.041, orange, MATTE, 16);
+        m.ball(tip, 0.041, rgb(0xffad39), MATTE, 16);
         if i != 0 {
-            let fold = root + v(0.337, -0.02, 0.096 * i as f32);
+            let fold = root + v(0.45, 0.012, 0.116 * i as f32);
             m.quad(
                 root,
                 tip,
                 fold,
-                root + v(0.44, -0.017, 0.),
-                rgb(0xf47f20),
+                root + v(0.575, -0.008, 0.),
+                rgb(0xf8731f),
                 MATTE,
             );
         }

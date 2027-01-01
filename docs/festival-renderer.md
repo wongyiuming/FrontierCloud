@@ -174,9 +174,12 @@ The renderer draws these cards from geometry and never requests photos.
 ### Pelican on a seaside ride
 
 A white pelican pedals a vintage red bicycle along a sunlit coast.
-The crank drives the pedals and sets the pace of the wheels. Inverse
-kinematics keeps the rider's webbed feet on the pedals as the knees bend.
-The scarf streams behind the bird and gulls cross the distant sky.
+The 20-tooth chainring drives a 10-tooth sprocket through a 44-link chain.
+Each crank revolution turns both wheels twice. The road moves by the same
+distance as the tires roll. Each contact shadow follows its wheel.
+The pedals tilt with the webbed feet, and the knees bend to reach the moving
+ankles. The rider leans into each stroke while keeping both wings on the
+grips. The scarf streams behind the bird as it passes a lighthouse.
 
 ### Authorship and licensing
 
