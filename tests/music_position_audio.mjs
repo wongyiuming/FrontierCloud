@@ -89,6 +89,9 @@ export async function attachMarkerProbe(page) {
         HTMLMediaElement.prototype.play = function (...args) {
             if (!probe.attempts++) {
                 probe.playClockMs = Math.round(this.currentTime * 1000);
+                if (typeof art !== 'undefined' && art?.video === this) {
+                    probe.trackClockMs = Math.round(art.currentTime * 1000);
+                }
                 probe.seeking = this.seeking;
             }
             if (!context) probe.premature = true;
