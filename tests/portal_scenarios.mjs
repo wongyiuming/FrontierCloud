@@ -186,7 +186,7 @@ export async function checkUHD(page, origin, {account, paths, evidence, PNG}) {
     console.error('4K login, controls, fullscreen dinner and anonymous return passed');
 }
 
-export async function checkDeletion(page, origin, themed, {password, account, captcha, code, scan}) {
+export async function checkDeletion(page, origin, themed, {password, account, captcha, code, scan, pending}) {
     page.setDefaultTimeout(20000);
     const user = '注销测试' + randomBytes(6).toString('hex');
     const auth = origin + '/auth?return_to=%2Faccount';
@@ -273,9 +273,9 @@ export async function checkDeletion(page, origin, themed, {password, account, ca
     const receipt = await submit(password);
     assert.equal(receipt.status(), 200);
     await page.waitForURL(origin + '/api/v1/media');
-    assert.equal(await page.evaluate(() => window.deletionStatus), 'deleted');
+    assert.equal(await page.evaluate(() => window.deletionStatus), pending ? 'deleting' : 'deleted');
     assert.equal(await page.evaluate(() => sessionStorage.getItem('fc:account:receipt')), null);
-    await page.locator('#account-result').filter({hasText: '账号已注销'}).waitFor();
+    await page.locator('#account-result').filter({hasText: pending ? '注销申请已受理' : '账号已注销'}).waitFor();
     assert.ok(!(await page.context().cookies(origin)).some(cookie => cookie.name.endsWith('karaoke_session')));
     assert.deepEqual(await page.evaluate(async path => {
         const status = await (await fetch(path + '/status')).json();

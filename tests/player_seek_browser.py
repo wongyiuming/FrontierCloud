@@ -6,6 +6,7 @@ No application media or public CA/network access is needed.
 import argparse
 import base64
 import json
+import os
 import pathlib
 
 from playwright.sync_api import sync_playwright
@@ -18,7 +19,8 @@ def check(root, media, output):
     results = []
     errors = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=['--no-sandbox'])
+        browser = p.chromium.launch(headless=True, args=['--no-sandbox'],
+                                    executable_path=os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
         for size in ((1366, 900), (390, 844)):
             for kind in ('video', 'audio'):
                 page = browser.new_page(viewport={'width': size[0], 'height': size[1]}, has_touch=True)
@@ -26,15 +28,17 @@ def check(root, media, output):
                 page.set_content(f'''<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
                     <style>{css}</style></head><body class="{kind}-player-page">
                     <section id="playerSection" class="player-section"><div id="artplayer" class="artplayer-app"></div>
-                    <div id="gestureHud" class="gesture-hud"></div></section><aside class="sidebar">Queue</aside>
+                    <div id="gestureHud" class="gesture-hud"></div></section><aside class="sidebar"><ul id="mediaList"></ul></aside>
                     </body></html>''')
                 # Load after DOMContentLoaded: isolate the actual player/gesture code
                 # from catalog/network startup, while keeping all real event handlers.
                 page.add_script_tag(content=source)
                 page.evaluate('''({kind,url})=>{
                     window.PLAYER_KIND=kind;
-                    art=new FrontierMediaPlayer({container:'#artplayer',url});
-                    initGestureControl();
+                    window.currentMediaList=[{type:kind,url}];
+                    const Player=kind==='audio' ? FrontierAudioPlayer : FrontierVideoPlayer;
+                    art=new Player({container:'#artplayer',url});
+                    bindPlayerPage();
                 }''', {'kind': kind, 'url': media_url})
                 page.wait_for_function('art.duration > 30 && art.video.readyState >= 2')
                 duration = page.evaluate('art.duration')
@@ -47,22 +51,33 @@ def check(root, media, output):
                     art.currentTime = art.duration / 2;
                 }''')
                 slider = page.get_by_role('slider', name='播放进度')
-                slider.focus()
-                for key, expected in (('ArrowRight', duration / 2 + 5), ('ArrowLeft', duration / 2)):
-                    page.keyboard.press(key)
-                    page.wait_for_function('time => !art.video.seeking && Math.abs(art.currentTime - time) <= 0.15',
-                                           arg=expected)
-                    assert page.evaluate('art.video.paused && keyboardTrackChanges.length === 0'), (kind, key)
+                for set_focus in (slider.focus, slider.blur):
+                    set_focus()
+                    for key, expected in (('ArrowRight', duration / 2 + 5), ('ArrowLeft', duration / 2)):
+                        page.keyboard.press(key)
+                        page.wait_for_function('time => !art.video.seeking && Math.abs(art.currentTime - time) <= 0.15',
+                                               arg=expected)
+                        assert page.evaluate('art.video.paused && keyboardTrackChanges.length === 0'), (kind, key)
 
                 slider.evaluate('''element => {
                     for (const key of ['MediaTrackNext', 'MediaTrackPrevious']) {
                         element.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
                     }
-                    element.blur();
                 }''')
-                page.keyboard.press('ArrowRight')
-                page.keyboard.press('ArrowLeft')
-                assert page.evaluate('keyboardTrackChanges') == ['next', 'previous', 'next', 'previous']
+                assert page.evaluate('keyboardTrackChanges') == ['next', 'previous']
+                if kind == 'audio':
+                    surface = page.locator('#artplayer').bounding_box()
+                    x, y = surface['x'] + surface['width'] * .25, surface['y'] + surface['height'] * .3
+                    page.touchscreen.tap(x, y)
+                    page.wait_for_function('!art.video.paused && art.currentTime > art.duration / 2')
+                    assert page.evaluate('keyboardTrackChanges') == ['next', 'previous']
+                    page.mouse.click(x, y)
+                    page.wait_for_function('keyboardTrackChanges.length === 3')
+                    page.evaluate('art.pause()')
+                    page.mouse.dblclick(x, y)
+                    page.wait_for_timeout(350)
+                    assert page.evaluate('art.video.paused')
+                    assert page.evaluate('keyboardTrackChanges') == ['next', 'previous', 'next', 'previous']
                 for mode in ('inline', 'web', 'native', 'inline-return'):
                     if mode == 'web':
                         page.evaluate('art.toggleWebFullscreen()')

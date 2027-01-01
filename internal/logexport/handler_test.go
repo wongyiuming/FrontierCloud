@@ -126,6 +126,10 @@ func TestHandlerInterruption(t *testing.T) {
 func TestHandlerOperationalDiagnostics(t *testing.T) {
 	var got Event
 	logger := slog.New(Handler(slog.NewJSONHandler(io.Discard, nil), func(e Event) { got = e }))
+	logger.Warn("account deletion deferred", "error_type", "recording_usage_mismatch", "user_id", "PRIVATE")
+	if got.Message != "account deletion deferred" || got.ErrorType != "recording_usage_mismatch" || strings.Contains(logRecord(got).String(), "PRIVATE") {
+		t.Fatal("missing or unsafe account cleanup diagnostic", got)
+	}
 	logger.Warn("automatic TLS status changed", "error_type", "serving_edge_pending", "stage", "DEGRADED", "hostname", "PRIVATE")
 	if got.Stage != "DEGRADED" || got.ErrorType != "serving_edge_pending" || strings.Contains(logRecord(got).String(), "PRIVATE") {
 		t.Fatal("missing or unsafe TLS diagnostic", got)

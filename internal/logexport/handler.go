@@ -149,7 +149,7 @@ func (e *Event) read(a slog.Attr) bool {
 				"serving_dns", "serving_connection", "serving_tls_verification", "serving_tls_handshake",
 				"certificate_validation", "certificate_invalid", "certificate_expired", "certificate_not_yet_valid",
 				"certificate_cache_unreadable", "certificate_cache_unwritable", "certificate_issuance_invalid",
-				"interrupted", "journal_recovered", "journal_unwritable", "system_clock", "challenge_listener",
+				"interrupted", "journal_recovered", "journal_unwritable", "recording_usage_mismatch", "system_clock", "challenge_listener",
 				"port80_busy", "http01_ingress", "http01_unreachable", "caa", "authorization",
 				"domain_rejected", "ca_unavailable", "ca_timeout", "ca_error":
 				e.ErrorType = v.String()

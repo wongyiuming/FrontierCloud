@@ -18,6 +18,15 @@ After enrollment, check revocation across entry points and verify that a
 fresh login requires a dynamic code. Record the result separately from
 the historical matrix.
 
+For account deletion, run the [three browser scenarios](portal-browser.md#deletion-parity)
+with isolated Redis. The original R02 and P03 evidence did not cover a
+committed request with no recording rows and outstanding usage. Check the
+one-time receipt, denied access, administrative state and remaining charge
+together. Run `TestAccountDeletionReceiptAfterCommit` for that discrepancy
+and a final transaction failure. The pre-commit revocation case must still
+reject the stale request. Verify that the finalization queue passes over the
+unreconciled account and picks it up after its charge is reconciled.
+
 Before accepting a replacement, run `TestFestivalAuthorityAndRecovery`,
 `TestFestivalAnonymousErrorPages`, `TestFestivalAdminAndFallback`,
 `TestFestivalAdminAndFallbackRealRedis` with isolated Redis and

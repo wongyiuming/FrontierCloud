@@ -122,6 +122,8 @@ func command(arguments []string) error {
 		return deleteStorageRecordingCommand(arguments[1:], os.Stdout)
 	case "delete-owned-recording":
 		return deleteOwnedRecordingCommand(arguments[1:], os.Stdout)
+	case "reconcile-archived-recordings":
+		return reconcileArchivedRecordingsCommand(arguments[1:], os.Stdout)
 	case "maintenance":
 		return maintenanceCommand(arguments[1:], os.Stdout)
 	case "drain-rename-history":

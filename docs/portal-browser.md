@@ -77,6 +77,7 @@ FC_PORTAL_SCENARIO=session-reopen go test -count=1 -v -run '^TestPortalInChromiu
 FC_PORTAL_SCENARIO=registration-policy go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
 FC_PORTAL_SCENARIO=deletion go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
 FC_PORTAL_SCENARIO=deletion-inverse go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
+FC_PORTAL_SCENARIO=deletion-pending go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
 FC_PORTAL_SCENARIO=uhd go test -count=1 -v -run '^TestPortalInChromium$' ./internal/httpapi
 ```
 
@@ -144,6 +145,13 @@ session cookie. Profile access and subsequent sign-in returned HTTP 401.
 The administrator's filtered user list no longer contained the deleted accounts,
 including accounts pending deletion. These users had no recordings, so
 this run does not demonstrate cleanup of stored media.
+
+The separate `deletion-pending` scenario gives each disposable account a
+synthetic charge of 4096 bytes without recording rows. It exercises the
+lightweight Master and the themed ingress. Both must display the one-time
+pending receipt, clear the session, deny profile access and block sign-in.
+The administrator must still see each account in `deleting` with the
+original charge. This scenario preserves the discrepancy for inspection.
 
 ### UHD portal and fullscreen dinner
 

@@ -139,6 +139,14 @@ async function run(browser, mode, position, target, other, single = false) {
         await page.waitForFunction(() => samples.at(-1)?.state === 'paused');
         const paused = await page.evaluate(() => samples.at(-1));
         assert(paused.urgent);
+        for (const [key, offset] of [['ArrowRight', 5000], ['ArrowLeft', 0]]) {
+            await page.keyboard.press(key);
+            await page.waitForFunction(expected => {
+                const saved = samples.at(-1);
+                return art.video.paused && !art.video.seeking && saved.track === '8'
+                    && saved.state === 'paused' && Math.abs(saved.position_ms - expected) <= 1;
+            }, paused.position_ms + offset);
+        }
         const seeks = [];
         for (const ms of positions.filter(ms => ms !== position)) {
             await page.evaluate(ms => { art.currentTime = ms / 1000; }, ms);

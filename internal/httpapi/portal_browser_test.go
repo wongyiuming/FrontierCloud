@@ -77,6 +77,13 @@ func TestPortalInChromium(t *testing.T) {
 		t.Fatal(err)
 	}
 	RegisterKaraokeAccounts(router, karaoke.New(db.Karaoke(), db.Nodes(), karaoke.NewRedisCache(client)), public, management, resolver)
+	if os.Getenv("FC_PORTAL_SCENARIO") == "deletion-pending" {
+		// Simulate an imported account with a charge but no live recording.
+		if _, err := db.Database().ExecContext(ctx, `CREATE TRIGGER fixture_usage AFTER INSERT ON karaoke_users
+			BEGIN UPDATE karaoke_users SET used_bytes=4096 WHERE user_id=NEW.user_id; END`); err != nil {
+			t.Fatal(err)
+		}
+	}
 	testHost := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.RemoteAddr = "192.0.2.179:54321"
 		router.ServeHTTP(w, r)

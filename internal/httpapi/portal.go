@@ -271,7 +271,7 @@ func loadPortalCore(root *os.Root) (portalCore, error) {
 	}{
 		{"media/portal-christmas.webp", "3506e3ad3e3429f8eaa34d733c2a27f85d4cc03b6f719f8913a8e51af83a0084", &core.christmas},
 		{"media/portal-ice.webp", "be2bb98b7fd2227bc85bde4b9d0190e7bdbe4b169a2f4cc39403c2b814546243", &core.ice},
-		{"media/portal-pelican.webp", "4055dbf3dbd06a32803df08b8c8cb35285378b390f2d1f2cc5820b21cbd83195", &core.pelican},
+		{"media/portal-pelican.webp", "421baeecd96569d3a7afb0b5db5ebf6c4af3b2e4135f3163597cd72b239ec07f", &core.pelican},
 		{"brand/frontier-entertainment.webp", "0bc5524d71bd39f14ae472c4e139eb4bf60c7807efe47ca603d48f2b07099002", &core.brand},
 	} {
 		b, err := root.ReadFile(poster.file)

@@ -31,7 +31,7 @@ func TestRecordingAccountHTTPRealRedisPrivateCSRFSizeFinalizeAndUserDeletion(t *
 		t.Fatal(e)
 	}
 	cache := redis.NewClient(opts)
-	defer cache.Close()
+	t.Cleanup(func() { cache.Close() })
 	testRecordingAccountHTTP(t, karaoke.NewRedisCache(cache))
 }
 
@@ -39,7 +39,11 @@ func TestRecordingAccountHTTPPrivateCSRFSizeFinalizeAndUserDeletion(t *testing.T
 	testRecordingAccountHTTP(t, &recordingTestCache{sessions: map[string]map[string]string{}})
 }
 
-func testRecordingAccountHTTP(t *testing.T, cache karaoke.Cache) {
+type recordingAccountRequest func(method, target, body string, auth, withCSRF bool) *httptest.ResponseRecorder
+
+const recordingAccountPassword = "Recorded!123"
+
+func recordingAccountSession(t *testing.T, cache karaoke.Cache) (recordingNode, store.KaraokeUser, string, recordingAccountRequest) {
 	t.Helper()
 	ctx := context.Background()
 	transport := &clusterHTTP{routers: map[string]*gin.Engine{}}
@@ -49,7 +53,7 @@ func testRecordingAccountHTTP(t *testing.T, cache karaoke.Cache) {
 	accounts := RegisterKaraokeAccounts(master.router, accountsService, master.public, nil, resolver)
 	manager := recording.NewManager(master.db.Recordings(), master.db.Karaoke(), master.db.Nodes(), master.db.Pool(), master.control, master.volume)
 	RegisterKaraokeRecordings(master.router, accounts, manager, master.volume)
-	const password = "Recorded!123"
+	const password = recordingAccountPassword
 	encoded, err := karaoke.HashPassword(ctx, password)
 	if err != nil {
 		t.Fatal(err)
@@ -80,8 +84,10 @@ func testRecordingAccountHTTP(t *testing.T, cache karaoke.Cache) {
 	}
 	token, csrf := verified.Session.Token, verified.Session.CSRF
 	key := karaoke.SessionPrefix + karaokeSessionHash(token)
-	defer cache.Delete(ctx, key)
-	defer cache.Delete(ctx, "karaoke:user-generation:"+u.ID)
+	t.Cleanup(func() {
+		cache.Delete(ctx, key)
+		cache.Delete(ctx, "karaoke:user-generation:"+u.ID)
+	})
 	perform := func(method, target, body string, auth, withCSRF bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "https://record-master.test"+target, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
@@ -100,6 +106,75 @@ func testRecordingAccountHTTP(t *testing.T, cache karaoke.Cache) {
 		master.router.ServeHTTP(w, r)
 		return w
 	}
+	return master, u, secret, perform
+}
+
+func TestAccountDeletionReceiptAfterCommit(t *testing.T) {
+	const account = "/api/v1/karaoke/account"
+	for _, tc := range []struct {
+		name  string
+		setup string
+		usage int64
+	}{
+		{"empty inventory with outstanding usage", "UPDATE karaoke_users SET used_bytes=4096", 4096},
+		{"final transaction rolled back", "CREATE TRIGGER defer_finish BEFORE DELETE ON karaoke_users BEGIN SELECT RAISE(ABORT, 'test fault'); END", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			master, u, secret, perform := recordingAccountSession(t, &recordingTestCache{sessions: map[string]map[string]string{}})
+			db := master.db.Database()
+			if _, err := db.Exec(tc.setup); err != nil {
+				t.Fatal(err)
+			}
+			code, err := totp.GenerateCode(secret, time.Now().Add(30*time.Second))
+			if err != nil {
+				t.Fatal(err)
+			}
+			proof, _ := json.Marshal(gin.H{"current_password": recordingAccountPassword, "code": code})
+			w := perform("DELETE", account, string(proof), true, true)
+			if w.Code != 200 || w.Body.String() != `{"status":"deleting"}` {
+				t.Fatal("committed deletion lost its pending receipt", w.Code, w.Body.String())
+			}
+			cleared := map[string]bool{}
+			for _, cookie := range w.Result().Cookies() {
+				cleared[cookie.Name] = cookie.MaxAge < 0 && cookie.Value == ""
+			}
+			if !cleared["__Host-karaoke_session"] || !cleared["__Host-karaoke_csrf"] {
+				t.Fatal("deletion did not expire both cookies")
+			}
+			if w := perform("GET", account+"/profile", "", true, false); w.Code != 401 {
+				t.Fatal("old session was still usable", w.Code)
+			}
+			row, err := master.db.Karaoke().UserByID(t.Context(), u.ID)
+			if err != nil || row == nil || row.Status != "deleting" || row.Used != tc.usage {
+				t.Fatal("account state or accounting changed", err)
+			}
+			var pending, success int
+			if err := db.QueryRow("SELECT COUNT(*) FILTER (WHERE result='pending'), COUNT(*) FILTER (WHERE result='success') FROM karaoke_audit_log WHERE user_id=? AND action='account-delete'", u.ID).Scan(&pending, &success); err != nil || pending != 1 || success != 0 {
+				t.Fatal("incorrect deletion audit", pending, success, err)
+			}
+			if tc.usage != 0 {
+				// An operator retry must preserve the outstanding charge too.
+				found, done, err := master.public.accounts.service.DeleteUser(t.Context(), u.ID, karaoke.RequestInfo{Reason: "retry"}, "fixture-admin", nil)
+				if err != nil || !found || done {
+					t.Fatal("admin retry lost the pending state", found, done, err)
+				}
+			} else {
+				if _, err := db.Exec("DROP TRIGGER defer_finish"); err != nil {
+					t.Fatal(err)
+				}
+				if done, err := master.db.Karaoke().FinishUserDeletion(t.Context(), u.ID, store.KaraokeAudit{Action: "account-delete"}); !done || err != nil {
+					t.Fatal("retry after recovery", done, err)
+				}
+			}
+		})
+	}
+}
+
+func testRecordingAccountHTTP(t *testing.T, cache karaoke.Cache) {
+	t.Helper()
+	ctx := t.Context()
+	master, u, secret, perform := recordingAccountSession(t, cache)
+	const password = recordingAccountPassword
 	const base = "/api/v1/karaoke/account/recordings"
 	if w := perform("GET", base, "", false, false); w.Code != 401 {
 		t.Fatal("anonymous private recordings", w.Code, w.Body.String())
