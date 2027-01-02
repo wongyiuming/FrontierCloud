@@ -204,8 +204,13 @@ func testListeningPosition(t *testing.T, master bool) {
 	call(-1, positionEndpoint, nil, 401)
 	call(-1, positionEndpoint, gin.H{}, 401)
 	call(0, positionEndpoint+"?user_id=other", nil, 400)
-	if v := get(0); v["position"] != nil || v["generation"] != float64(0) || v["scope"] != karaoke.SessionScope(token[0]) || v["unavailable"] != false {
+	initial := get(0)
+	if initial["position"] != nil || initial["generation"] != float64(0) || initial["scope"] != karaoke.SessionScope(token[0]) || initial["unavailable"] != false {
 		t.Fatal("unexpected initial state")
+	}
+	prompt, _ := initial["prompt_scope"].(string)
+	if len(prompt) != 32 || prompt == viewer.ID || prompt == initial["scope"] || prompt != get(1)["prompt_scope"] || prompt == get(2)["prompt_scope"] {
+		t.Fatal("expected an opaque per-account prompt scope shared only by the same user")
 	}
 	catalog := call(0, "/api/v1/media/catalog/media?media_type=music&path=music/artist&playback_session_id=test", nil, 200)
 	track := catalog["entries"].([]any)[1].(map[string]any)
@@ -220,6 +225,9 @@ func testListeningPosition(t *testing.T, master bool) {
 	call(0, positionEndpoint, write, 403, func(r *http.Request) { r.Header.Set("Origin", "https://other.test") })
 	call(0, positionEndpoint, write, 403, func(r *http.Request) { r.Header.Set("X-Karaoke-CSRF", csrf[1]) })
 	save(1, write, 409)
+	wrongScope := maps.Clone(write)
+	wrongScope["scope"] = prompt
+	save(0, wrongScope, 409)
 	for key, bad := range (gin.H{"user_id": other.ID, "path": "music/other", "state": "ended", "position_ms": 275000, "duration_ms": -1, "sequence": 1.5, "writer": "invalid"}) {
 		payload := maps.Clone(write)
 		payload[key] = bad
