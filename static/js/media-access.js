@@ -24,6 +24,14 @@ async function readMedia(request, clientId) {
         const client = await self.clients.get(clientId);
         client?.postMessage('public-session-recheck');
     }
+    // Some native players use the final response URL for the next byte
+    // range. A storage URL alone lacks the holder bound to that request.
+    // Keep the element on the original entry URL and stream the same body.
+    if (response.redirected && (request.destination === 'audio' || request.destination === 'video')) {
+        return new Response(response.body, {
+            status: response.status, statusText: response.statusText, headers: response.headers,
+        });
+    }
     return response;
 }
 
