@@ -122,8 +122,9 @@ async function fixture(scope = '', viewport = {width:1280, height:800},
             await context.clearCookies();
             if (next) await context.addCookies([{url:origin, name:csrf, value:'fixture-' + next, secure:true}]);
         },
-        async visit() {
+        async visit(now) {
             const page = await context.newPage();
+            if (now) await page.addInitScript(at => { Date.now = () => at; }, now);
             await page.goto(origin + home);
             return page;
         },
@@ -141,7 +142,7 @@ async function fixture(scope = '', viewport = {width:1280, height:800},
         const headers = {'Cache-Control':'private, no-store'};
         const json = (body, status = 200) => route.fulfill({json:body, status, headers});
         const page = body => route.fulfill({contentType:'text/html; charset=utf-8', body,
-            headers:{...headers, 'Content-Security-Policy':csp}});
+            headers:{...headers, 'Content-Security-Policy':csp, 'Referrer-Policy':'no-referrer'}});
         state.paths.push(path);
         if (path === home || path === home + '/') return page(render('index', ''));
         if (path === '/account' || (path === '/auth' && state.passwordOnly)) return route.fulfill({contentType:'text/html; charset=utf-8', body:portalPage(),
@@ -149,7 +150,7 @@ async function fixture(scope = '', viewport = {width:1280, height:800},
         if (path === account + '/flow' && state.passwordOnly) return json({step:'login', csrf:'temporary'});
         if (path === account + '/login' && state.passwordOnly) {
             assert.equal(request.headers()['x-karaoke-csrf'], 'temporary');
-            await state.identity('password');
+            await state.identity(state.passwordScope || 'password');
             return json({step:'complete', scope:state.scope});
         }
         if (path === home + '/festival-renderer') {
@@ -181,7 +182,9 @@ async function fixture(scope = '', viewport = {width:1280, height:800},
             if (!state.scope) return json({}, 401);
             if (request.method() === 'GET') {
                 state.reads++;
-                const body = {scope:state.scope, generation:cloud.generation, revision:cloud.revision,
+                const prompt_scope = createHash('sha256').update('music-prompt:' + (state.owner || state.scope))
+                    .digest('hex').slice(0, 32);
+                const body = {scope:state.scope, prompt_scope, generation:cloud.generation, revision:cloud.revision,
                     position:cloud.record, unavailable:false};
                 if (state.hold) await state.hold(body);
                 return json(body);
@@ -252,7 +255,11 @@ async function privacyAndVisits() {
     assert.equal(await dialog(page).count() + await dialog(peer).count(), 0);
     site.noPlayback();
     await Promise.all([page.close(), peer.close()]);
-    const reopened = await site.visit();
+    const recent = await site.visit();
+    await settled(recent);
+    assert.equal(await dialog(recent).count(), 0, 'closing every tab cannot bypass the cooldown');
+    await recent.close();
+    const reopened = await site.visit(Date.now() + 120000);
     await opened(reopened);
     await button(reopened, '前往首页').click();
     await dialog(reopened).waitFor({state:'hidden'});
@@ -261,9 +268,64 @@ async function privacyAndVisits() {
     await site.context.close();
 }
 
+async function offerFrequency() {
+    const site = await fixture('first-login', {width:375, height:812});
+    site.owner = 'account-a';
+    const start = Date.now();
+    const first = await site.visit(start);
+    await opened(first);
+    await first.evaluate(() => {
+        Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.equal(await dialog(first).count(), 0);
+    await first.evaluate(() => {
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await settled(first);
+    assert.equal(await dialog(first).count(), 0, 'returning from the background must not repeat an offer');
+    await first.close();
+
+    // A different login scope for the same account must observe the old deadline.
+    await site.identity('second-login');
+    const recent = await site.visit(start + 119999);
+    await settled(recent);
+    assert.equal(await dialog(recent).count(), 0);
+    await recent.close();
+    await site.identity('third-login');
+    const later = await site.visit(start + 120000);
+    await opened(later);
+    await button(later, '关闭').click();
+    const reads = site.reads;
+    await later.evaluate(() => { location.assign('/api/v1/media/'); });
+    await later.waitForURL(origin + home + '/');
+    await settled(later);
+    assert.equal(await later.evaluate(() => document.referrer), '');
+    assert.equal(site.reads, reads, 'internal navigations should not even fetch another offer');
+    assert.equal(await dialog(later).count(), 0);
+    await later.close();
+
+    // Switching accounts never hides another user's offer. Returning to the
+    // first account must still use its own original display timestamp.
+    site.owner = 'account-b';
+    await site.identity('another-user');
+    const other = await site.visit(start + 120001);
+    await opened(other);
+    await other.close();
+    site.owner = 'account-a';
+    await site.identity('fourth-login');
+    const again = await site.visit(start + 120002);
+    await settled(again);
+    assert.equal(await dialog(again).count(), 0);
+    site.noPlayback();
+    await site.context.close();
+}
+
 async function passwordLogin() {
     const site = await fixture();
     site.passwordOnly = true;
+    site.owner = 'password-user';
     const page = await site.context.newPage();
     await page.goto(origin + '/auth');
     await page.fill('#username', '演示用户');
@@ -275,6 +337,17 @@ async function passwordLogin() {
     await opened(page);
     assert.equal(site.paths.filter(path => path === account + '/login').length, 1);
     assert.ok(!site.paths.includes(account + '/verify'));
+    await button(page, '关闭').click();
+    await site.identity('');
+    site.passwordScope = 'password-again';
+    await page.goto(origin + '/auth');
+    await page.fill('#username', '演示用户');
+    await page.fill('#password', 'fixture');
+    await button(page, '登录').click();
+    await page.waitForURL(origin + home);
+    await settled(page);
+    assert.equal(site.scope, 'password-again');
+    assert.equal(await dialog(page).count(), 0, 'a completed login respects a recent offer');
     site.noPlayback();
     await site.context.close();
 }
@@ -435,7 +508,7 @@ async function isolatedProfiles() {
     await oneClick(mobile, second, 188600);
     await pauseAndSeek(second, 42300);
     await first.close();
-    const reopened = await desktop.visit();
+    const reopened = await desktop.visit(Date.now() + 120000);
     await opened(reopened, '00:42');
     await oneClick(desktop, reopened, 42300);
     for (const site of [desktop, mobile]) {
@@ -503,6 +576,7 @@ try {
     console.log('Music resume browser', browser.version());
     await strictAccountResume();
     await privacyAndVisits();
+    await offerFrequency();
     await passwordLogin();
     await codesAndConcurrentTabs();
     await noStaleChoice();

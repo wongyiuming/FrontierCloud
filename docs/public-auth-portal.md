@@ -97,7 +97,11 @@ between entry points.
 The public session stays on the business origin. The native browser service
 worker at `/media-access.js` adds a random per-request header to media and
 recording GET and HEAD requests. It never stores a response or copies cookies
-to the owner. Recording PUT uses a separate holder from the authorized
+to the owner. For native audio and video elements, the worker streams a
+redirected response with its status and visible headers and leaves the
+response URL unset. This keeps the element's next range on the entry URL
+so it can obtain a fresh holder and ticket. Scripted reads keep their
+normal final URL. Recording PUT uses a separate holder from the authorized
 upload ticket. A redirect, a Range request or an upload at the owner still
 requires the correct signed capability. The owner calls the Master over the
 existing authenticated channel for the live authorization decision. Reuse of

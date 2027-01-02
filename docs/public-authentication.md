@@ -58,7 +58,7 @@ telemetry or client-side persistent storage.
 | POST `/recover` | Flow, `mode`, `username`, `challenge`, `captcha`, `recovery_code` and the additional proof below | Restricted `rebind` or `reset` step |
 | POST `/reset` | Reset flow, `new_password` and `confirm_password` | Returns to login |
 | GET `/profile` | Full public session, no query parameter | Session scope, own account and `storage_available` upload hint. An unavailable storage pool leaves the profile accessible |
-| GET `/listening-position` | Full public session, no query parameters | Returns the account's latest resumable [music position](music-progress.md), or `null` in `position`, with the current session scope, generation and revision |
+| GET `/listening-position` | Full public session, no query parameters | Returns the account's latest resumable [music position](music-progress.md), or `null` in `position`, with the session scope, separate prompt timing key, generation and revision |
 | POST `/listening-position` | Full public session, no query parameters, matching origin and CSRF proof. Send the [writer, track version and progress](music-progress.md) in JSON | Returns the accepted generation, sequence, revision, session scope and server update time. A stale writer receives 409 |
 | POST `/logout` or `/logout-all` | Full public session | Revokes this session or all sessions for this account |
 | POST `/password` | Full session, `current_password`, `new_password`, `confirm_password` and, if enrolled, `code` | Changes the password and requires a new login |
