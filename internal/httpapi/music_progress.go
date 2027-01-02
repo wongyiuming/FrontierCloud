@@ -48,7 +48,10 @@ func (a *KaraokeAccounts) listeningPosition(c *gin.Context) {
 	}
 	name, _ := a.cookieNames()
 	token, _ := c.Cookie(name)
-	out := gin.H{"scope": karaoke.SessionScope(token), "generation": p.Generation, "revision": p.Revision, "position": nil, "unavailable": false}
+	out := gin.H{
+		"scope": karaoke.SessionScope(token), "prompt_scope": karaoke.MusicPromptScope(user.ID),
+		"generation": p.Generation, "revision": p.Revision, "position": nil, "unavailable": false,
+	}
 	if p.Revision != 0 && p.State != "completed" {
 		out["unavailable"] = true
 		if p.ResourceID != "" {

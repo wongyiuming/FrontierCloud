@@ -1335,6 +1335,11 @@
             "pattern": "^[0-9a-f]{32}$",
             "description": "Session scope returned by the account status check."
           },
+          "prompt_scope": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "description": "Opaque account key for the browser's two-minute resume prompt cooldown. Grants no access."
+          },
           "generation": {
             "type": "integer",
             "minimum": 0
@@ -1360,6 +1365,7 @@
         },
         "required": [
           "scope",
+          "prompt_scope",
           "generation",
           "revision",
           "position",

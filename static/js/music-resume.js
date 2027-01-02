@@ -5,7 +5,9 @@
     const home = '/api/v1/media';
     const category = home + '/music/category';
     const atHome = () => location.pathname === home || location.pathname === home + '/';
-    const previousPage = 'fc:music:previous';
+    const visitKey = 'fc:music:visit';
+    const promptKey = 'fc:music:prompts';
+    const cooldown = 120000;
     const recovery = 'fc:music:confirm';
     const originalURL = location.href;
     const initial = window.FrontierPublicSession;
@@ -13,24 +15,35 @@
     const loaded = new Map();
     let page, visit, pendingCodes, mounted;
     let peers;
-    try { peers = new BroadcastChannel('fc:music:visit'); } catch {}
+    try { peers = new BroadcastChannel(visitKey); } catch {}
 
-    // Only an opaque, non-authorizing login scope crosses documents. The
-    // browser owns the lifetime of the shared lock, even on a crash.
+    // A tab keeps its visit across navigation, even with no-referrer.
+    // The browser releases shared presence locks when documents go away.
     function leave() {
         if (!visit) return;
-        try { sessionStorage.setItem(previousPage, JSON.stringify([visit.scope, Date.now(), location.pathname === '/account'])); } catch {}
         visit.release?.();
         visit = null;
     }
     function continuing(scope) {
         try {
-            const [last, at, fromAccount] = JSON.parse(sessionStorage.getItem(previousPage) || '[]');
-            sessionStorage.removeItem(previousPage);
-            const type = performance.getEntriesByType('navigation')[0]?.type;
-            return scope === last && Date.now() >= at && Date.now() - at < 90000 &&
-                (fromAccount || type === 'reload' || type === 'back_forward' || document.referrer.startsWith(location.origin + '/'));
+            const seen = sessionStorage.getItem(visitKey) === scope;
+            sessionStorage.setItem(visitKey, scope);
+            return seen;
         } catch { return false; }
+    }
+    // Keep only recent display times, keyed independently of login scope.
+    // A suppressed attempt never extends the two-minute window.
+    function recentPrompts() {
+        const now = Date.now();
+        try {
+            const stored = JSON.parse(localStorage.getItem(promptKey) || '[]');
+            const recent = new Map(stored.filter(([, at]) => at <= now && now - at < cooldown));
+            if (recent.size !== stored.length) {
+                if (recent.size) localStorage.setItem(promptKey, JSON.stringify([...recent]));
+                else localStorage.removeItem(promptKey);
+            }
+            return recent;
+        } catch { return new Map(); }
     }
     if (peers) peers.onmessage = ({data}) => {
         if (!data?.scope) return;
@@ -75,7 +88,7 @@
         leave();
         pendingCodes = waitForCodes ? scope : null;
         try {
-            sessionStorage.removeItem(previousPage);
+            sessionStorage.removeItem(visitKey);
             if (pendingCodes) localStorage.setItem(recovery, pendingCodes);
             else localStorage.removeItem(recovery);
         } catch {}
@@ -385,7 +398,12 @@
             const record = await progress.read(task.scope, signal);
             if (stale(task, signal) || !live(task)) return;
             if (!record.position && !record.unavailable) return finish(true);
+            const recent = recentPrompts();
+            const key = record.prompt_scope || task.scope;
+            if (recent.has(key)) return finish(true);
             present(task, record);
+            recent.set(key, Date.now());
+            try { localStorage.setItem(promptKey, JSON.stringify([...recent])); } catch {}
         } catch (error) {
             if (stale(task, signal, error)) return;
             if (page === task && !signal.aborted) finish(true);
@@ -405,11 +423,13 @@
     }
     function pause() {
         if (!page) return;
+        if (page.dialog) page.interrupted = true;
         hide(page);
         page.checking = false;
     }
     function resume() {
         if (page && page.cookie !== progress.csrf()) finish(false);
+        if (page?.interrupted && !document.hidden) return dismiss(page);
         if (page) void check(page);
     }
     const changed = () => {

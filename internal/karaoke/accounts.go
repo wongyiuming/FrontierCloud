@@ -332,6 +332,12 @@ func SessionScope(token string) string {
 	return hash("public-scope:" + token)[:32]
 }
 
+// MusicPromptScope groups reminder timestamps across logins of the same
+// account. It is never accepted as a session or a playback authorization.
+func MusicPromptScope(userID string) string {
+	return hash("music-prompt:" + userID)[:32]
+}
+
 func (s *Service) ActiveSessionDigest(ctx context.Context, digest string) (bool, error) {
 	if len(digest) != 64 || strings.ToLower(digest) != digest {
 		return false, nil
